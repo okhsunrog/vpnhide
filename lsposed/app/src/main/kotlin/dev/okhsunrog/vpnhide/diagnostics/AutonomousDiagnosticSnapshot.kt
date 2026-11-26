@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import uniffi.vpnhide_core_ffi.CoreApplicability
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
+import uniffi.vpnhide_core_ffi.CoreCoverageReason
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 
@@ -91,10 +93,15 @@ private fun CoreDiagnosticAssessment.retainedCopy(): CoreDiagnosticAssessment =
                 val outcome = row.outcome
                 row.copy(
                     outcome =
-                        if (outcome is CoreCheckOutcome.Unverified) {
-                            CoreCheckOutcome.Unverified(outcome.reason.retainedCopy())
-                        } else {
-                            outcome
+                        when (outcome) {
+                            is CoreCheckOutcome.Unverified -> CoreCheckOutcome.Unverified(outcome.reason.retainedCopy())
+                            is CoreCheckOutcome.OutsideScope -> outcome.copy(reason = outcome.reason.retainedCopy())
+                            is CoreCheckOutcome.NotApplicable -> outcome.copy(reason = outcome.reason.retainedCopy())
+                            else -> outcome
+                        },
+                    coverage =
+                        row.coverage.map { entry ->
+                            entry.copy(applicability = entry.applicability.retainedCopy())
                         },
                 )
             },
@@ -103,6 +110,15 @@ private fun CoreDiagnosticAssessment.retainedCopy(): CoreDiagnosticAssessment =
         reuseBlockers = reuseBlockers.toList(),
         failure = failure?.copy(),
     )
+
+private fun CoreApplicability.retainedCopy(): CoreApplicability =
+    when (this) {
+        CoreApplicability.Expected -> this
+        is CoreApplicability.OutsideScope -> copy(reason = reason.retainedCopy())
+        is CoreApplicability.NotApplicable -> copy(reason = reason.retainedCopy())
+    }
+
+private fun CoreCoverageReason.retainedCopy(): CoreCoverageReason = if (this is CoreCoverageReason.AndroidApiBelow) copy() else this
 
 private fun CoreUnverifiedReason.retainedCopy(): CoreUnverifiedReason =
     when (this) {

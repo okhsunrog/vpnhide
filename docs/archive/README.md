@@ -4,6 +4,7 @@ These dated documents preserve implementation history, audits, experiments and
 unapproved ideas. Their old status, commands, UI and test counts are historical.
 They are not the current work index or authority to implement a reopened design.
 
+- [Diagnostic coverage matrix qualification](2026-11-26-diagnostic-coverage-matrix.md): LSPosed-only Android KVM runs, missing-hook control and ARM64 TCG limits; native control replacement remains pending.
 - [KPM NULL-ifconf qualification](2026-11-03-kpm-ifconf-qualification.md)
 - [Owned UP route prototype](2026-11-03-native-route-prototype.md)
 - [Controlled interface-path lookup qualification](2026-11-03-native-filesystem-fixture-qualification.md)

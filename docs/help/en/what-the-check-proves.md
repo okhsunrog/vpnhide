@@ -16,6 +16,11 @@ response alone is not proof. A leak remains a leak when another check fails.
 Required vectors come from the supported contract and enabled features, rather
 than just the hooks that happened to install.
 
+Required readers depend on the selected backend, Android version and enabled
+features. Missing expected hooks remain unverified. With only LSPosed installed,
+Core runs Java and Ports without native fixtures. Exclusions remain visible in
+rows and exports; they do not count as successful tests.
+
 ## Scope and limits
 
 Evidence describes the recorded worker, policy and loaded generations. A fresh

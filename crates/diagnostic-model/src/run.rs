@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{NativeFixtureSpec, NativeMeasurement, ScopedNativeResult};
 
-pub const DIAGNOSTIC_CONTRACT: u32 = 12;
+pub const DIAGNOSTIC_CONTRACT: u32 = 13;
+pub const DIAGNOSTIC_MTU: u32 = 1543;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,43 +37,23 @@ pub enum RequiredCheck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticPlan {
     pub contract: u32,
+    pub context: crate::DiagnosticContext,
     pub required: Vec<RequiredCheck>,
 }
 impl DiagnosticPlan {
-    /// The base suite plus the requested filesystem feature. Missing hooks or
-    /// empty user target lists do not remove required checks.
+    /// Conservative context for callers without provider/platform observations.
+    /// Unknown inputs cannot drop expected hooks.
     pub fn supported(filesystem: bool) -> Self {
-        use RequiredCheck::*;
-        let mut required = vec![
-            IoctlFlags,
-            IoctlMtu,
-            Getifaddrs,
-            NetlinkLinks,
-            IoctlAddresses,
-            BindToDevice,
-            NetlinkAddresses,
-            NetlinkRoutes,
-            NetlinkRules,
-            ProcRoutes,
-            ProcInterfaces,
-            FrameworkNetworks,
-            FrameworkDefaultNetwork,
-            FrameworkCapabilities,
-            FrameworkLinkProperties,
-            FrameworkLegacyInfo,
-            FrameworkCallbacks,
-            FrameworkPendingIntent,
-            PackageVisibility,
-            Ports,
-        ];
-        if filesystem {
-            required.push(SysInterfaces);
-            required.push(Filesystem);
-        }
-        required.sort();
+        Self::for_context(crate::DiagnosticContext {
+            filesystem,
+            ..Default::default()
+        })
+    }
+    pub fn for_context(context: crate::DiagnosticContext) -> Self {
         Self {
             contract: DIAGNOSTIC_CONTRACT,
-            required,
+            context,
+            required: context.required(),
         }
     }
 }
@@ -116,6 +97,7 @@ fn digest(s: &str) -> bool {
 pub enum NativeCollector {
     AndroidWorker,
     CoreWorker,
+    NotRequired,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,12 +105,13 @@ pub enum NativeCollector {
 pub enum WorkerNativeReport {
     Measured { native: Box<NativeMeasurement> },
     CoreOwned,
+    NotRequired,
 }
 impl WorkerNativeReport {
     pub fn measurement(&self) -> Option<&NativeMeasurement> {
         match self {
             Self::Measured { native } => Some(native),
-            Self::CoreOwned => None,
+            Self::CoreOwned | Self::NotRequired => None,
         }
     }
 
@@ -136,6 +119,7 @@ impl WorkerNativeReport {
         match self {
             Self::Measured { .. } => NativeCollector::AndroidWorker,
             Self::CoreOwned => NativeCollector::CoreWorker,
+            Self::NotRequired => NativeCollector::NotRequired,
         }
     }
 }
@@ -145,9 +129,23 @@ pub struct DiagnosticWorkerTask {
     pub session: u64,
     pub core_epoch: u64,
     pub native_collector: NativeCollector,
-    pub fixture: NativeFixtureSpec,
+    pub framework: bool,
+    pub fixture: Option<NativeFixtureSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<crate::RouteFixtureSpec>,
+}
+impl DiagnosticWorkerTask {
+    pub fn interface_name(&self) -> String {
+        self.fixture.as_ref().map_or_else(
+            || format!("tun{:012x}", self.session & 0xffff_ffff_ffff),
+            |fixture| fixture.interface.name.clone(),
+        )
+    }
+    pub fn mtu(&self) -> u32 {
+        self.fixture
+            .as_ref()
+            .map_or(DIAGNOSTIC_MTU, |fixture| fixture.mtu)
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticWorkerReport {
@@ -201,7 +199,7 @@ pub enum DiagnosticOutcome {
     Running,
     /// Execution finished. The per-check assessment determines the verdict.
     Finished {
-        native: ScopedNativeResult,
+        native: Option<ScopedNativeResult>,
     },
     Infrastructure {
         failure: DiagnosticFailure,
@@ -266,7 +264,9 @@ impl DiagnosticRun {
         self.framework = Some(framework);
     }
     pub fn record_native(&mut self, native: ScopedNativeResult) {
-        self.outcome = DiagnosticOutcome::Finished { native };
+        self.outcome = DiagnosticOutcome::Finished {
+            native: Some(native),
+        };
     }
 }
 

@@ -877,6 +877,19 @@ mod tests {
         )
         .err()
         .unwrap();
+        assert!(failure.no_eligible_auto_backend(vpnhide_core_rpc::BackendChoice::Auto));
+        assert!(
+            !failure.no_eligible_auto_backend(vpnhide_core_rpc::BackendChoice::Fixed {
+                backend: NativeBackend::Kmod,
+            })
+        );
+        let mut invalid = failure.clone();
+        invalid.evidence.as_mut().unwrap().boot_id.clear();
+        assert!(!invalid.no_eligible_auto_backend(vpnhide_core_rpc::BackendChoice::Auto));
+        let mut held = failure.clone();
+        held.evidence.as_mut().unwrap().decision =
+            vpnhide_core_rpc::NativeSelectionDecision::BlockedOwnership;
+        assert!(!held.no_eligible_auto_backend(vpnhide_core_rpc::BackendChoice::Auto));
         let evidence = failure.evidence.unwrap();
         assert!(evidence.valid());
         assert_eq!(evidence.candidate_kmis.len(), 2);

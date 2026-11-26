@@ -2,7 +2,7 @@
 //! transport, loaders or root effects.
 //! Core resolves an inventory; both admission and local UI preview use these rules.
 pub mod package_inventory;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use vpnhide_protocol::hook_ids::{
     BUILTIN_HOOK_MASK, Hook, KERNEL_HOOK_MASK, KMOD_HOOK_MASK, KPM_HOOK_MASK, ZYGISK_HOOK_MASK,
@@ -46,7 +46,7 @@ fn default_enabled() -> bool {
     true
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NativeHookFamily {
     Kmod,
     Kpm,

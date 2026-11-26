@@ -639,4 +639,12 @@
     <string name="backend_migration_offer_body">После обновления доступен совместимый backend ядра. Можно сохранить Zygisk или подготовить добровольный переход. Текущий backend продолжит работать до перезагрузки; Core не перезагружает устройство автоматически.</string>
     <string name="backend_migration_offer_switch">Подготовить переход</string>
     <string name="backend_migration_offer_keep">Оставить Zygisk</string>
+    <string name="autonomous_outside_scope">Вне зоны</string>
+    <string name="autonomous_not_applicable">Не применимо</string>
+    <string name="autonomous_no_native">Нативный бэкенд не выбран</string>
+    <string name="autonomous_no_framework">Провайдер LSPosed не обнаружен</string>
+    <string name="autonomous_framework_disabled">LSPosed отключён</string>
+    <string name="autonomous_feature_disabled">Функция отключена</string>
+    <string name="autonomous_syscall_outside">Прямые системные вызовы обходят Zygisk</string>
+    <string name="autonomous_api_minimum">Нужен Android API %1$d или новее</string>
 </resources>

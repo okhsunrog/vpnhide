@@ -655,4 +655,12 @@
     <string name="backend_migration_offer_body">A compatible kernel backend is available after this update. You can keep Zygisk or prepare a voluntary switch. Your current backend stays active until you restart; Core will not reboot automatically.</string>
     <string name="backend_migration_offer_switch">Prepare switch</string>
     <string name="backend_migration_offer_keep">Keep Zygisk</string>
+    <string name="autonomous_outside_scope">Outside scope</string>
+    <string name="autonomous_not_applicable">Not applicable</string>
+    <string name="autonomous_no_native">No native backend selected</string>
+    <string name="autonomous_no_framework">LSPosed provider was not detected</string>
+    <string name="autonomous_framework_disabled">LSPosed is disabled</string>
+    <string name="autonomous_feature_disabled">Feature is disabled</string>
+    <string name="autonomous_syscall_outside">Direct syscalls bypass Zygisk</string>
+    <string name="autonomous_api_minimum">Requires Android API %1$d or later</string>
 </resources>

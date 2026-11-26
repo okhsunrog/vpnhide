@@ -301,7 +301,7 @@
     <string name="dashboard_issue_agent_bridge_on">Agent 控制已开启。VPN Hide 正在运行一个本地调试桥，它开放的端口会让设备上的其他应用检测到 VPN Hide。用完后请在“设置 → 开发者”中把它关掉。</string>
     <string name="dashboard_issue_selinux_permissive">SELinux 处于宽容（Permissive）模式。VPN Hide 依赖内核拦截的六个检测向量（RTM_GETROUTE、/proc/net/{tcp,udp,dev,fib_trie}、/sys/class/net）此时选定应用都能访问到。请执行 `setenforce 1`，并排查是什么把它关掉了。</string>
     <string name="dashboard_issue_self_multi_profile">VPN Hide 装在了 %1$d 个用户资料里。真正起作用的是主资料里的那个——LSPosed 挂钩 system_server，而它只在主资料中运行，那里的选择器已经能看到所有资料的应用，并对它们统一过滤。次要资料里的额外副本是多余的，还会互相争抢对共享配置的写入。请从工作资料 / 分身空间 / 其他次要资料中卸载。</string>
-    <string name="dashboard_issue_lsposed_not_installed">未安装 LSPosed/Vector。请安装它，并为“系统框架”启用 VPN Hide 模块。</string>
+    <string name="dashboard_issue_lsposed_not_installed">未检测到 LSPosed 提供程序/Vector。请安装它，并为“系统框架”启用 VPN Hide 模块。</string>
     <string name="dashboard_issue_reboot">LSPosed 配置正确，但它的钩子还没生效。请重启设备来启用它们。</string>
     <string name="dashboard_issue_lsposed_config_unreadable">无法读取 LSPosed/Vector 配置。请重新打开 LSPosed/Vector，确认其中已启用 VPN Hide，然后重新打开 VPN Hide。</string>
     <string name="dashboard_issue_lsposed_not_enabled">VPN Hide 已在 LSPosed/Vector 中，但模块被禁用了。请在 LSPosed/Vector 中启用 VPN Hide，并把“系统框架”保留在作用域内。</string>
@@ -627,4 +627,12 @@
     <string name="backend_migration_offer_body">此次更新后，有兼容的内核后端可用。您可以保留 Zygisk，或自愿准备切换。当前后端将继续工作，直到您重启设备；Core 不会自动重启。</string>
     <string name="backend_migration_offer_switch">准备切换</string>
     <string name="backend_migration_offer_keep">保留 Zygisk</string>
+    <string name="autonomous_outside_scope">不在覆盖范围</string>
+    <string name="autonomous_not_applicable">不适用</string>
+    <string name="autonomous_no_native">未选择原生后端</string>
+    <string name="autonomous_no_framework">未检测到 LSPosed 提供程序</string>
+    <string name="autonomous_framework_disabled">LSPosed 已禁用</string>
+    <string name="autonomous_feature_disabled">功能已禁用</string>
+    <string name="autonomous_syscall_outside">直接系统调用可绕过 Zygisk</string>
+    <string name="autonomous_api_minimum">需要 Android API %1$d 或更高版本</string>
 </resources>

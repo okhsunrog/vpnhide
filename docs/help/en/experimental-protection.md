@@ -28,7 +28,7 @@ reboot, or pending an app restart.
 
 ## Detection surfaces it doesn't cover
 
-If Diagnostics reports a surface as *"Not covered,"* filesystem paths are one of
+If Diagnostics reports a surface as *"Outside scope,"* filesystem paths are one of
 the things this setting closes. Others may need a kernel-level backend where your
 device supports one — see
 [Detection vectors and coverage](detection-vectors.md).
@@ -37,7 +37,7 @@ device supports one — see
 
 “Global” describes where the kernel hooks are installed, not a command to hide
 paths from every app. Filtering still follows target configuration. This option
-only addresses filesystem-path detection; it cannot turn every “Not covered” row
+only addresses filesystem-path detection; it cannot turn every “Outside scope” row
 into a pass. For a self-built Built-in integration, check the capabilities of your
 kernel build and the setting's status instead of assuming an app or core update
 adds missing kernel hooks.

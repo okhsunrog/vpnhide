@@ -312,7 +312,7 @@ pub fn collect(paths: &Paths) -> Out {
     o.section("lsposed_framework", {
         let mut s = String::new();
         for base in [&paths.modules, &paths.modules_update] {
-            for id in ["zygisk_vector", "zygisk_lsposed", "lsposed"] {
+            for id in crate::device_probes::FRAMEWORK_MODULE_IDS {
                 let dir = base.join(id);
                 if dir.join("module.prop").is_file() {
                     s.push_str(&format!("### {}\n", dir.display()));

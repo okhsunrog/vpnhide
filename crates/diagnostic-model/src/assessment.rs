@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+use crate::DiagnosticPlan;
 use crate::{
-    ControlFailure, DIAGNOSTIC_CONTRACT, DiagnosticFailure, DiagnosticOutcome, DiagnosticPlan,
-    DiagnosticRun, DiagnosticStage, NativeCheck, RequiredCheck, ScopedNativeResult,
+    ControlFailure, DIAGNOSTIC_CONTRACT, DiagnosticFailure, DiagnosticOutcome, DiagnosticRun,
+    DiagnosticStage, NativeCheck, RequiredCheck, ScopedNativeResult,
     framework::{
         FrameworkCheck, FrameworkControlFailure, FrameworkFailure, FrameworkFailureScope,
         ScopedFrameworkResult,
@@ -48,6 +50,7 @@ pub struct CheckAssessment {
     pub check: RequiredCheck,
     pub outcome: CheckOutcome,
     pub android_access_denied: bool,
+    pub coverage: Vec<crate::ReaderCoverage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +59,8 @@ pub enum CheckOutcome {
     Proven,
     Leaked,
     Unverified { reason: UnverifiedReason },
+    OutsideScope { reason: crate::CoverageReason },
+    NotApplicable { reason: crate::CoverageReason },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,11 +94,14 @@ impl DiagnosticVerdict {
         let mut any = false;
         let mut all_proven = true;
         for row in checks {
-            any = true;
             match row.outcome {
                 CheckOutcome::Leaked => return Self::Leaked,
-                CheckOutcome::Proven => {}
-                CheckOutcome::Unverified { .. } => all_proven = false,
+                CheckOutcome::Proven => any = true,
+                CheckOutcome::Unverified { .. } => {
+                    any = true;
+                    all_proven = false;
+                }
+                CheckOutcome::OutsideScope { .. } | CheckOutcome::NotApplicable { .. } => {}
             }
         }
         if any && all_proven {
@@ -193,23 +201,6 @@ fn framework_failures(
         .collect()
 }
 
-fn is_framework(check: RequiredCheck) -> bool {
-    use RequiredCheck::*;
-    match check {
-        FrameworkNetworks
-        | FrameworkDefaultNetwork
-        | FrameworkCapabilities
-        | FrameworkLinkProperties
-        | FrameworkLegacyInfo
-        | FrameworkCallbacks
-        | FrameworkPendingIntent
-        | PackageVisibility => true,
-        IoctlFlags | IoctlMtu | Getifaddrs | NetlinkLinks | IoctlAddresses | BindToDevice
-        | NetlinkAddresses | NetlinkRoutes | NetlinkRules | ProcRoutes | ProcInterfaces
-        | SysInterfaces | Filesystem | Ports => false,
-    }
-}
-
 fn add_controls(controls: &mut Vec<ControlFailure>, extra: &[ControlFailure]) {
     for &control in extra {
         if !controls.contains(&control) {
@@ -221,7 +212,8 @@ fn add_controls(controls: &mut Vec<ControlFailure>, extra: &[ControlFailure]) {
 impl DiagnosticRun {
     pub fn assessment(&self) -> DiagnosticAssessment {
         use RequiredCheck::*;
-        let required = DiagnosticPlan::supported(self.plan.required.contains(&Filesystem)).required;
+        let context = self.plan.context;
+        let required = context.required();
         let mut reuse_blockers = Vec::new();
         if self.stale {
             reuse_blockers.push(ReuseBlocker::ConditionsChanged);
@@ -246,7 +238,7 @@ impl DiagnosticRun {
         let (phase, result, failure, cleanup_confirmed) = match &self.outcome {
             DiagnosticOutcome::Running => (AssessmentPhase::Running, None, None, None),
             DiagnosticOutcome::Finished { native, .. } => {
-                (AssessmentPhase::Finished, Some(native), None, None)
+                (AssessmentPhase::Finished, native.as_ref(), None, None)
             }
             DiagnosticOutcome::Infrastructure {
                 failure,
@@ -296,27 +288,46 @@ impl DiagnosticRun {
                     && required_checks
                         .iter()
                         .filter(|c| address(**c) == group)
+                        .filter(|c| context.expects(group, c.actor))
                         .all(|c| addresses.proven.contains(c))
                 {
                     proven.insert(group);
                 }
             }
-            leaked.extend(addresses.leaked.iter().copied().map(address));
+            leaked.extend(
+                addresses
+                    .leaked
+                    .iter()
+                    .filter(|c| context.expects(address(**c), c.actor))
+                    .copied()
+                    .map(address),
+            );
             add_controls(&mut native_controls, &addresses.controls());
             for group in [IoctlAddresses, NetlinkAddresses, Getifaddrs] {
                 let controls = scoped_controls.entry(group).or_default();
                 for failure in &addresses.failures {
-                    if failure.check.is_none_or(|check| address(check) == group) {
+                    if failure.check.is_none_or(|check| {
+                        address(check) == group && context.expects(group, check.actor)
+                    }) {
                         add_controls(controls, &[failure.reason]);
                     }
                 }
             }
         }
         if let Some(proc_interfaces) = &self.proc_interfaces {
-            if proc_interfaces.complete() {
+            if proc_interfaces.controls.is_empty()
+                && crate::ProcInterfaceCheck::required()
+                    .into_iter()
+                    .filter(|c| context.expects(ProcInterfaces, c.actor))
+                    .all(|c| proc_interfaces.proven.contains(&c))
+            {
                 proven.insert(ProcInterfaces);
             }
-            if !proc_interfaces.leaked.is_empty() {
+            if proc_interfaces
+                .leaked
+                .iter()
+                .any(|c| context.expects(ProcInterfaces, c.actor))
+            {
                 leaked.insert(ProcInterfaces);
             } else if proc_interfaces.all_access_denied() {
                 native_controls.push(ControlFailure::ProcInterfaceRequestDenied);
@@ -330,10 +341,19 @@ impl DiagnosticRun {
         if self.plan.required.contains(&Filesystem)
             && let Some(fs) = &self.filesystem
         {
-            if fs.complete() {
+            if fs.controls.is_empty()
+                && crate::FilesystemCheck::required()
+                    .into_iter()
+                    .filter(|c| context.expects(Filesystem, c.actor))
+                    .all(|c| fs.proven.contains(&c))
+            {
                 proven.insert(Filesystem);
             }
-            if !fs.leaked.is_empty() {
+            if fs
+                .leaked
+                .iter()
+                .any(|c| context.expects(Filesystem, c.actor))
+            {
                 leaked.insert(Filesystem);
             }
             add_controls(&mut native_controls, &fs.controls);
@@ -343,10 +363,19 @@ impl DiagnosticRun {
         if self.plan.required.contains(&SysInterfaces)
             && let Some(sys) = &self.sys_interfaces
         {
-            if sys.complete() {
+            if sys.controls.is_empty()
+                && crate::SysInterfaceCheck::required()
+                    .into_iter()
+                    .filter(|c| context.expects(SysInterfaces, c.actor))
+                    .all(|c| sys.proven.contains(&c))
+            {
                 proven.insert(SysInterfaces);
             }
-            if !sys.leaked.is_empty() {
+            if sys
+                .leaked
+                .iter()
+                .any(|c| context.expects(SysInterfaces, c.actor))
+            {
                 leaked.insert(SysInterfaces);
             }
             add_controls(&mut native_controls, &sys.controls);
@@ -356,10 +385,24 @@ impl DiagnosticRun {
             );
         }
         if let Some(binding) = &self.binding {
-            if binding.complete() {
+            let expected = |actor: crate::BindActor| {
+                context.expects(
+                    BindToDevice,
+                    match actor {
+                        crate::BindActor::Libc => crate::NativeReadActor::Libc,
+                        crate::BindActor::Syscall => crate::NativeReadActor::Syscall,
+                    },
+                )
+            };
+            if binding.controls.is_empty()
+                && crate::BindActor::ALL
+                    .into_iter()
+                    .filter(|a| expected(*a))
+                    .all(|a| binding.proven.contains(&a))
+            {
                 proven.insert(RequiredCheck::BindToDevice);
             }
-            if !binding.leaked.is_empty() {
+            if binding.leaked.iter().any(|a| expected(*a)) {
                 leaked.insert(RequiredCheck::BindToDevice);
             }
             add_controls(&mut native_controls, &binding.controls);
@@ -383,11 +426,16 @@ impl DiagnosticRun {
                     .into_iter()
                     .chain(crate::RouteCheck::rules())
                     .filter(|check| group_of(check) == group)
+                    .filter(|check| context.expects(group, check.actor))
                     .all(|check| routes.proven.contains(&check))
                 {
                     proven.insert(group);
                 }
-                if routes.leaked.iter().any(|check| group_of(check) == group) {
+                if routes
+                    .leaked
+                    .iter()
+                    .any(|check| group_of(check) == group && context.expects(group, check.actor))
+                {
                     leaked.insert(group);
                 }
             }
@@ -409,11 +457,9 @@ impl DiagnosticRun {
             for group in [NetlinkRoutes, ProcRoutes, NetlinkRules] {
                 let controls = scoped_controls.entry(group).or_default();
                 for failure in &routes.failures {
-                    if failure
-                        .check
-                        .as_ref()
-                        .is_none_or(|check| group_of(check) == group)
-                    {
+                    if failure.check.as_ref().is_none_or(|check| {
+                        group_of(check) == group && context.expects(group, check.actor)
+                    }) {
                         add_controls(controls, &[failure.reason]);
                     }
                 }
@@ -489,9 +535,21 @@ impl DiagnosticRun {
                 }
             }
         }
-        let checks = required
+        if !required.iter().any(|check| check.native()) {
+            native_controls.retain(|control| {
+                self.ports
+                    .as_ref()
+                    .is_some_and(|ports| ports.controls.contains(control))
+            });
+        }
+        let checks = RequiredCheck::ALL
             .into_iter()
             .map(|check| {
+                let coverage = context.coverage(check);
+                let exclusion = coverage
+                    .iter()
+                    .find(|row| row.applicability != crate::Applicability::Expected)
+                    .map(|row| row.applicability);
                 let denial = match check {
                     NetlinkLinks => Some(ControlFailure::NetlinkLinkRequestDenied),
                     ProcRoutes => Some(ControlFailure::ProcRouteRequestDenied),
@@ -499,12 +557,22 @@ impl DiagnosticRun {
                     _ => None,
                 };
                 let android_access_denied = denial.is_some_and(|d| native_controls.contains(&d));
-                let outcome = if leaked.contains(&check) {
+                let outcome = if !required.contains(&check) {
+                    match exclusion.expect("every excluded check has a reason") {
+                        crate::Applicability::OutsideScope { reason } => {
+                            CheckOutcome::OutsideScope { reason }
+                        }
+                        crate::Applicability::NotApplicable { reason } => {
+                            CheckOutcome::NotApplicable { reason }
+                        }
+                        crate::Applicability::Expected => unreachable!(),
+                    }
+                } else if leaked.contains(&check) {
                     CheckOutcome::Leaked
                 } else if proven.contains(&check) {
                     CheckOutcome::Proven
                 } else {
-                    let framework = is_framework(check);
+                    let framework = check.framework();
                     let failures = self
                         .framework
                         .as_ref()
@@ -541,6 +609,7 @@ impl DiagnosticRun {
                     check,
                     outcome,
                     android_access_denied,
+                    coverage,
                 }
             })
             .collect();
@@ -588,6 +657,109 @@ pub(crate) mod tests {
             tid: 43,
             thread_start_ticks: 101,
         }
+    }
+    #[test]
+    fn outside_readers_cannot_turn_a_covered_libc_result_into_a_leak() {
+        use crate::{
+            DiagnosticContext, DiagnosticNativeBackend, FrameworkCoverage, NativeCoverage,
+            NativeReadActor,
+        };
+        for backend in [
+            DiagnosticNativeBackend::Zygisk,
+            DiagnosticNativeBackend::Kmod,
+        ] {
+            let mut evidence = run(ScopedNativeResult::Proven {
+                checks: vec![
+                    NativeCheck::IoctlFlags,
+                    NativeCheck::IoctlMtu,
+                    NativeCheck::Getifaddrs,
+                    NativeCheck::NetlinkGetlink,
+                ],
+            });
+            evidence.plan = DiagnosticPlan::for_context(DiagnosticContext {
+                native: NativeCoverage::Backend(backend),
+                framework: FrameworkCoverage::Absent,
+                android_sdk: Some(37),
+                filesystem: false,
+            });
+            evidence.addresses = Some(crate::ScopedAddressResult {
+                proven: crate::AddressCheck::required()
+                    .into_iter()
+                    .filter(|check| check.actor == NativeReadActor::Libc)
+                    .collect(),
+                leaked: crate::AddressCheck::required()
+                    .into_iter()
+                    .filter(|check| check.actor == NativeReadActor::Syscall)
+                    .collect(),
+                failures: vec![],
+            });
+            let result = evidence.assessment();
+            let row = result
+                .checks
+                .iter()
+                .find(|row| row.check == RequiredCheck::NetlinkAddresses)
+                .unwrap();
+            assert_eq!(
+                row.outcome,
+                if backend == DiagnosticNativeBackend::Zygisk {
+                    CheckOutcome::Proven
+                } else {
+                    CheckOutcome::Leaked
+                }
+            );
+            evidence.addresses.as_mut().unwrap().leaked.push(
+                crate::AddressCheck::required()
+                    .into_iter()
+                    .find(|check| {
+                        check.actor == NativeReadActor::Libc
+                            && address(*check) == RequiredCheck::NetlinkAddresses
+                    })
+                    .unwrap(),
+            );
+            assert!(
+                evidence
+                    .assessment()
+                    .leaked_ids()
+                    .contains(&RequiredCheck::NetlinkAddresses)
+            );
+        }
+    }
+    #[test]
+    fn exclusions_are_not_successes_and_do_not_dilute_the_expected_verdict() {
+        let excluded = CheckAssessment {
+            check: RequiredCheck::FrameworkPendingIntent,
+            outcome: CheckOutcome::NotApplicable {
+                reason: crate::CoverageReason::AndroidApiBelow { minimum: 31 },
+            },
+            android_access_denied: false,
+            coverage: vec![],
+        };
+        assert_eq!(
+            DiagnosticVerdict::for_checks([&excluded]),
+            DiagnosticVerdict::Unverified
+        );
+        let mut expected = CheckAssessment {
+            check: RequiredCheck::Ports,
+            outcome: CheckOutcome::Proven,
+            android_access_denied: false,
+            coverage: vec![],
+        };
+        assert_eq!(
+            DiagnosticVerdict::for_checks([&excluded, &expected]),
+            DiagnosticVerdict::Proven
+        );
+        expected.outcome = CheckOutcome::Unverified {
+            reason: UnverifiedReason::EvidenceUnavailable,
+        };
+        assert_eq!(
+            DiagnosticVerdict::for_checks([&excluded, &expected]),
+            DiagnosticVerdict::Unverified
+        );
+        expected.outcome = CheckOutcome::Leaked;
+        assert_eq!(
+            DiagnosticVerdict::for_checks([&excluded, &expected]),
+            DiagnosticVerdict::Leaked
+        );
     }
     pub(crate) fn paired_receipt() -> crate::NativeRawReceipt {
         crate::NativeRawReceipt::Paired {
@@ -661,7 +833,9 @@ pub(crate) mod tests {
             plan: DiagnosticPlan::supported(false),
             stale: false,
             framework: None,
-            outcome: DiagnosticOutcome::Finished { native },
+            outcome: DiagnosticOutcome::Finished {
+                native: Some(native),
+            },
         }
     }
     #[test]
@@ -843,10 +1017,10 @@ pub(crate) mod tests {
                     .contains(&RequiredCheck::IoctlFlags)
             );
             r.outcome = DiagnosticOutcome::Finished {
-                native: ScopedNativeResult::Leaked {
+                native: Some(ScopedNativeResult::Leaked {
                     checks: vec![NativeCheck::IoctlFlags],
                     incomplete: vec![],
-                },
+                }),
             };
             assert!(
                 r.assessment()
@@ -966,9 +1140,15 @@ pub(crate) mod tests {
         assert_eq!(a.proven_ids().len(), 6);
         assert_eq!(a.unverified_ids().len(), 14);
         assert!(
-            !a.checks
+            a.checks
                 .iter()
-                .any(|row| row.check == RequiredCheck::SysInterfaces)
+                .any(|row| row.check == RequiredCheck::SysInterfaces
+                    && matches!(
+                        row.outcome,
+                        CheckOutcome::OutsideScope {
+                            reason: crate::CoverageReason::FeatureDisabled
+                        }
+                    ))
         );
         assert!(a.unverified_ids().contains(&RequiredCheck::Getifaddrs));
         assert!(
@@ -978,7 +1158,7 @@ pub(crate) mod tests {
         assert!(!a.reuse_blockers.contains(&ReuseBlocker::ConditionsChanged));
         run.plan.required.clear();
         let a = run.assessment();
-        assert_eq!(a.checks.len(), 20);
+        assert_eq!(a.checks.len(), 22);
         assert!(a.reuse_blockers.contains(&ReuseBlocker::UnsupportedPlan));
     }
 

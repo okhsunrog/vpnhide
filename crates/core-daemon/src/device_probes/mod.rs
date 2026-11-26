@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+/// Root-manager identities recognized by both applicability and forensic readers.
+pub(crate) const FRAMEWORK_MODULE_IDS: [&str; 3] = ["zygisk_vector", "zygisk_lsposed", "lsposed"];
+
 pub mod debug_snapshot;
 pub mod inventory;
 pub mod java;

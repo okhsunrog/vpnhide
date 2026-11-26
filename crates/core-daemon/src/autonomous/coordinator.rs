@@ -131,7 +131,7 @@ fn policy_digest(snapshot: &vpnhide_core_rpc::StateSnapshot) -> String {
         config.settings.auto_hidden_packages.remove(target);
         config.settings.auto_hide_excluded_packages.remove(target);
     }
-    hash(serde_json::to_vec(&(config.as_ref(), plan(snapshot))).expect("config codec"))
+    hash(serde_json::to_vec(config.as_ref()).expect("config codec"))
 }
 
 fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, String) {
@@ -251,12 +251,44 @@ fn fingerprint(
     }
 }
 fn plan(snapshot: &vpnhide_core_rpc::StateSnapshot) -> DiagnosticPlan {
-    DiagnosticPlan::supported(snapshot.config.as_ref().is_some_and(|config| {
-        config
-            .settings
-            .optional_features
-            .contains("filesystem_iface_paths")
-    }))
+    plan_with_platform(
+        snapshot,
+        super::environment::framework(),
+        super::environment::sdk(),
+    )
+}
+fn plan_with_platform(
+    snapshot: &vpnhide_core_rpc::StateSnapshot,
+    framework: FrameworkCoverage,
+    android_sdk: Option<u32>,
+) -> DiagnosticPlan {
+    let native = snapshot
+        .backend
+        .selected
+        .or(snapshot.backend.applied)
+        .map_or_else(
+            || {
+                if snapshot.backend.boot.as_ref().is_some_and(|boot| {
+                    matches!(boot.outcome, vpnhide_core_rpc::NativeBootOutcome::NoBackend)
+                }) {
+                    NativeCoverage::Absent
+                } else {
+                    NativeCoverage::Unknown
+                }
+            },
+            NativeCoverage::Backend,
+        );
+    DiagnosticPlan::for_context(DiagnosticContext {
+        native,
+        framework,
+        android_sdk,
+        filesystem: snapshot.config.as_ref().is_some_and(|config| {
+            config
+                .settings
+                .optional_features
+                .contains("filesystem_iface_paths")
+        }),
+    })
 }
 fn namespace_identity(path: &Path) -> Result<(u64, u64), DiagnosticError> {
     let metadata = fs::metadata(path).map_err(|_| DiagnosticError::WrongProcess)?;
@@ -299,18 +331,19 @@ fn worker_identity(
         network_namespace: shared_network_namespace(root, peer.pid)?,
     })
 }
+#[derive(Default)]
 struct NativeEvidence {
     address_snapshot_unstable: bool,
     native_raw: Option<NativeRawReceipt>,
     kernel_filters: Option<KernelFilterResult>,
     link_request_denial: Option<LinkRequestDenial>,
-    routes: ScopedRouteResult,
-    filesystem: vpnhide_diagnostic_model::ScopedFilesystemResult,
-    sys_interfaces: vpnhide_diagnostic_model::ScopedSysInterfaceResult,
-    proc_interfaces: ScopedProcInterfaceResult,
-    addresses: ScopedAddressResult,
-    native: ScopedNativeResult,
-    binding: ScopedBindResult,
+    routes: Option<ScopedRouteResult>,
+    filesystem: Option<vpnhide_diagnostic_model::ScopedFilesystemResult>,
+    sys_interfaces: Option<vpnhide_diagnostic_model::ScopedSysInterfaceResult>,
+    proc_interfaces: Option<ScopedProcInterfaceResult>,
+    addresses: Option<ScopedAddressResult>,
+    native: Option<ScopedNativeResult>,
+    binding: Option<ScopedBindResult>,
 }
 struct MeasurementFailure {
     transient: bool,
@@ -405,14 +438,16 @@ impl Coordinator {
             || snapshot.backend.runtime_conflict
             || !snapshot.operations_in_flight.is_empty()
             || snapshot.config.is_none()
+            || (snapshot.backend.applied.is_none() && snapshot.backend.boot.is_none())
             || snapshot.config.as_ref().is_some_and(|config| {
                 vpnhide_migration_policy::with_self_target(
                     config.clone(),
                     vpnhide_migration_policy::APP_PACKAGE,
                 ) != *config
             })
-            || snapshot.backend.applied.is_none()
-            || snapshot.backend.applied != snapshot.backend.selected
+            || (snapshot.backend.applied.is_some()
+                && snapshot.backend.selected.is_some()
+                && snapshot.backend.applied != snapshot.backend.selected)
         {
             return Err(DiagnosticError::Busy);
         }
@@ -619,13 +654,15 @@ impl Coordinator {
                 run.native_raw = evidence.native_raw.or(run.native_raw.take());
                 run.kernel_filters = evidence.kernel_filters;
                 run.link_request_denial = evidence.link_request_denial;
-                run.record_routes(evidence.routes);
-                run.record_filesystem(evidence.filesystem);
-                run.record_sys_interfaces(evidence.sys_interfaces);
-                run.record_proc_interfaces(evidence.proc_interfaces);
-                run.record_addresses(evidence.addresses);
-                run.record_native(evidence.native);
-                run.record_binding(evidence.binding);
+                run.routes = evidence.routes;
+                run.filesystem = evidence.filesystem;
+                run.sys_interfaces = evidence.sys_interfaces;
+                run.proc_interfaces = evidence.proc_interfaces;
+                run.addresses = evidence.addresses;
+                run.binding = evidence.binding;
+                run.outcome = DiagnosticOutcome::Finished {
+                    native: evidence.native,
+                };
             }
             Err(failure) => {
                 run.native_raw = failure.native_raw.or(run.native_raw.take());
@@ -652,7 +689,7 @@ impl Coordinator {
         }
         // Do not reattribute a run if policy, loaded images or platform changed.
         // Retain its evidence as stale rather than rewriting its fingerprint.
-        if run.fingerprint != current {
+        if run.fingerprint != current || run.plan != plan(&state.snapshot()) {
             run.stale = true;
         }
         let run = publish_completion(&state, run.clone());
@@ -684,6 +721,54 @@ impl Coordinator {
         session: u64,
     ) -> Result<NativeEvidence, Box<MeasurementFailure>> {
         let debug = state.snapshot().config.is_some_and(|config| config.debug);
+        let plan = self
+            .inner
+            .lock()
+            .expect("diagnostic coordinator")
+            .last
+            .as_ref()
+            .expect("admitted run")
+            .plan
+            .clone();
+        if !plan.required.iter().any(|check| check.native()) {
+            let app_dir = self
+                .inner
+                .lock()
+                .expect("diagnostic coordinator")
+                .app_dir
+                .clone();
+            return self
+                .collect_worker(
+                    DiagnosticWorkerTask {
+                        session,
+                        core_epoch: state.publisher.epoch(),
+                        native_collector: NativeCollector::NotRequired,
+                        framework: plan.required.iter().any(|check| check.framework()),
+                        fixture: None,
+                        routes: None,
+                    },
+                    app_dir.as_deref(),
+                    debug,
+                )
+                .map(|_| NativeEvidence::default())
+                .map_err(|(stage, error)| {
+                    Box::new(MeasurementFailure {
+                        transient: transient_worker_error(&error),
+                        native_raw: None,
+                        kernel_filters: None,
+                        link_request_denial: None,
+                        routes: None,
+                        filesystem: None,
+                        sys_interfaces: None,
+                        proc_interfaces: None,
+                        addresses: None,
+                        binding: None,
+                        native: None,
+                        failure: diagnostic_io_failure(stage, &error),
+                        cleanup_confirmed: Some(true),
+                    })
+                });
+        }
         trace(debug, session, "fixtures_start");
         // Keep both route interfaces present throughout the primary fixture's
         // negative, start, end and cleanup samples of the interface population.
@@ -726,7 +811,8 @@ impl Coordinator {
             .expect("diagnostic coordinator")
             .app_dir
             .clone();
-        let native_collector = if super::raw_backend(state.snapshot().backend.applied).is_some() {
+        let native_collector = if matches!(plan.context.native, NativeCoverage::Backend(backend) if backend != DiagnosticNativeBackend::Zygisk)
+        {
             NativeCollector::CoreWorker
         } else {
             NativeCollector::AndroidWorker
@@ -751,79 +837,23 @@ impl Coordinator {
             session,
             debug,
         );
-        let mut worker_stage = DiagnosticStage::WorkerStart;
-        let report = (|| -> io::Result<WorkerNativeReport> {
-            let app_dir = app_dir
-                .as_deref()
-                .ok_or_else(|| io::Error::other("diagnostic adapter disabled"))?;
-            trace(debug, session, "worker_prepare_start");
-            super::android_worker::prepare_fresh(app_dir)?;
-            trace(debug, session, "worker_prepare_done");
-            {
-                let mut inner = self.inner.lock().expect("diagnostic coordinator");
-                if inner.cancelled {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Interrupted,
-                        "diagnostic run cancelled",
-                    ));
-                }
-                let active = inner
-                    .active
-                    .as_mut()
-                    .filter(|a| a.session == session)
-                    .ok_or_else(|| io::Error::other("diagnostic session expired"))?;
-                if active.deadline.expired(BootInstant::now()?) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "Android diagnostic worker start deadline exceeded before dispatch",
-                    ));
-                }
-                active.task = Some(DiagnosticWorkerTask {
-                    session,
-                    core_epoch: state.publisher.epoch(),
-                    native_collector,
-                    fixture: fixture.spec.clone(),
-                    routes: routes.as_ref().ok().map(|fixture| fixture.spec.clone()),
-                });
-            }
-            trace(debug, session, "worker_launch_start");
-            super::android_worker::launch()?;
-            trace(debug, session, "worker_launch_done");
-            let mut inner = self.inner.lock().expect("diagnostic coordinator");
-            loop {
-                let active = inner
-                    .active
-                    .as_ref()
-                    .filter(|a| a.session == session)
-                    .ok_or_else(|| io::Error::other("diagnostic session expired"))?;
-                worker_stage = active.stage();
-                if inner.cancelled {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Interrupted,
-                        "diagnostic run cancelled",
-                    ));
-                }
-                if active.finished {
-                    return active.report.clone().ok_or_else(|| {
-                        io::Error::other("native worker finished without observation")
-                    });
-                }
-                let Some(remaining) = active.deadline.wait_slice(BootInstant::now()?) else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        format!(
-                            "Android diagnostic {} deadline exceeded",
-                            stage_label(worker_stage)
-                        ),
-                    ));
-                };
-                inner = self
-                    .changed
-                    .wait_timeout(inner, remaining)
-                    .expect("diagnostic wait")
-                    .0;
-            }
-        })();
+        let report = self.collect_worker(
+            DiagnosticWorkerTask {
+                session,
+                core_epoch: state.publisher.epoch(),
+                native_collector,
+                framework: plan.required.iter().any(|check| check.framework()),
+                fixture: Some(fixture.spec.clone()),
+                routes: routes.as_ref().ok().map(|fixture| fixture.spec.clone()),
+            },
+            app_dir.as_deref(),
+            debug,
+        );
+        let worker_stage = report
+            .as_ref()
+            .err()
+            .map_or(DiagnosticStage::FrameworkAndPorts, |(stage, _)| *stage);
+        let report = report.map_err(|(_, error)| error);
         trace(debug, session, "worker_wait_done");
         let unavailable = NativeMeasurement::unavailable(ProbeError::Timeout);
         // All paths close AND read back cleanup before releasing the run slot.
@@ -859,6 +889,7 @@ impl Coordinator {
         let protected = match native_collector {
             NativeCollector::CoreWorker => kernel_pair.as_ref().map(|pair| &pair.protected),
             NativeCollector::AndroidWorker => android_protected,
+            NativeCollector::NotRequired => None,
         }
         .unwrap_or(&unavailable);
         let completion = fixture.finish_paired(protected, app_raw);
@@ -915,13 +946,13 @@ impl Coordinator {
                 native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
-                routes,
-                filesystem: completion.filesystem,
-                sys_interfaces: completion.sys_interfaces,
-                proc_interfaces: completion.proc_interfaces,
-                addresses: completion.addresses,
-                native: completion.result,
-                binding: completion.binding,
+                routes: Some(routes),
+                filesystem: Some(completion.filesystem),
+                sys_interfaces: Some(completion.sys_interfaces),
+                proc_interfaces: Some(completion.proc_interfaces),
+                addresses: Some(completion.addresses),
+                native: Some(completion.result),
+                binding: Some(completion.binding),
             }),
             Ok(_) => Err(Box::new(MeasurementFailure {
                 transient: false,
@@ -963,6 +994,81 @@ impl Coordinator {
                 cleanup_confirmed: Some(cleaned),
             })),
         }
+    }
+
+    fn collect_worker(
+        &self,
+        task: DiagnosticWorkerTask,
+        app_dir: Option<&Path>,
+        debug: bool,
+    ) -> Result<WorkerNativeReport, (DiagnosticStage, io::Error)> {
+        let session = task.session;
+        let mut worker_stage = DiagnosticStage::WorkerStart;
+        let report = (|| -> io::Result<WorkerNativeReport> {
+            let app_dir = app_dir.ok_or_else(|| io::Error::other("diagnostic adapter disabled"))?;
+            trace(debug, session, "worker_prepare_start");
+            super::android_worker::prepare_fresh(app_dir)?;
+            trace(debug, session, "worker_prepare_done");
+            {
+                let mut inner = self.inner.lock().expect("diagnostic coordinator");
+                if inner.cancelled {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "diagnostic run cancelled",
+                    ));
+                }
+                let active = inner
+                    .active
+                    .as_mut()
+                    .filter(|a| a.session == session)
+                    .ok_or_else(|| io::Error::other("diagnostic session expired"))?;
+                if active.deadline.expired(BootInstant::now()?) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "Android diagnostic worker start deadline exceeded before dispatch",
+                    ));
+                }
+                active.task = Some(task);
+            }
+            trace(debug, session, "worker_launch_start");
+            super::android_worker::launch()?;
+            trace(debug, session, "worker_launch_done");
+            let mut inner = self.inner.lock().expect("diagnostic coordinator");
+            loop {
+                let active = inner
+                    .active
+                    .as_ref()
+                    .filter(|a| a.session == session)
+                    .ok_or_else(|| io::Error::other("diagnostic session expired"))?;
+                worker_stage = active.stage();
+                if inner.cancelled {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "diagnostic run cancelled",
+                    ));
+                }
+                if active.finished {
+                    return active.report.clone().ok_or_else(|| {
+                        io::Error::other("native worker finished without observation")
+                    });
+                }
+                let Some(remaining) = active.deadline.wait_slice(BootInstant::now()?) else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!(
+                            "Android diagnostic {} deadline exceeded",
+                            stage_label(worker_stage)
+                        ),
+                    ));
+                };
+                inner = self
+                    .changed
+                    .wait_timeout(inner, remaining)
+                    .expect("diagnostic wait")
+                    .0;
+            }
+        })();
+        report.map_err(|error| (worker_stage, error))
     }
 
     fn observe_kernel_filters(
@@ -1277,6 +1383,9 @@ impl Coordinator {
             }
             let active = inner.active.as_mut().ok_or(DiagnosticError::StaleSession)?;
             let task = active.task.as_ref().ok_or(DiagnosticError::StaleSession)?;
+            if !task.framework {
+                return Err(DiagnosticError::Disabled);
+            }
             if active
                 .deadline
                 .expired(BootInstant::now().map_err(|_| DiagnosticError::Expired)?)
@@ -1520,10 +1629,11 @@ mod tests {
     fn task() -> DiagnosticWorkerTask {
         DiagnosticWorkerTask {
             native_collector: NativeCollector::AndroidWorker,
+            framework: true,
             routes: None,
             session: 7,
             core_epoch: 9,
-            fixture: NativeFixtureSpec {
+            fixture: Some(NativeFixtureSpec {
                 session: 7,
                 interface: InterfaceId {
                     name: "tun000000000007".into(),
@@ -1539,7 +1649,7 @@ mod tests {
                     flags: 73,
                     mtu: 65536,
                 },
-            },
+            }),
         }
     }
     fn identity(ticks: u64) -> WorkerIdentity {
@@ -1812,6 +1922,47 @@ mod tests {
         ))
     }
     #[test]
+    fn known_no_native_boot_admits_a_framework_only_run_without_native_preparation() {
+        use vpnhide_core_rpc::{NativeBootOutcome, NativeBootStatus, ZygiskTargets};
+        let state = state();
+        state.publisher.update(|snapshot| {
+            snapshot.backend = NativeBackendStatus {
+                boot: Some(NativeBootStatus {
+                    selection_evidence: None,
+                    selection_conflict: None,
+                    boot_id: "test-boot".into(),
+                    decided_epoch: 9,
+                    decided_at_ms: 1,
+                    updated_at_ms: 1,
+                    outcome: NativeBootOutcome::NoBackend,
+                    installed: vec![],
+                    live: vec![],
+                    staged: vec![],
+                    kmod: None,
+                    zygisk_targets: ZygiskTargets::NotInstalled,
+                    ports: None,
+                    obsolete_modules: vec![],
+                }),
+                ..Default::default()
+            };
+        });
+        let coordinator = Arc::new(Coordinator {
+            spawn: |_| Ok(()),
+            ..Default::default()
+        });
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
+        let run = coordinator.request(state.clone(), true).unwrap();
+        assert_eq!(run.plan.context.native, NativeCoverage::Absent);
+        assert!(!run.plan.required.iter().any(|check| check.native()));
+        // The host cannot launch Android. Failure must be at worker start,
+        // rather than opening /dev/net/tun or manufacturing native observations.
+        let failure = coordinator.measure(&state, run.session).err().unwrap();
+        assert_eq!(failure.failure.stage, DiagnosticStage::WorkerStart);
+        assert!(failure.native.is_none());
+        assert_eq!(failure.cleanup_confirmed, Some(true));
+    }
+    #[test]
     fn unprepared_managed_target_cannot_admit_a_false_clean_run() {
         let state = state();
         state
@@ -1933,6 +2084,8 @@ mod tests {
     #[test]
     fn package_visibility_and_ports_stay_required_without_configured_targets() {
         use vpnhide_core_rpc::AppConfig;
+        let plan =
+            |snapshot: &_| plan_with_platform(snapshot, FrameworkCoverage::Expected, Some(37));
         let state = state();
         let mut snapshot = state.snapshot();
         snapshot.config = Some(CanonicalConfig::default());

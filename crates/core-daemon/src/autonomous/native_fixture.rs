@@ -14,7 +14,7 @@ use vpnhide_diagnostic_model::{
     ScopedNativeResult,
 };
 
-const FIXTURE_MTU: i32 = 1543;
+const FIXTURE_MTU: i32 = vpnhide_diagnostic_model::DIAGNOSTIC_MTU as i32;
 mod addresses;
 const TUNSETIFF: u32 = 0x4004_54ca;
 const TUN_FLAGS: u16 = 0x0001 | 0x1000 | 0x8000; // TUN | NO_PI | TUN_EXCL

@@ -20,9 +20,11 @@ import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.StatusColors
 import dev.okhsunrog.vpnhide.ui.components.EnhancedButton
 import dev.okhsunrog.vpnhide.ui.components.EnhancedCard
+import uniffi.vpnhide_core_ffi.CoreApplicability
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreControlFailure
+import uniffi.vpnhide_core_ffi.CoreCoverageReason
 import uniffi.vpnhide_core_ffi.CoreDiagnosticFailureKind
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
 import uniffi.vpnhide_core_ffi.CoreFrameworkControlFailure
@@ -117,6 +119,14 @@ internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
                         R.string.dashboard_protection_not_verified
                     }
                 }
+
+                is CoreCheckOutcome.OutsideScope -> {
+                    R.string.autonomous_outside_scope
+                }
+
+                is CoreCheckOutcome.NotApplicable -> {
+                    R.string.autonomous_not_applicable
+                }
             }
         val detail =
             buildList {
@@ -127,6 +137,16 @@ internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
                 if (outcome is CoreCheckOutcome.Unverified && outcome.reason != CoreUnverifiedReason.AndroidAccessDenied) {
                     addAll(diagnosticReasons(outcome.reason))
                 }
+                val exclusions =
+                    row.coverage
+                        .mapNotNull { coverage ->
+                            when (val applicability = coverage.applicability) {
+                                CoreApplicability.Expected -> null
+                                is CoreApplicability.OutsideScope -> applicability.reason
+                                is CoreApplicability.NotApplicable -> applicability.reason
+                            }
+                        }.distinct()
+                for (reason in exclusions) add(coverageReason(reason))
             }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Text(stringResource(diagnosticVectorLabel(row.check)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -134,6 +154,37 @@ internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
         }
     }
 }
+
+@Composable
+private fun coverageReason(reason: CoreCoverageReason): String =
+    when (reason) {
+        CoreCoverageReason.NativeBackendAbsent -> {
+            stringResource(R.string.autonomous_no_native)
+        }
+
+        CoreCoverageReason.FrameworkAbsent -> {
+            stringResource(R.string.autonomous_no_framework)
+        }
+
+        CoreCoverageReason.FrameworkDisabled -> {
+            stringResource(R.string.autonomous_framework_disabled)
+        }
+
+        CoreCoverageReason.FeatureDisabled -> {
+            stringResource(R.string.autonomous_feature_disabled)
+        }
+
+        CoreCoverageReason.DirectSyscallBypassesZygisk -> {
+            stringResource(R.string.autonomous_syscall_outside)
+        }
+
+        is CoreCoverageReason.AndroidApiBelow -> {
+            stringResource(
+                R.string.autonomous_api_minimum,
+                reason.minimum.toInt(),
+            )
+        }
+    }
 
 @Composable
 private fun diagnosticReasons(reason: CoreUnverifiedReason): List<String> =

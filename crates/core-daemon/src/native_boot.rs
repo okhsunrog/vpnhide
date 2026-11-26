@@ -629,6 +629,14 @@ pub struct NativeBoot {
 }
 
 impl NativeBoot {
+    /// A completed Auto scan selected nothing and found no resident owner.
+    pub(crate) fn no_backend(env: NativeEnv, epoch: u64) -> Self {
+        let mut boot = Self::blocked(env, epoch, String::new());
+        boot.status.outcome = NativeBootOutcome::NoBackend;
+        boot.status.zygisk_targets = ZygiskTargets::NotInstalled;
+        boot
+    }
+
     /// Publish an activation hold without scanning, loading, retiring or cleaning.
     pub(crate) fn blocked(env: NativeEnv, epoch: u64, detail: String) -> Self {
         let now = now_ms();

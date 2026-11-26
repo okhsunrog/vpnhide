@@ -83,8 +83,8 @@ impl FrameworkRun {
             fixture: FrameworkFixtureSpec {
                 vpn_net_id: 0x4000_0000 + (random_id & !1),
                 ordinary_net_id: 0x4000_0001 + (random_id & !1),
-                interface_name: task.fixture.interface.name.clone(),
-                mtu: task.fixture.mtu,
+                interface_name: task.interface_name(),
+                mtu: task.mtu(),
                 ordinary_interface_name: format!("ipsec{:010x}", task.session & 0xff_ffff_ffff),
                 ordinary_mtu: 1519,
                 package_visibility: Some(
@@ -430,10 +430,11 @@ mod tests {
         let template = run().envelope;
         let task = DiagnosticWorkerTask {
             native_collector: vpnhide_diagnostic_model::NativeCollector::AndroidWorker,
+            framework: true,
             routes: None,
             session: template.session,
             core_epoch: template.core_epoch,
-            fixture: NativeFixtureSpec {
+            fixture: Some(NativeFixtureSpec {
                 session: template.session,
                 interface: InterfaceId {
                     name: template.fixture.interface_name,
@@ -449,7 +450,7 @@ mod tests {
                     flags: 73,
                     mtu: 65536,
                 },
-            },
+            }),
         };
         let deadline = BootDeadline::from_now(Duration::from_secs(5)).unwrap();
         let mut run = FrameworkRun::new(&task, (10123, 456, 30), "a".repeat(64), deadline).unwrap();

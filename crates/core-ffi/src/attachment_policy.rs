@@ -109,6 +109,7 @@ mod tests {
                         ]
                         .into_iter()
                         .map(|check| CheckAssessment {
+                            coverage: Vec::new(),
                             check,
                             outcome: CheckOutcome::Leaked,
                             android_access_denied: false,

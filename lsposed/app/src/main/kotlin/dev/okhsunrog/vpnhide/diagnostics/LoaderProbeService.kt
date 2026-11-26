@@ -87,6 +87,10 @@ class LoaderProbeService : Service() {
             wakeLock.acquire(MEASUREMENT_WATCHDOG_MS)
             val observations =
                 when (task.nativeCollector) {
+                    CoreNativeCollector.NOT_REQUIRED -> {
+                        CoreWorkerNativeReport.NotRequired
+                    }
+
                     CoreNativeCollector.CORE_WORKER -> {
                         CoreWorkerNativeReport.CoreOwned
                     }
@@ -110,7 +114,10 @@ class LoaderProbeService : Service() {
                 workerStage("native-report-${task.session}") { core.reportDiagnosticWorker(task, observations) }
                 supervisorScope {
                     val ports = async(Dispatchers.IO) { measurePortsFixture(core, task) }
-                    val framework = async { measureFrameworkFixture(this@LoaderProbeService, core, task) }
+                    val framework =
+                        async {
+                            if (task.framework) measureFrameworkFixture(this@LoaderProbeService, core, task)
+                        }
                     // A failure in one collector must still let the other submit its evidence.
                     joinAll(ports, framework)
                     framework.await()

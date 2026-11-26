@@ -11,18 +11,28 @@ pub struct Inventory {
     pub vpnhide_loaded: bool,
 }
 
-pub(crate) fn observe(next: bool) -> crate::Result<Inventory> {
-    if cfg!(target_os = "android") && !cfg!(target_arch = "aarch64") {
+fn architecture_observation(android: bool, arch: &str) -> Option<Inventory> {
+    if android && arch == "arm" {
         // A compat userspace syscall45 is not the ARM64 KernelPatch syscall.
         // This cannot establish absence of a resident ARM64 KPM runtime.
-        return Ok(Inventory {
+        return Some(Inventory {
             driver_unrecognized: true,
             ..Default::default()
         });
     }
-    if !cfg!(all(target_os = "android", target_arch = "aarch64")) {
-        // Host/test engines cannot probe Android syscall numbers.
-        return Ok(Inventory::default());
+    if !android || arch != "aarch64" {
+        // KernelPatch is ARM64-only. An x86 test engine is not an ARM compat
+        // process, and must not report an unrecognized ARM64 KPM driver.
+        return Some(Inventory::default());
+    }
+    None
+}
+
+pub(crate) fn observe(next: bool) -> crate::Result<Inventory> {
+    if let Some(observation) =
+        architecture_observation(cfg!(target_os = "android"), std::env::consts::ARCH)
+    {
+        return Ok(observation);
     }
     let out = crate::output_with_timeout(
         std::process::Command::new(std::env::current_exe()?).args([
@@ -36,6 +46,27 @@ pub(crate) fn observe(next: bool) -> crate::Result<Inventory> {
         return Err(format!("native KPM inventory unavailable: {}", out.status).into());
     }
     Ok(serde_json::from_slice(&out.stdout)?)
+}
+
+#[cfg(test)]
+mod architecture_tests {
+    use super::*;
+
+    #[test]
+    fn arm_compat_uncertainty_is_not_an_x86_runtime_and_hosts_never_probe_android_syscalls() {
+        assert_eq!(architecture_observation(true, "aarch64"), None);
+        assert!(
+            architecture_observation(true, "arm")
+                .unwrap()
+                .driver_unrecognized
+        );
+        for (android, arch) in [(true, "x86_64"), (true, "x86"), (false, "aarch64")] {
+            assert_eq!(
+                architecture_observation(android, arch),
+                Some(Inventory::default())
+            );
+        }
+    }
 }
 
 /// Called only by the daemon's early, single-threaded probe dispatcher.

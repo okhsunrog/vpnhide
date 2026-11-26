@@ -12,6 +12,7 @@ pub mod kernel_worker;
 
 mod framework_fixture;
 
+mod environment;
 mod framework_run;
 mod ports_fixture;
 

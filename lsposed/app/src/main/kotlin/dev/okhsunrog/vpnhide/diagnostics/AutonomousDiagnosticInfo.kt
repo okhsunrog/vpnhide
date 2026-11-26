@@ -8,7 +8,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import uniffi.vpnhide_core_ffi.CoreAddressCheck
+import uniffi.vpnhide_core_ffi.CoreApplicability
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
+import uniffi.vpnhide_core_ffi.CoreCoverageReason
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticRun
 import uniffi.vpnhide_core_ffi.CoreFilesystemCheck
@@ -126,6 +128,14 @@ internal data class AutonomousCheckInfo(
     val outcome: String,
     val androidAccessDenied: Boolean,
     val reason: JsonElement? = null,
+    val coverage: List<AutonomousCoverageInfo> = emptyList(),
+)
+
+@Serializable
+internal data class AutonomousCoverageInfo(
+    val reader: String,
+    val applicability: String,
+    val reason: JsonElement?,
 )
 
 @Serializable
@@ -219,12 +229,42 @@ internal fun CoreDiagnosticAssessment.toDiagnosticInfo(): AutonomousAssessmentIn
                     CoreCheckOutcome.Proven -> "proven"
                     CoreCheckOutcome.Leaked -> "leaked"
                     is CoreCheckOutcome.Unverified -> "unverified"
+                    is CoreCheckOutcome.OutsideScope -> "outside_scope"
+                    is CoreCheckOutcome.NotApplicable -> "not_applicable"
                 }
             AutonomousCheckInfo(
                 row.check.name.lowercase(Locale.ROOT),
                 name,
                 row.androidAccessDenied,
-                (outcome as? CoreCheckOutcome.Unverified)?.reason?.toDiagnosticInfo(),
+                when (outcome) {
+                    is CoreCheckOutcome.Unverified -> outcome.reason.toDiagnosticInfo()
+                    is CoreCheckOutcome.OutsideScope -> outcome.reason.toDiagnosticInfo()
+                    is CoreCheckOutcome.NotApplicable -> outcome.reason.toDiagnosticInfo()
+                    else -> null
+                },
+                row.coverage.map { entry ->
+                    when (val applicability = entry.applicability) {
+                        CoreApplicability.Expected -> {
+                            AutonomousCoverageInfo(entry.reader.name.lowercase(Locale.ROOT), "expected", null)
+                        }
+
+                        is CoreApplicability.OutsideScope -> {
+                            AutonomousCoverageInfo(
+                                entry.reader.name.lowercase(Locale.ROOT),
+                                "outside_scope",
+                                applicability.reason.toDiagnosticInfo(),
+                            )
+                        }
+
+                        is CoreApplicability.NotApplicable -> {
+                            AutonomousCoverageInfo(
+                                entry.reader.name.lowercase(Locale.ROOT),
+                                "not_applicable",
+                                applicability.reason.toDiagnosticInfo(),
+                            )
+                        }
+                    }
+                },
             )
         },
         nativeControls.map { it.name.lowercase(Locale.ROOT) },
@@ -233,6 +273,22 @@ internal fun CoreDiagnosticAssessment.toDiagnosticInfo(): AutonomousAssessmentIn
         failure?.let { AutonomousFailureInfo(it.stage.name.lowercase(Locale.ROOT), it.kind.name.lowercase(Locale.ROOT), it.detail) },
         cleanupConfirmed,
     )
+
+private fun CoreCoverageReason.toDiagnosticInfo(): JsonElement =
+    buildJsonObject {
+        put(
+            "kind",
+            when (this@toDiagnosticInfo) {
+                CoreCoverageReason.NativeBackendAbsent -> "native_backend_absent"
+                CoreCoverageReason.FrameworkAbsent -> "framework_absent"
+                CoreCoverageReason.FrameworkDisabled -> "framework_disabled"
+                CoreCoverageReason.FeatureDisabled -> "feature_disabled"
+                CoreCoverageReason.DirectSyscallBypassesZygisk -> "direct_syscall_bypasses_zygisk"
+                is CoreCoverageReason.AndroidApiBelow -> "android_api_below"
+            },
+        )
+        if (this@toDiagnosticInfo is CoreCoverageReason.AndroidApiBelow) put("minimum", minimum.toInt())
+    }
 
 private fun CoreUnverifiedReason.toDiagnosticInfo(): JsonElement =
     buildJsonObject {

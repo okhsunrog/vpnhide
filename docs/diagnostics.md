@@ -40,11 +40,17 @@ controls remain. An obsolete CLI request is refused before daemon/socket setup.
 
 ## Evidence and ownership
 
-RPC46 publishes one `CheckAssessment` per required check. Each row carries
-`Proven`, `Leaked` or `Unverified { reason }`. A confirmed Android access
-denial is an observation on the row and can coexist with separate kernel proof.
-Core computes the summary verdict from the required rows. A qualified leak
-takes precedence. An empty or partly unverified set cannot produce `Proven`.
+RPC47 publishes one `CheckAssessment` for every known check, with per-reader
+coverage. Rows carry `Proven`, `Leaked`, `Unverified { reason }`,
+`OutsideScope { reason }` or `NotApplicable { reason }`. Contract13 derives
+expected readers from one portable Rust matrix in `diagnostic-model::coverage`.
+Inputs are the selected native family, framework provider expectation, Android
+SDK and the optional filesystem feature. Installed hook masks never shrink the
+plan. Unknown inputs retain expected checks. A confirmed Android access denial
+remains an observation on the row and can coexist with separate kernel evidence.
+Core derives the verdict from expected rows; exclusions do not count as successes
+or failures. A qualified covered leak takes precedence. No expected checks, or
+any expected unverified check, cannot produce `Proven`.
 The execution phase is separate. A finished run can leave checks unverified,
 and an interrupted run can retain accepted results. An interruption carries
 the stage and typed failure kind alongside its human-readable detail.
@@ -54,12 +60,26 @@ fixture failures and failed controls for one check retain their respective
 scope. Native route and address control failures name the affected subcheck
 when available. Where only absence of sufficient evidence is known, the row
 reports evidence unavailable. The APK reads the typed publication for status
-and reasons, and export schema14 includes these rows and the derived verdict.
+and reasons, and export schema15 includes these rows, reader applicability and the derived verdict.
 
-Diagnostic contract 12 requires Package Visibility and Ports even with empty
-user target lists. SysInterfaces and Filesystem are required only when the
-desired `filesystem_iface_paths` feature is enabled, matching RFC0002's
-optional-filesystem scope. Missing installed hooks leave their checks required.
+Ports remains expected even with empty user target lists. Package Visibility
+and the other Java rows are expected when an enabled LSPosed/Vector provider is
+present or its presence is uncertain. Discovery uses live manager module markers
+and current-boot hook telemetry; missing hook telemetry cannot remove checks for
+a detected provider. A disabled or undetected framework provider yields an
+explicit exclusion. PendingIntent below API31 is not applicable. A completed Auto selection with no eligible candidate and clear ownership records
+`NoBackend`; it excludes native rows and admits Java/Ports without native fixtures.
+Unverifiable ownership, failed activation and a rejected fixed choice remain
+unverified. An x86 test process is not an ARM32 compat KPM caller; ARM32 still
+cannot infer absence of an ARM64 runtime.
+SysInterfaces and Filesystem are expected only with `filesystem_iface_paths`.
+Zygisk direct syscalls are outside its coverage and remain visible as limitations,
+including when a covered libc result succeeds. Flags, MTU and GETLINK currently
+have only their existing libc collector; a second read is not advertised.
+
+The matrix currently covers the existing 22 groups. Restoring the five additional
+1.x Java vectors and qualifying Zygisk without native RAW remain separate work.
+Missing installed hooks leave their expected checks unverified.
 Previous or truncated plans cannot be reused as current proof. Every required
 vector must have positive RAW stimulus, a protected observation, attribution and
 ordinary-object preservation controls. Empty enumerations and clean Java replies
@@ -143,8 +163,10 @@ oracle coverage for real same-thread RAW/protected results, same-UID thread
 isolation, ordinary loopback preservation, renewal and TTL expiry.
 The Android worker handshake and assessment consumers are implemented and have
 host/JVM/cross-build coverage; genuine Android bionic/SELinux/background execution
-still needs device acceptance. KPM RAW requires a runtime that meets its residency contract. Zygisk RAW remains separate work. A second-ABI worker launcher also remains code work: an ordinary
-Service uses the package's selected ABI. AOSP's `instrument --abi` force-stops the
+still needs broader device acceptance. KPM RAW requires a runtime that meets its
+residency contract. No Zygisk RAW is planned; replacement controls precede native
+RAW retirement. A secondary-ABI worker is deferred beyond the current scope:
+an ordinary Service uses the package's selected ABI. AOSP's `instrument --abi` force-stops the
 target package before creating its requested process; `--no-restart` only attaches
 to an existing main process. Neither is a safe background launcher for this APK.
 See the [source review](archive/2026-11-03-diagnostic-worker-abi-launch.md). Builtin source export/compilation is separate from a builtin boot; Linux

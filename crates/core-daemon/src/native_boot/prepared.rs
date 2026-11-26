@@ -87,6 +87,17 @@ pub struct PreparationFailure {
     pub reason: String,
     pub evidence: Option<Box<vpnhide_core_rpc::NativeSelectionEvidence>>,
 }
+impl PreparationFailure {
+    /// Auto found no eligible backend with clear ownership. This is observed
+    /// absence, distinct from an unverifiable runtime or a failed fixed choice.
+    pub(crate) fn no_eligible_auto_backend(&self, choice: vpnhide_core_rpc::BackendChoice) -> bool {
+        choice == vpnhide_core_rpc::BackendChoice::Auto
+            && self.evidence.as_ref().is_some_and(|e| {
+                e.valid()
+                    && e.decision == vpnhide_core_rpc::NativeSelectionDecision::NoEligibleCandidate
+            })
+    }
+}
 impl std::fmt::Display for PreparationFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.reason.fmt(f)

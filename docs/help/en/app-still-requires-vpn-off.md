@@ -39,7 +39,7 @@ Other possible causes include:
   See [Direct access or through the tunnel](split-tunneling.md)
   and [A third-party tester still finds the VPN](tester-finds-vpn.md).
 - **A detection path outside the active backend's reach.** Diagnostics marks
-  these *"Not covered."* A kernel backend, or Experimental protection, may close
+  these *"Outside scope."* A kernel backend, or Experimental protection, may close
   more — see [What it can and can't do](capabilities-limits.md).
 - **A cached result.** Restart the app (and, if needed, your VPN) and check again.
 

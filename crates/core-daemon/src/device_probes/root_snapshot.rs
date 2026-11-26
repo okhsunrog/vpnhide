@@ -217,7 +217,7 @@ fn ports_chain(out: &Out) -> String {
 }
 
 fn lsposed_framework(paths: &Paths) -> String {
-    for id in ["zygisk_vector", "zygisk_lsposed", "lsposed"] {
+    for id in crate::device_probes::FRAMEWORK_MODULE_IDS {
         for base in [&paths.modules, &paths.modules_update] {
             let dir = base.join(id);
             if dir.join("module.prop").is_file() {

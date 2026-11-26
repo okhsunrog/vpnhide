@@ -312,13 +312,7 @@ pub enum ObservationFreshness {
 
 /// A native backend family. The natives are mutually exclusive — at most one is `active` at a
 /// time — so this doubles as "which family to project the control wire for".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum NativeBackend {
-    Kmod,
-    Builtin,
-    Kpm,
-    Zygisk,
-}
+pub use vpnhide_native_policy::NativeHookFamily as NativeBackend;
 
 /// What core observes of the native backend, detected from runtime identity rather than
 /// from a module directory merely existing. `installed` ≠ `active`: a module can be
@@ -804,10 +798,11 @@ mod tests {
             };
             let task = DiagnosticWorkerTask {
                 native_collector: vpnhide_diagnostic_model::NativeCollector::AndroidWorker,
+                framework: true,
                 routes: None,
                 session: 7,
                 core_epoch: 9,
-                fixture: NativeFixtureSpec {
+                fixture: Some(NativeFixtureSpec {
                     session: 7,
                     interface: InterfaceId {
                         name: "tun000000000007".into(),
@@ -823,7 +818,7 @@ mod tests {
                         flags: 73,
                         mtu: 65536,
                     },
-                },
+                }),
             };
             let report = DiagnosticWorkerReport {
                 session: 7,
@@ -864,21 +859,21 @@ mod tests {
                     cleanup_confirmed: None,
                 },
                 DiagnosticOutcome::Finished {
-                    native: ScopedNativeResult::Leaked {
+                    native: Some(ScopedNativeResult::Leaked {
                         checks: vec![NativeCheck::IoctlFlags],
                         incomplete: vec![ControlFailure::CleanupUnconfirmed],
-                    },
+                    }),
                 },
                 DiagnosticOutcome::Finished {
-                    native: ScopedNativeResult::Unverified {
+                    native: Some(ScopedNativeResult::Unverified {
                         reason: ControlFailure::MissingPositiveControl,
                         observed_leaks: vec![NativeCheck::Getifaddrs],
-                    },
+                    }),
                 },
                 DiagnosticOutcome::Finished {
-                    native: ScopedNativeResult::Proven {
+                    native: Some(ScopedNativeResult::Proven {
                         checks: vec![NativeCheck::IoctlMtu],
-                    },
+                    }),
                 },
             ] {
                 let run = DiagnosticRun {

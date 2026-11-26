@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema14, paired APK/Core RPC45 and diagnostic contract 12. Historical captures use
+schema15, paired APK/Core RPC47 and diagnostic contract13. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -32,7 +32,8 @@ jq '{schema, generatedAt, captureKind, captureOptions, errors}' state.json
 2. Read `autonomousDiagnostics.availability`, `current`, source identities and
    `rootJoined`. Capture time is not measurement time.
 3. Read `autonomousDiagnostics.assessment.checks` for each outcome and its reason,
-   and `assessment.failure` for an interruption of the run.
+   its per-reader `coverage`, and `assessment.failure` for an interruption of the run.
+   `outside_scope` and `not_applicable` explain exclusions; they are not successes.
 4. Read `nativeStatus`: selection, attempts, delivery, observed runtime and setup
    are separate. Neither an installed module nor a setup-ready state proves hiding.
 5. Inspect the relevant retained run evidence, then raw `sections`, logs and

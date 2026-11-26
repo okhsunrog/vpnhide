@@ -341,6 +341,7 @@ pub struct CoreDiagnosticWorkerTask {
     pub session: u64,
     pub core_epoch: u64,
     pub native_collector: CoreNativeCollector,
+    pub framework: bool,
     pub interface_name: String,
     pub routes: Option<CoreRouteFixtureSpec>,
 }
@@ -350,7 +351,8 @@ impl From<model::DiagnosticWorkerTask> for CoreDiagnosticWorkerTask {
             session: v.session,
             core_epoch: v.core_epoch,
             native_collector: v.native_collector.into(),
-            interface_name: v.fixture.interface.name,
+            interface_name: v.interface_name(),
+            framework: v.framework,
             routes: v.routes.map(Into::into),
         }
     }
@@ -359,12 +361,14 @@ impl From<model::DiagnosticWorkerTask> for CoreDiagnosticWorkerTask {
 pub enum CoreNativeCollector {
     AndroidWorker,
     CoreWorker,
+    NotRequired,
 }
 impl From<model::NativeCollector> for CoreNativeCollector {
     fn from(value: model::NativeCollector) -> Self {
         match value {
             model::NativeCollector::AndroidWorker => Self::AndroidWorker,
             model::NativeCollector::CoreWorker => Self::CoreWorker,
+            model::NativeCollector::NotRequired => Self::NotRequired,
         }
     }
 }
@@ -372,6 +376,7 @@ impl From<model::NativeCollector> for CoreNativeCollector {
 pub enum CoreWorkerNativeReport {
     Measured { native: Box<CoreNativeMeasurement> },
     CoreOwned,
+    NotRequired,
 }
 impl From<CoreWorkerNativeReport> for model::WorkerNativeReport {
     fn from(value: CoreWorkerNativeReport) -> Self {
@@ -380,6 +385,7 @@ impl From<CoreWorkerNativeReport> for model::WorkerNativeReport {
                 native: Box::new((*native).into()),
             },
             CoreWorkerNativeReport::CoreOwned => Self::CoreOwned,
+            CoreWorkerNativeReport::NotRequired => Self::NotRequired,
         }
     }
 }
@@ -421,7 +427,7 @@ impl From<model::ScopedNativeResult> for CoreScopedNativeResult {
 pub enum CoreDiagnosticOutcome {
     Running,
     Finished {
-        native: CoreScopedNativeResult,
+        native: Option<CoreScopedNativeResult>,
     },
     Infrastructure {
         failure: CoreDiagnosticFailure,
@@ -529,10 +535,70 @@ impl From<model::UnverifiedReason> for CoreUnverifiedReason {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreCoverageReason {
+    NativeBackendAbsent,
+    FrameworkAbsent,
+    FrameworkDisabled,
+    FeatureDisabled,
+    DirectSyscallBypassesZygisk,
+    AndroidApiBelow { minimum: u32 },
+}
+impl From<model::CoverageReason> for CoreCoverageReason {
+    fn from(value: model::CoverageReason) -> Self {
+        match value {
+            model::CoverageReason::NativeBackendAbsent => Self::NativeBackendAbsent,
+            model::CoverageReason::FrameworkAbsent => Self::FrameworkAbsent,
+            model::CoverageReason::FrameworkDisabled => Self::FrameworkDisabled,
+            model::CoverageReason::FeatureDisabled => Self::FeatureDisabled,
+            model::CoverageReason::DirectSyscallBypassesZygisk => Self::DirectSyscallBypassesZygisk,
+            model::CoverageReason::AndroidApiBelow { minimum } => Self::AndroidApiBelow { minimum },
+        }
+    }
+}
+enum_map!(
+    CoreDiagnosticReader,
+    DiagnosticReader,
+    Libc,
+    Syscall,
+    AndroidFramework,
+    Firewall
+);
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreApplicability {
+    Expected,
+    OutsideScope { reason: CoreCoverageReason },
+    NotApplicable { reason: CoreCoverageReason },
+}
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CoreReaderCoverage {
+    pub reader: CoreDiagnosticReader,
+    pub applicability: CoreApplicability,
+}
+impl From<model::ReaderCoverage> for CoreReaderCoverage {
+    fn from(value: model::ReaderCoverage) -> Self {
+        Self {
+            reader: value.reader.into(),
+            applicability: match value.applicability {
+                model::Applicability::Expected => CoreApplicability::Expected,
+                model::Applicability::OutsideScope { reason } => CoreApplicability::OutsideScope {
+                    reason: reason.into(),
+                },
+                model::Applicability::NotApplicable { reason } => {
+                    CoreApplicability::NotApplicable {
+                        reason: reason.into(),
+                    }
+                }
+            },
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreCheckOutcome {
     Proven,
     Leaked,
     Unverified { reason: CoreUnverifiedReason },
+    OutsideScope { reason: CoreCoverageReason },
+    NotApplicable { reason: CoreCoverageReason },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -540,6 +606,7 @@ pub struct CoreCheckAssessment {
     pub check: CoreRequiredCheck,
     pub outcome: CoreCheckOutcome,
     pub android_access_denied: bool,
+    pub coverage: Vec<CoreReaderCoverage>,
 }
 
 impl From<model::CheckAssessment> for CoreCheckAssessment {
@@ -547,10 +614,17 @@ impl From<model::CheckAssessment> for CoreCheckAssessment {
         Self {
             check: v.check.into(),
             android_access_denied: v.android_access_denied,
+            coverage: v.coverage.into_iter().map(Into::into).collect(),
             outcome: match v.outcome {
                 model::CheckOutcome::Proven => CoreCheckOutcome::Proven,
                 model::CheckOutcome::Leaked => CoreCheckOutcome::Leaked,
                 model::CheckOutcome::Unverified { reason } => CoreCheckOutcome::Unverified {
+                    reason: reason.into(),
+                },
+                model::CheckOutcome::OutsideScope { reason } => CoreCheckOutcome::OutsideScope {
+                    reason: reason.into(),
+                },
+                model::CheckOutcome::NotApplicable { reason } => CoreCheckOutcome::NotApplicable {
                     reason: reason.into(),
                 },
             },
@@ -611,7 +685,7 @@ impl From<model::DiagnosticRun> for CoreDiagnosticRun {
         let outcome = match v.outcome {
             model::DiagnosticOutcome::Running => CoreDiagnosticOutcome::Running,
             model::DiagnosticOutcome::Finished { native } => CoreDiagnosticOutcome::Finished {
-                native: native.into(),
+                native: native.map(Into::into),
             },
             model::DiagnosticOutcome::Infrastructure {
                 failure,
@@ -788,6 +862,7 @@ mod tests {
         };
         let task = CoreDiagnosticWorkerTask {
             native_collector: CoreNativeCollector::AndroidWorker,
+            framework: true,
             session: 1,
             core_epoch: 2,
             interface_name: "tun000000000001".into(),
@@ -832,6 +907,7 @@ mod tests {
             interface_name: "tun000000000001".into(),
             routes: None,
             native_collector: CoreNativeCollector::CoreWorker,
+            framework: true,
         };
         assert!(observe_diagnostic_fixture(core_task).is_err());
 
@@ -864,6 +940,7 @@ mod tests {
             assert!(
                 observe_diagnostic_fixture(CoreDiagnosticWorkerTask {
                     native_collector: CoreNativeCollector::AndroidWorker,
+                    framework: true,
                     routes: None,
                     session,
                     core_epoch: epoch,

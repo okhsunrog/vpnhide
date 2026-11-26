@@ -23,12 +23,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreApplicability
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
 import uniffi.vpnhide_core_ffi.CoreAttachmentEvidence
 import uniffi.vpnhide_core_ffi.CoreCheckAssessment
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
+import uniffi.vpnhide_core_ffi.CoreCoverageReason
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticOutcome
+import uniffi.vpnhide_core_ffi.CoreDiagnosticReader
 import uniffi.vpnhide_core_ffi.CoreDiagnosticRun
 import uniffi.vpnhide_core_ffi.CoreDiagnosticThreadIdentity
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
@@ -38,6 +41,7 @@ import uniffi.vpnhide_core_ffi.CoreFrameworkEvidencePhase
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailureScope
 import uniffi.vpnhide_core_ffi.CoreNativeRawReceipt
+import uniffi.vpnhide_core_ffi.CoreReaderCoverage
 import uniffi.vpnhide_core_ffi.CoreRequiredCheck
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 
@@ -237,6 +241,7 @@ class AutonomousDiagnosticSnapshotTest {
                     CoreRequiredCheck.FRAMEWORK_PENDING_INTENT,
                     CoreCheckOutcome.Unverified(CoreUnverifiedReason.FrameworkControls(listOf(pendingFailure))),
                     false,
+                    emptyList(),
                 ),
             )
         val snapshot = autonomousDiagnosticSnapshot(AutonomousDiagnosticSources(initial, ObservationState(), config(initial)), 1, 0)
@@ -256,6 +261,66 @@ class AutonomousDiagnosticSnapshotTest {
                 .jsonObject
         assertEquals("revoked", failure.getValue("phase").jsonPrimitive.content)
         assertEquals("probe_unavailable", failure.getValue("reason").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `coverage exclusions survive export and mutable transport updates`() {
+        val initial = update()
+        val reason = CoreCoverageReason.AndroidApiBelow(31u)
+        val coverage = CoreReaderCoverage(CoreDiagnosticReader.ANDROID_FRAMEWORK, CoreApplicability.NotApplicable(reason))
+        initial.state?.autonomousAssessment?.checks =
+            listOf(
+                CoreCheckAssessment(
+                    CoreRequiredCheck.FRAMEWORK_PENDING_INTENT,
+                    CoreCheckOutcome.NotApplicable(reason),
+                    false,
+                    listOf(coverage),
+                ),
+                CoreCheckAssessment(
+                    CoreRequiredCheck.PROC_ROUTES,
+                    CoreCheckOutcome.Proven,
+                    false,
+                    listOf(
+                        CoreReaderCoverage(CoreDiagnosticReader.LIBC, CoreApplicability.Expected),
+                        CoreReaderCoverage(
+                            CoreDiagnosticReader.SYSCALL,
+                            CoreApplicability.OutsideScope(CoreCoverageReason.DirectSyscallBypassesZygisk),
+                        ),
+                    ),
+                ),
+            )
+        val snapshot = autonomousDiagnosticSnapshot(AutonomousDiagnosticSources(initial, ObservationState(), config(initial)), 1, 0)
+        coverage.applicability = CoreApplicability.NotApplicable(CoreCoverageReason.AndroidApiBelow(99u))
+        coverage.reader = CoreDiagnosticReader.LIBC
+        val rows = requireNotNull(snapshot.toDiagnosticInfo().assessment).checks
+        val excluded = rows[0]
+        val publishedReader = excluded.coverage.single()
+        assertEquals("not_applicable", excluded.outcome)
+        assertEquals(
+            "31",
+            requireNotNull(excluded.reason)
+                .jsonObject
+                .getValue("minimum")
+                .jsonPrimitive.content,
+        )
+        assertEquals("android_framework", publishedReader.reader)
+        assertEquals(
+            "31",
+            requireNotNull(publishedReader.reason)
+                .jsonObject
+                .getValue("minimum")
+                .jsonPrimitive.content,
+        )
+        assertEquals("proven", rows[1].outcome)
+        val bypass = rows[1].coverage[1]
+        assertEquals("outside_scope", bypass.applicability)
+        assertEquals(
+            "direct_syscall_bypasses_zygisk",
+            requireNotNull(bypass.reason)
+                .jsonObject
+                .getValue("kind")
+                .jsonPrimitive.content,
+        )
     }
 
     @Test

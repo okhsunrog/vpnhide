@@ -1613,7 +1613,11 @@ impl CoreState {
                         return;
                     }
                 }
-                blocked(&env, format!("native preparation refused: {error}"));
+                if error.no_eligible_auto_backend(env.backend_choice) {
+                    self.install_native_boot(NativeBoot::no_backend(env.clone(), epoch));
+                } else {
+                    blocked(&env, format!("native preparation refused: {error}"));
+                }
                 return;
             }
         };
