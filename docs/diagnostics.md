@@ -7,6 +7,24 @@ Opening the app, changing tabs, reading state or capturing logs does not run a
 suite. Explicit Retry requests a run; repeated pending taps coalesce in the app
 process, and RPC replies never become a competing result source.
 
+## Approved simplification
+
+On 26 November 2026 the maintainer approved a bounded device self-test.
+A successful row means the fixture exists and is visible to a control
+observer, the protected reader hides it through an entry point covered by
+its backend, and a comparable ordinary object remains visible.
+The expected coverage comes from the backend, platform and enabled
+features. An expected hook that failed installation remains a failure.
+
+The implementation below currently uses native RAW v3. Its replacement
+will qualify ordinary twin fixtures and non-target UID controls for kernel
+backends, and libc/direct-syscall pairs for Zygisk. Native RAW removal follows
+comparison with the existing mechanism and Linux/Android QEMU acceptance.
+Framework RAW/Protected stimulus phases remain. Further native RAW work
+for Zygisk and production KPM runtimes is outside the 2.0 scope.
+The [current work index](../ROADMAP.md#diagnostic-self-test-simplification)
+tracks the cutover and outstanding decisions.
+
 A foreign VPN and the APK's membership in its split-tunnel list are irrelevant to
 admission and Dashboard state. The former app-VPN root probe, periodic framework
 classification, route/rule listener, Kotlin gate and main-process JNI suite are
@@ -147,8 +165,8 @@ Zygisk generation. Cache identity includes policy, runtime/platform evidence and
 loaded-generation coverage. The live observer must report a current backend
 before its active identity contributes to the fingerprint. Boot selection,
 delivery, observation freshness and backend conflicts still contribute. Missing
-required proof remains unverified. The current partial implementation has no
-full-success assessment variant.
+required evidence remains unverified. The per-check assessment derives a
+successful verdict when every required row is proven.
 
 The fingerprint tracks the full required plan. Choosing or removing the
 Package Visibility fixture in user app settings does not by itself invalidate
