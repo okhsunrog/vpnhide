@@ -47,6 +47,8 @@ they both use (canonical-config parsing in `CanonicalConfigData`, mask vocabular
 `LogTags`) stays in the root package. `HookPackageBoundaryTest` enforces both
 directions, since `internal` is module-wide and the compiler will not.
 
+`HookEntry` gates server-only class loading; `SystemServerHooks` owns the actual
+hook installation. Keep their optimizer boundary in `proguard-rules.pro`.
 `assets/xposed_init` names the entry class (`…vpnhide.hook.HookEntry`) and
 `proguard-rules.pro` keeps it — moving or renaming it means editing both.
 
@@ -156,7 +158,7 @@ directions, since `internal` is module-wide and the compiler will not.
   untestable for a year. Emission order in `dashboardIssues` is what the user
   sees; `DashboardIssuesTest` pins it.
 - **`watchSystemDataDir`** — one shared `/data/system` FileObserver for
-  HookEntry, PackageVisibilityHooks, HookLog and FrameworkFixtureHooks.
+  SystemServerHooks, PackageVisibilityHooks, HookLog and FrameworkFixtureHooks.
   It dispatches each consumer's event mask and polls config/fixture metadata
   once per second as a missed-event fallback. Reuse it for this directory.
 - **`VpnHideLog` / `HookLog`** — gated logging; don't `Log.*` directly on hot

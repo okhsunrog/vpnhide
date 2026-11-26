@@ -156,7 +156,10 @@ internal class FrameworkFixtureHooks {
                 val next = State(authority, objects)
                 state = next
                 channel.acknowledge(authority, objects, next.evidence.snapshot())
-            }.onFailure { state = null }
+            }.onFailure {
+                state = null
+                HookLog.e("diagnostics framework fixture initialization failed: ${it.cause ?: it}")
+            }
         }
     }
 
