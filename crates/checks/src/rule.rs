@@ -37,7 +37,7 @@ fn parse(body: &[u8], family: u8) -> Result<ObservedRule, ProbeError> {
             wire::u32_at(value, 0)
         };
         match attr.kind {
-            5 => row.goto = Some(word()?),
+            4 => row.goto = Some(word()?),
             6 => row.priority = Some(word()?),
             15 => row.table = word()?,
             17 => {
@@ -108,6 +108,25 @@ pub(crate) fn observe_before(deadline: Instant) -> RouteMeasurement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goto_uses_attribute_four_and_does_not_accept_unused_attribute_five() {
+        // Independently encoded fib_rule_hdr + FRA_GOTO, pinned to Linux UAPI.
+        let mut body = vec![2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0];
+        body.extend_from_slice(&8u16.to_ne_bytes());
+        body.extend_from_slice(&4u16.to_ne_bytes());
+        body.extend_from_slice(&42002u32.to_ne_bytes());
+        let row = parse(&body, 2).unwrap();
+        assert_eq!(row.goto, Some(42002));
+        assert!(!row.additional_selectors);
+        body[14..16].copy_from_slice(&5u16.to_ne_bytes());
+        let row = parse(&body, 2).unwrap();
+        assert_eq!(row.goto, None);
+        assert!(row.additional_selectors);
+        body[14..16].copy_from_slice(&4u16.to_ne_bytes());
+        body[12..14].copy_from_slice(&7u16.to_ne_bytes());
+        assert_eq!(parse(&body, 2), Err(ProbeError::Malformed));
+    }
 
     #[test]
     fn rejects_duplicate_priority_and_retains_unrecognized_selectors() {

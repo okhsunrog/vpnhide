@@ -39,19 +39,6 @@ impl BootInstant {
         self.0.as_millis().try_into().map_err(|_| invalid())
     }
 
-    pub fn ticks(self, frequency: u64) -> io::Result<u64> {
-        if frequency == 0 {
-            return Err(invalid());
-        }
-        let ticks = self
-            .0
-            .as_nanos()
-            .checked_mul(u128::from(frequency))
-            .ok_or_else(invalid)?
-            / 1_000_000_000;
-        ticks.try_into().map_err(|_| invalid())
-    }
-
     pub fn after(self, duration: Duration) -> io::Result<BootDeadline> {
         Ok(BootDeadline {
             start: self,
@@ -126,15 +113,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(time.millis().unwrap(), 3990);
-        assert_eq!(time.ticks(100).unwrap(), 399);
-        assert!(time.ticks(0).is_err());
         for (tv_sec, tv_nsec) in [(-1, 0), (0, -1), (0, 1_000_000_000)] {
             assert!(BootInstant::from_timespec(libc::timespec { tv_sec, tv_nsec }).is_err());
         }
         let maximum = BootInstant(Duration::MAX);
         assert!(maximum.after(Duration::from_nanos(1)).is_err());
         assert!(maximum.millis().is_err());
-        assert!(maximum.ticks(u64::MAX).is_err());
         let first = BootInstant::now().unwrap();
         assert!(BootInstant::now().unwrap() >= first);
     }

@@ -96,6 +96,10 @@ its genuine Zygote process and revalidates thread membership, both birth identit
 and the shared network namespace at each phase. PID and user namespaces are also
 checked when the kernel exposes them. On kernels that omit these namespaces, the
 corresponding procfs entries must be absent for Core, the worker and its collector.
+Process birth may precede run admission when Android specializes a pooled USAP.
+Core removes the preceding dedicated worker before publishing a task and pins
+the specialized process identity at its first accepted claim. Subsequent
+claims and reports must retain that identity.
 Root controls and same-worker RAW/protected
 observations are evaluated together; root visibility alone cannot prove the app's
 RAW visibility. An absent/unsupported grant withholds native proof while retaining
@@ -196,6 +200,12 @@ number of accepted samples, and failing operation. The assessment and IPC
 contracts stay the same.
 The agent bridge exposes the same explicit diagnostic request through
 `retryDiagnostics`. Read `getState` for the resulting Core publication.
+
+Canonical config, package visibility, logging and framework-fixture consumers
+share one `/data/system` FileObserver with per-consumer event masks. A
+one-second metadata poll of the config and fixture authority provides a fallback
+when inotify misses an update. Subscriber failures do not discard later
+notifications.
 
 `system_server` publishes each phase acknowledgement by atomic rename. The
 acknowledgement is only valid for the live run, so publication needs no disk

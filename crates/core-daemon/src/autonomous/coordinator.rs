@@ -56,7 +56,6 @@ struct Active {
     report: Option<NativeMeasurement>,
     native: Option<super::native_exchange::NativeExchange>,
     finished: bool,
-    minimum_birth_ticks: Option<u64>,
     framework: Option<Arc<Mutex<FrameworkRun>>>,
     ports: Option<Arc<Mutex<PortsRun>>>,
 }
@@ -97,14 +96,6 @@ impl Default for Coordinator {
             },
         }
     }
-}
-
-fn boot_ticks() -> Result<u64, String> {
-    let frequency = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    let frequency = u64::try_from(frequency).map_err(|_| "worker birth clock unavailable")?;
-    BootInstant::now()
-        .and_then(|now| now.ticks(frequency))
-        .map_err(|error| error.to_string())
 }
 
 fn hash(bytes: impl AsRef<[u8]>) -> String {
@@ -518,7 +509,6 @@ impl Coordinator {
             report: None,
             native: None,
             finished: false,
-            minimum_birth_ticks: None,
             framework: None,
             ports: None,
         });
@@ -756,15 +746,6 @@ impl Coordinator {
             trace(debug, session, "worker_prepare_start");
             super::android_worker::prepare_fresh(app_dir)?;
             trace(debug, session, "worker_prepare_done");
-            let minimum_birth_ticks = boot_ticks()
-                .map_err(io::Error::other)?
-                .checked_add(1)
-                .ok_or_else(|| io::Error::other("worker birth clock overflow"))?;
-            // Proc starttime is quantized. Dispatch in the next tick so an older
-            // root pre-specialization child cannot claim this fresh run.
-            while boot_ticks().map_err(io::Error::other)? < minimum_birth_ticks {
-                std::thread::sleep(Duration::from_millis(2));
-            }
             {
                 let mut inner = self.inner.lock().expect("diagnostic coordinator");
                 if inner.cancelled {
@@ -784,7 +765,6 @@ impl Coordinator {
                         "Android diagnostic worker start deadline exceeded before dispatch",
                     ));
                 }
-                active.minimum_birth_ticks = Some(minimum_birth_ticks);
                 active.task = Some(DiagnosticWorkerTask {
                     session,
                     core_epoch: state.publisher.epoch(),
@@ -1411,12 +1391,10 @@ impl Active {
         if self.deadline.expired(now) {
             return Err(DiagnosticError::Expired);
         }
-        if self
-            .minimum_birth_ticks
-            .is_some_and(|ticks| identity.process.start_ticks < ticks)
-        {
-            return Err(DiagnosticError::WrongProcess);
-        }
+        // A USAP is forked before this run and specializes only at launch.
+        // prepare_fresh has already removed the preceding dedicated worker.
+        // Pin the authenticated specialized identity, including start_ticks,
+        // and keep that identity stable across every subsequent report.
         if self.worker.is_some_and(|previous| previous != identity) {
             return Err(DiagnosticError::WrongProcess);
         }
@@ -1554,26 +1532,23 @@ mod tests {
             report: None,
             native: None,
             finished: false,
-            minimum_birth_ticks: Some(25),
             framework: None,
             ports: None,
         };
         // No claim before fresh-process preparation has completed.
-        assert_eq!(active.claim(identity(30), now), Ok(None));
+        assert_eq!(active.claim(identity(24), now), Ok(None));
         assert_eq!(
-            active.accept(identity(30), 9, report(), now),
+            active.accept(identity(24), 9, report(), now),
             Err(DiagnosticError::WrongProcess)
         );
         active.task = Some(task());
-        assert_eq!(
-            active.claim(identity(24), now),
-            Err(DiagnosticError::WrongProcess)
-        );
-        assert_eq!(active.claim(identity(30), now), Ok(Some(task())));
+        // The specialized USAP was born before the old launch-time threshold.
+        // Its actual process identity must remain pinned after this first claim.
+        assert_eq!(active.claim(identity(24), now), Ok(Some(task())));
         let native_deadline = active.deadline.expires_millis().unwrap();
         assert_eq!(native_deadline, 110_000);
         assert_eq!(
-            active.claim(identity(30), BootInstant::at(109)),
+            active.claim(identity(24), BootInstant::at(109)),
             Ok(Some(task()))
         );
         assert_eq!(active.deadline.expires_millis().unwrap(), native_deadline);
@@ -1584,7 +1559,7 @@ mod tests {
         let mut old_epoch = report();
         old_epoch.core_epoch = 8;
         assert_eq!(
-            active.accept(identity(30), 9, old_epoch, now),
+            active.accept(identity(24), 9, old_epoch, now),
             Err(DiagnosticError::StaleSession)
         );
         assert_eq!(
@@ -1592,19 +1567,19 @@ mod tests {
             Err(DiagnosticError::WrongProcess)
         );
         assert_eq!(
-            active.accept(identity(30), 9, report(), BootInstant::at(120)),
+            active.accept(identity(24), 9, report(), BootInstant::at(120)),
             Err(DiagnosticError::Expired)
         );
         assert!(active.report.is_none());
         assert_eq!(
-            active.accept(identity(30), 9, report(), now),
+            active.accept(identity(24), 9, report(), now),
             Err(DiagnosticError::StaleSession)
         );
         active.native = Some(super::super::native_exchange::NativeExchange::unsupported(
             DiagnosticThreadIdentity {
                 uid: 10123,
                 pid: 456,
-                process_start_ticks: 30,
+                process_start_ticks: 24,
                 tid: 457,
                 thread_start_ticks: 31,
             },
@@ -1612,15 +1587,15 @@ mod tests {
                 identity: DiagnosticThreadIdentity {
                     uid: 10123,
                     pid: 456,
-                    process_start_ticks: 30,
+                    process_start_ticks: 24,
                     tid: 457,
                     thread_start_ticks: 31,
                 },
             },
         ));
-        assert_eq!(active.accept(identity(30), 9, report(), now), Ok(()));
+        assert_eq!(active.accept(identity(24), 9, report(), now), Ok(()));
         assert_eq!(
-            active.accept(identity(30), 9, report(), now),
+            active.accept(identity(24), 9, report(), now),
             Err(DiagnosticError::StaleSession)
         );
     }
@@ -1647,7 +1622,6 @@ mod tests {
                 NativeRawReceipt::UnsupportedBackend { identity: thread },
             )),
             finished: false,
-            minimum_birth_ticks: Some(25),
             framework: None,
             ports: None,
         };

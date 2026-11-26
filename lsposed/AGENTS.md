@@ -155,9 +155,10 @@ directions, since `internal` is module-wide and the compiler will not.
   `res.getString` inside `loadDashboardState`, which is what made the guard list
   untestable for a year. Emission order in `dashboardIssues` is what the user
   sees; `DashboardIssuesTest` pins it.
-- **`watchSystemDataDir`** — the shared `/data/system` FileObserver factory for
-  the three system_server watchers (HookEntry / PackageVisibilityHooks /
-  HookLog).
+- **`watchSystemDataDir`** — one shared `/data/system` FileObserver for
+  HookEntry, PackageVisibilityHooks, HookLog and FrameworkFixtureHooks.
+  It dispatches each consumer's event mask and polls config/fixture metadata
+  once per second as a missed-event fallback. Reuse it for this directory.
 - **`VpnHideLog` / `HookLog`** — gated logging; don't `Log.*` directly on hot
   paths (stealth).
 
