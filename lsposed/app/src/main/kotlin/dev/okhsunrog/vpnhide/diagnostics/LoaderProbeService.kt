@@ -21,7 +21,9 @@ import kotlinx.coroutines.supervisorScope
 import uniffi.vpnhide_core_ffi.CoreDiagnosticException
 import uniffi.vpnhide_core_ffi.CoreDiagnosticWorkerTask
 import uniffi.vpnhide_core_ffi.CoreException
+import uniffi.vpnhide_core_ffi.CoreNativeCollector
 import uniffi.vpnhide_core_ffi.CoreSession
+import uniffi.vpnhide_core_ffi.CoreWorkerNativeReport
 import uniffi.vpnhide_core_ffi.observeDiagnosticFixture
 import uniffi.vpnhide_core_ffi.registerDiagnosticRaw
 import java.util.concurrent.Executors
@@ -83,18 +85,28 @@ class LoaderProbeService : Service() {
         val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VPNHide:Diagnostics")
         try {
             wakeLock.acquire(MEASUREMENT_WATCHDOG_MS)
-            val tid = Process.myTid().toUInt()
             val observations =
-                workerStage("native-${task.session}") {
-                    measureNativeFixture(
-                        step = { phase -> core.nativeWorkerStep(task, tid, phase) },
-                        register = ::registerDiagnosticRaw,
-                        observe = { observeDiagnosticFixture(task) },
-                    )
+                when (task.nativeCollector) {
+                    CoreNativeCollector.CORE_WORKER -> {
+                        CoreWorkerNativeReport.CoreOwned
+                    }
+
+                    CoreNativeCollector.ANDROID_WORKER -> {
+                        workerStage("native-${task.session}") {
+                            val tid = Process.myTid().toUInt()
+                            CoreWorkerNativeReport.Measured(
+                                measureNativeFixture(
+                                    step = { phase -> core.nativeWorkerStep(task, tid, phase) },
+                                    register = ::registerDiagnosticRaw,
+                                    observe = { observeDiagnosticFixture(task) },
+                                ),
+                            )
+                        }
+                    }
                 }
             try {
-                // Retain native evidence BEFORE Java work: process death during
-                // framework observations must not erase an already measured leak.
+                // Acknowledge the assigned collector before Java work. Core-owned
+                // native evidence never travels through this Android process.
                 workerStage("native-report-${task.session}") { core.reportDiagnosticWorker(task, observations) }
                 supervisorScope {
                     val ports = async(Dispatchers.IO) { measurePortsFixture(core, task) }

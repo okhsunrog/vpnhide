@@ -429,6 +429,7 @@ mod tests {
         use vpnhide_diagnostic_model::{InterfaceId, NativeFixtureSpec, OrdinaryControl};
         let template = run().envelope;
         let task = DiagnosticWorkerTask {
+            native_collector: vpnhide_diagnostic_model::NativeCollector::AndroidWorker,
             routes: None,
             session: template.session,
             core_epoch: template.core_epoch,

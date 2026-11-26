@@ -109,6 +109,9 @@ impl Coordinator {
         }
         let active = inner.active.as_mut().ok_or(DiagnosticError::StaleSession)?;
         let task = active.task.as_ref().ok_or(DiagnosticError::StaleSession)?;
+        if task.native_collector != NativeCollector::AndroidWorker {
+            return Err(DiagnosticError::Malformed);
+        }
         if active
             .deadline
             .expired(BootInstant::now().map_err(|_| DiagnosticError::Expired)?)

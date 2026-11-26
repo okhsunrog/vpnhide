@@ -53,7 +53,7 @@ struct Active {
     run_deadline: BootDeadline,
     task: Option<DiagnosticWorkerTask>,
     worker: Option<WorkerIdentity>,
-    report: Option<NativeMeasurement>,
+    report: Option<WorkerNativeReport>,
     native: Option<super::native_exchange::NativeExchange>,
     finished: bool,
     framework: Option<Arc<Mutex<FrameworkRun>>>,
@@ -301,6 +301,7 @@ fn worker_identity(
 }
 struct NativeEvidence {
     address_snapshot_unstable: bool,
+    native_raw: Option<NativeRawReceipt>,
     kernel_filters: Option<KernelFilterResult>,
     link_request_denial: Option<LinkRequestDenial>,
     routes: ScopedRouteResult,
@@ -313,6 +314,7 @@ struct NativeEvidence {
 }
 struct MeasurementFailure {
     transient: bool,
+    native_raw: Option<NativeRawReceipt>,
     kernel_filters: Option<KernelFilterResult>,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
@@ -549,6 +551,7 @@ impl Coordinator {
             Ok(_) => self.measure(&state, session),
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(detail),
+                native_raw: None,
                 kernel_filters: None,
                 link_request_denial: None,
                 routes: None,
@@ -613,6 +616,7 @@ impl Coordinator {
         run.native_raw = raw_receipt;
         match result {
             Ok(evidence) => {
+                run.native_raw = evidence.native_raw.or(run.native_raw.take());
                 run.kernel_filters = evidence.kernel_filters;
                 run.link_request_denial = evidence.link_request_denial;
                 run.record_routes(evidence.routes);
@@ -624,6 +628,7 @@ impl Coordinator {
                 run.record_binding(evidence.binding);
             }
             Err(failure) => {
+                run.native_raw = failure.native_raw.or(run.native_raw.take());
                 run.kernel_filters = failure.kernel_filters;
                 run.link_request_denial = failure.link_request_denial;
                 run.routes = failure.routes;
@@ -700,6 +705,7 @@ impl Coordinator {
                     self.finish_route_fixture(routes, &unavailable, None, None);
                 return Err(Box::new(MeasurementFailure {
                     transient: transient_worker_error(&failure.error),
+                    native_raw: None,
                     kernel_filters: None,
                     link_request_denial: None,
                     routes: None,
@@ -720,29 +726,36 @@ impl Coordinator {
             .expect("diagnostic coordinator")
             .app_dir
             .clone();
+        let native_collector = if super::raw_backend(state.snapshot().backend.applied).is_some() {
+            NativeCollector::CoreWorker
+        } else {
+            NativeCollector::AndroidWorker
+        };
+        // The UID-scoped rule fixture must exist before either native collector
+        // reads it. Both collectors use the diagnostic application's identity.
+        if let (Ok(fixture), Some(dir), Some(app_dir)) =
+            (&mut routes, state.diagnostic_rule_dir(), app_dir.as_deref())
+            && let Ok(owner) = fs::metadata(app_dir)
+            && let Err(error) = fixture.enable_rules(dir, owner.uid())
+            && debug
+        {
+            crate::alog::info(&format!(
+                "diagnostics: rule fixture session={session} setup failed: {error}"
+            ));
+        }
         let kernel_pair = self.observe_kernel_filters(
             state,
             app_dir.as_deref(),
+            &fixture.spec.interface.name,
             routes.as_ref().ok().map(|routes| &routes.spec),
             session,
             debug,
         );
         let mut worker_stage = DiagnosticStage::WorkerStart;
-        let report = (|| -> io::Result<NativeMeasurement> {
+        let report = (|| -> io::Result<WorkerNativeReport> {
             let app_dir = app_dir
                 .as_deref()
                 .ok_or_else(|| io::Error::other("diagnostic adapter disabled"))?;
-            if let (Ok(fixture), Some(dir), Ok(owner)) = (
-                &mut routes,
-                state.diagnostic_rule_dir(),
-                fs::metadata(app_dir),
-            ) && let Err(error) = fixture.enable_rules(dir, owner.uid())
-                && debug
-            {
-                crate::alog::info(&format!(
-                    "diagnostics: rule fixture session={session} setup failed: {error}"
-                ));
-            }
             trace(debug, session, "worker_prepare_start");
             super::android_worker::prepare_fresh(app_dir)?;
             trace(debug, session, "worker_prepare_done");
@@ -768,6 +781,7 @@ impl Coordinator {
                 active.task = Some(DiagnosticWorkerTask {
                     session,
                     core_epoch: state.publisher.epoch(),
+                    native_collector,
                     fixture: fixture.spec.clone(),
                     routes: routes.as_ref().ok().map(|fixture| fixture.spec.clone()),
                 });
@@ -824,6 +838,10 @@ impl Coordinator {
             .filter(|a| a.session == session)
             .and_then(|a| a.native.as_ref())
             .map(|n| n.receipt());
+        let raw_receipt = kernel_pair
+            .as_ref()
+            .map(|pair| pair.receipt.clone())
+            .or(raw_receipt);
         let app_raw = raw_receipt.as_ref().and_then(|r| r.qualified_sample());
         let early_report = self
             .inner
@@ -833,11 +851,16 @@ impl Coordinator {
             .as_ref()
             .filter(|a| a.session == session)
             .and_then(|a| a.report.clone());
-        let protected = report
+        let android_protected = report
             .as_ref()
             .ok()
             .or(early_report.as_ref())
-            .unwrap_or(&unavailable);
+            .and_then(WorkerNativeReport::measurement);
+        let protected = match native_collector {
+            NativeCollector::CoreWorker => kernel_pair.as_ref().map(|pair| &pair.protected),
+            NativeCollector::AndroidWorker => android_protected,
+        }
+        .unwrap_or(&unavailable);
         let completion = fixture.finish_paired(protected, app_raw);
         let address_snapshot_unstable = !completion.addresses.complete()
             && [
@@ -889,6 +912,7 @@ impl Coordinator {
         match report {
             Ok(_) if cleaned => Ok(NativeEvidence {
                 address_snapshot_unstable,
+                native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
                 routes,
@@ -901,6 +925,7 @@ impl Coordinator {
             }),
             Ok(_) => Err(Box::new(MeasurementFailure {
                 transient: false,
+                native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
@@ -924,6 +949,7 @@ impl Coordinator {
             })),
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(&detail),
+                native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
@@ -943,6 +969,7 @@ impl Coordinator {
         &self,
         state: &CoreState,
         app_dir: Option<&Path>,
+        interface: &str,
         routes: Option<&RouteFixtureSpec>,
         session: u64,
         debug: bool,
@@ -953,7 +980,8 @@ impl Coordinator {
             return None;
         }
         trace(debug, session, "kernel_worker_start");
-        let result = super::kernel_worker::observe(backend, owner.uid(), owner.gid(), routes);
+        let result =
+            super::kernel_worker::observe(backend, owner.uid(), owner.gid(), interface, routes);
         if let Err(error) = &result
             && debug
         {
@@ -1307,15 +1335,22 @@ impl Coordinator {
             .fingerprint
             .core_epoch;
         let active = inner.active.as_mut().ok_or(DiagnosticError::StaleSession)?;
-        let exchange = active
-            .native
-            .as_ref()
-            .filter(|n| n.protected_ready())
-            .ok_or(DiagnosticError::StaleSession)?;
-        let thread =
-            native_worker::thread_identity(Path::new("/proc"), identity, exchange.identity().tid)?;
-        if thread != exchange.identity() {
-            return Err(DiagnosticError::WrongProcess);
+        if active.task.as_ref().map(|task| task.native_collector)
+            == Some(NativeCollector::AndroidWorker)
+        {
+            let exchange = active
+                .native
+                .as_ref()
+                .filter(|n| n.protected_ready())
+                .ok_or(DiagnosticError::StaleSession)?;
+            let thread = native_worker::thread_identity(
+                Path::new("/proc"),
+                identity,
+                exchange.identity().tid,
+            )?;
+            if thread != exchange.identity() {
+                return Err(DiagnosticError::WrongProcess);
+            }
         }
         active.accept(
             identity,
@@ -1374,12 +1409,14 @@ impl Active {
         {
             return Err(DiagnosticError::StaleSession);
         }
-        let native = self
-            .native
-            .as_ref()
-            .filter(|n| n.protected_ready())
-            .ok_or(DiagnosticError::StaleSession)?;
-        authenticate_thread(native.identity())?;
+        if task.native_collector == NativeCollector::AndroidWorker {
+            let native = self
+                .native
+                .as_ref()
+                .filter(|n| n.protected_ready())
+                .ok_or(DiagnosticError::StaleSession)?;
+            authenticate_thread(native.identity())?;
+        }
         self.finished = true;
         Ok(())
     }
@@ -1432,12 +1469,17 @@ impl Active {
         if self.report.is_some() {
             return Err(DiagnosticError::StaleSession);
         }
-        if !self.native.as_ref().is_some_and(|n| n.protected_ready()) {
-            return Err(DiagnosticError::StaleSession);
-        }
-        let routes = self.task.as_ref().and_then(|task| task.routes.as_ref());
-        if !report.native.bounded_for_routes(routes) {
+        let task = self.task.as_ref().ok_or(DiagnosticError::StaleSession)?;
+        if task.native_collector != report.native.collector() {
             return Err(DiagnosticError::Malformed);
+        }
+        if let WorkerNativeReport::Measured { native } = &report.native {
+            if !self.native.as_ref().is_some_and(|n| n.protected_ready()) {
+                return Err(DiagnosticError::StaleSession);
+            }
+            if !native.bounded_for_routes(task.routes.as_ref()) {
+                return Err(DiagnosticError::Malformed);
+            }
         }
         // Delivery is intentionally separate from worker completion. A later
         // Java failure/death must retain this already accepted measurement.
@@ -1477,6 +1519,7 @@ mod tests {
 
     fn task() -> DiagnosticWorkerTask {
         DiagnosticWorkerTask {
+            native_collector: NativeCollector::AndroidWorker,
             routes: None,
             session: 7,
             core_epoch: 9,
@@ -1517,8 +1560,79 @@ mod tests {
         DiagnosticWorkerReport {
             session: 7,
             core_epoch: 9,
-            native: vpnhide_checks::fixture::observe("tun000000000007"),
+            native: WorkerNativeReport::Measured {
+                native: Box::new(vpnhide_checks::fixture::observe("tun000000000007")),
+            },
         }
+    }
+    #[test]
+    fn core_owned_native_work_accepts_only_an_ack_from_the_claimed_android_worker() {
+        let now = BootInstant::at(100);
+        let mut core_task = task();
+        core_task.native_collector = NativeCollector::CoreWorker;
+        let mut active = Active {
+            session: 7,
+            deadline: now.after(NATIVE_BUDGET).unwrap(),
+            run_deadline: now.after(RUN_BUDGET).unwrap(),
+            task: Some(core_task),
+            worker: Some(identity(30)),
+            report: None,
+            native: None,
+            finished: false,
+            framework: None,
+            ports: None,
+        };
+        // App-supplied measurements cannot replace Core's observations.
+        assert_eq!(
+            active.accept(identity(30), 9, report(), now),
+            Err(DiagnosticError::Malformed)
+        );
+        let ack = DiagnosticWorkerReport {
+            session: 7,
+            core_epoch: 9,
+            native: WorkerNativeReport::CoreOwned,
+        };
+        assert_eq!(
+            active.accept(identity(31), 9, ack.clone(), now),
+            Err(DiagnosticError::WrongProcess)
+        );
+        assert_eq!(
+            active.accept(identity(30), 8, ack.clone(), now),
+            Err(DiagnosticError::StaleSession)
+        );
+        active.accept(identity(30), 9, ack.clone(), now).unwrap();
+        assert_eq!(active.deadline.expires_millis().unwrap(), 125_000);
+        assert!(active.report.as_ref().unwrap().measurement().is_none());
+        assert!(active.native.is_none());
+        assert_eq!(
+            active.accept(identity(30), 9, ack, now),
+            Err(DiagnosticError::StaleSession)
+        );
+        assert_eq!(
+            active.finish(identity(31), 7, 9, now, |_| unreachable!()),
+            Err(DiagnosticError::WrongProcess)
+        );
+        active
+            .finish(identity(30), 7, 9, now, |_| {
+                panic!("Core-owned work must not depend on an Android native collector thread")
+            })
+            .unwrap();
+        // The same ack cannot skip a required Zygisk/Android measurement.
+        active.task.as_mut().unwrap().native_collector = NativeCollector::AndroidWorker;
+        active.report = None;
+        assert_eq!(
+            active.accept(
+                identity(30),
+                9,
+                DiagnosticWorkerReport {
+                    session: 7,
+                    core_epoch: 9,
+                    native: WorkerNativeReport::CoreOwned,
+                },
+                now
+            ),
+            Err(DiagnosticError::Malformed)
+        );
     }
     #[test]
     fn claim_deadline_epoch_pid_reuse_and_report_replay_are_fenced() {

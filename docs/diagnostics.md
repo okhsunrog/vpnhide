@@ -40,7 +40,7 @@ controls remain. An obsolete CLI request is refused before daemon/socket setup.
 
 ## Evidence and ownership
 
-RPC45 publishes one `CheckAssessment` per required check. Each row carries
+RPC46 publishes one `CheckAssessment` per required check. Each row carries
 `Proven`, `Leaked` or `Unverified { reason }`. A confirmed Android access
 denial is an observation on the row and can coexist with separate kernel proof.
 Core computes the summary verdict from the required rows. A qualified leak
@@ -91,7 +91,7 @@ are scoped to the exact test process and never turn off protection for the whole
 With Debug logging enabled, Core logs boot-clock timestamps for preparation,
 launch, framework RPCs and cleanup. Debug APKs also time the worker's connection,
 native measurement and each Java probe group.
-Native collection uses one dedicated Android collector thread. Core authenticates
+Native collection with Zygisk uses one dedicated Android collector thread. Core authenticates
 its genuine Zygote process and revalidates thread membership, both birth identities
 and the shared network namespace at each phase. PID and user namespaces are also
 checked when the kernel exposes them. On kernels that omit these namespaces, the
@@ -116,23 +116,23 @@ filtering. Old providers without RAW v3 remain usable for filtering. A qualified
 resident KPM runtime exposes the same exchange through `ctl0`. See
 [the wire](protocol.md#diagnostic-raw-control-v3).
 
-With Builtin or Kmod, Core starts a short-lived process on the existing TUN
-fixtures before launching the Android worker. It keeps Core's SELinux context,
+With a kernel backend (Builtin, Kmod or KPM), Core starts a short-lived process
+on the existing TUN fixtures before launching the Android worker. This process
+owns the entire native suite. It keeps Core's SELinux context,
 uses the APK's UID and GID, clears effective, permitted, inheritable and ambient
 capabilities, and runs with `no_new_privs`. Core checks the process birth,
 network namespace, credentials and SELinux context through procfs at each
-handoff. The same thread reads RTM_GETLINK and both procfs groups in RAW and
-after verified revocation. The evaluators require positive RAW stimulus,
+handoff. The same thread reads the native fixtures in RAW and after verified
+revocation. The evaluators currently require positive RAW stimulus,
 ordinary loopback or ordinary routes, and the independent fixture controls.
 The result records the process identity alongside kernel evidence for these
-three groups. The app worker's paired Android denials remain visible even when
-the kernel filters are proven. Unknown helper status withholds kernel proof.
-On Pixel 8 Pro with Android 17 and Builtin, Core started one automatic run
-after hot activation. It and five subsequent runs confirmed all 20 required
-groups without leaks. Each retained all three Android-access restrictions.
-Core measured 26–40 ms for its kernel collector. The final readback recorded
-the same app UID for both collectors and the KernelSU context for the Core
-child, with EACCES still observed by the Android worker in both phases.
+three groups, alongside the full native result and RAW receipt. The Android
+worker skips native reads and proceeds to Java/LSPosed and Ports after
+acknowledging its typed assignment. Failed Core collection leaves native rows
+unverified; it cannot be replaced by an app-supplied measurement. A KPM runtime
+without qualified RAW remains unverified until the new controls are connected.
+Older retained runs can include Android access-denial observations; the current
+kernel run no longer collects these duplicate readings.
 The Linux adapters compile shared atomics inline, without compiler-rt helpers.
 The `.ko` calls its dynamically resolved PID/clock helpers through narrow,
 non-inlined `__nocfi` boundaries: kallsyms addresses are not canonical jump-table

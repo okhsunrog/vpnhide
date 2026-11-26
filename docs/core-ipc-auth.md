@@ -72,7 +72,7 @@ Other read/write errors propagate. Peer authorization remains required in every 
 | Diagnostic collections | 2 forensic; standalone read-only RootSnapshot has 1 active + 1 pending request. Pending admission respects its RPC deadline and the shared snapshot runtime cap. At most 32 probes and 4 workers per collection. |
 
 Core accepts the Ports phase sequence only from the live, admitted diagnostics
-process with the current session and epoch after its native report. The worker
+process with the current session and epoch after its collector acknowledgement. The worker
 submits fixed-size observations. Core chooses all four loopback endpoints and
 derives the firewall UID from the peer. The app supplies neither rules nor a
 target UID.
@@ -82,8 +82,12 @@ Core derives its UID and GID from the diagnostic app's private directory and
 checks its birth, single-thread identity, credentials, SELinux context and
 network namespace before granting and revoking RAW. This child has zero
 effective, permitted, inheritable and ambient capabilities and
-`no_new_privs`. The Android worker still uses its authenticated RPC and its own
-RAW lease to report what the app can access.
+`no_new_privs`. With a kernel backend this child owns all native observations.
+The Android worker acknowledges the Core-owned assignment without submitting
+native data or requesting a RAW lease. Its authenticated RPC continues to run
+Java/LSPosed and Ports. With Zygisk, native observations still belong to the
+Android worker and its collector thread is authenticated separately. Core rejects
+reports or native-step requests inconsistent with the issued assignment.
 
 ## APK connection and save path
 

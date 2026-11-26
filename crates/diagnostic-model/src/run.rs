@@ -109,10 +109,42 @@ fn digest(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Native observations have exactly one owner per run. Java and Ports always
+/// remain in the genuine Android worker, independently of this assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeCollector {
+    AndroidWorker,
+    CoreWorker,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerNativeReport {
+    Measured { native: Box<NativeMeasurement> },
+    CoreOwned,
+}
+impl WorkerNativeReport {
+    pub fn measurement(&self) -> Option<&NativeMeasurement> {
+        match self {
+            Self::Measured { native } => Some(native),
+            Self::CoreOwned => None,
+        }
+    }
+
+    pub fn collector(&self) -> NativeCollector {
+        match self {
+            Self::Measured { .. } => NativeCollector::AndroidWorker,
+            Self::CoreOwned => NativeCollector::CoreWorker,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticWorkerTask {
     pub session: u64,
     pub core_epoch: u64,
+    pub native_collector: NativeCollector,
     pub fixture: NativeFixtureSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<crate::RouteFixtureSpec>,
@@ -121,7 +153,7 @@ pub struct DiagnosticWorkerTask {
 pub struct DiagnosticWorkerReport {
     pub session: u64,
     pub core_epoch: u64,
-    pub native: NativeMeasurement,
+    pub native: WorkerNativeReport,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

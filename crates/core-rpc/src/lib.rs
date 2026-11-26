@@ -803,6 +803,7 @@ mod tests {
                 ordinary_mtu: Sample::Value(65536),
             };
             let task = DiagnosticWorkerTask {
+                native_collector: vpnhide_diagnostic_model::NativeCollector::AndroidWorker,
                 routes: None,
                 session: 7,
                 core_epoch: 9,
@@ -827,7 +828,9 @@ mod tests {
             let report = DiagnosticWorkerReport {
                 session: 7,
                 core_epoch: 9,
-                native: measurement,
+                native: vpnhide_diagnostic_model::WorkerNativeReport::Measured {
+                    native: Box::new(measurement),
+                },
             };
             assert_eq!(survives("worker report", &report), report);
             for task in [None, Some(task)] {

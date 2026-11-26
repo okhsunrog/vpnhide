@@ -9,8 +9,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use vpnhide_diagnostic_model::{
-    DiagnosticThreadIdentity, NativeMeasurement, NativeWorkerInstruction, NativeWorkerPhase,
-    ProbeError, RouteFixtureSpec, Sample,
+    DiagnosticThreadIdentity, NativeMeasurement, NativeRawReceipt, NativeWorkerInstruction,
+    NativeWorkerPhase, RouteFixtureSpec,
 };
 use vpnhide_loader_ipc::image;
 
@@ -23,6 +23,7 @@ pub(super) struct KernelPair {
     pub selinux_context: String,
     pub raw: NativeMeasurement,
     pub protected: NativeMeasurement,
+    pub receipt: NativeRawReceipt,
 }
 
 struct ChildGuard(Child);
@@ -155,6 +156,7 @@ pub(super) fn observe(
     backend: u32,
     uid: u32,
     gid: u32,
+    interface: &str,
     routes: Option<&RouteFixtureSpec>,
 ) -> io::Result<KernelPair> {
     if uid < 10_000 || gid == 0 || unsafe { libc::geteuid() } != 0 {
@@ -207,7 +209,7 @@ pub(super) fn observe(
     if !matches!(register, NativeWorkerInstruction::Register { .. }) {
         return Err(io::Error::other("kernel RAW lease unavailable"));
     }
-    frame(&mut &socket, &(routes, register))?;
+    frame(&mut &socket, &(interface, routes, register))?;
     let registered: bool = receive(&mut reader)?;
     if !registered {
         return Err(io::Error::other("kernel collector did not register"));
@@ -246,6 +248,7 @@ pub(super) fn observe(
         selinux_context: context,
         raw,
         protected,
+        receipt: exchange.receipt(),
     })
 }
 
@@ -259,12 +262,16 @@ pub fn worker() -> io::Result<()> {
     }
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
     frame(&mut output, &true)?;
-    let (routes, register): (Option<RouteFixtureSpec>, NativeWorkerInstruction) =
+    let (interface, routes, register): (String, Option<RouteFixtureSpec>, NativeWorkerInstruction) =
         receive(&mut input)?;
     let NativeWorkerInstruction::Register { nonce } = register else {
         return Err(io::Error::other("missing kernel RAW registration"));
     };
-    if routes.as_ref().is_some_and(|spec| !spec.valid()) {
+    if interface.len() != 15
+        || !interface.starts_with("tun")
+        || !interface.as_bytes()[3..].iter().all(u8::is_ascii_hexdigit)
+        || routes.as_ref().is_some_and(|spec| !spec.valid())
+    {
         return Err(io::Error::other("invalid kernel route fixture"));
     }
     vpnhide_checks::diagnostic_raw::register(nonce)?;
@@ -278,15 +285,10 @@ pub fn worker() -> io::Result<()> {
                 "out-of-order kernel diagnostic instruction",
             ));
         }
-        let mut sample = NativeMeasurement::unavailable(ProbeError::Unsupported);
-        sample.links = match vpnhide_checks::fixture::links() {
-            Ok(links) => Sample::Value(links),
-            Err(error) => Sample::Error(error),
-        };
-        sample.proc_interfaces = Some(vpnhide_checks::proc_interfaces::observe());
-        sample.routes = routes
-            .as_ref()
-            .map(|spec| vpnhide_checks::route::observe_proc().scoped(spec));
+        let mut sample = vpnhide_checks::fixture::observe(&interface);
+        sample.routes = routes.as_ref().map(|spec| {
+            vpnhide_checks::route::observe_worker(spec.rule_uid.is_some()).scoped(spec)
+        });
         frame(&mut output, &sample)?;
     }
     let _: bool = receive(&mut input)?;

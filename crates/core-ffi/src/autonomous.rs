@@ -340,6 +340,7 @@ impl From<CoreNativeMeasurement> for model::NativeMeasurement {
 pub struct CoreDiagnosticWorkerTask {
     pub session: u64,
     pub core_epoch: u64,
+    pub native_collector: CoreNativeCollector,
     pub interface_name: String,
     pub routes: Option<CoreRouteFixtureSpec>,
 }
@@ -348,8 +349,37 @@ impl From<model::DiagnosticWorkerTask> for CoreDiagnosticWorkerTask {
         Self {
             session: v.session,
             core_epoch: v.core_epoch,
+            native_collector: v.native_collector.into(),
             interface_name: v.fixture.interface.name,
             routes: v.routes.map(Into::into),
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreNativeCollector {
+    AndroidWorker,
+    CoreWorker,
+}
+impl From<model::NativeCollector> for CoreNativeCollector {
+    fn from(value: model::NativeCollector) -> Self {
+        match value {
+            model::NativeCollector::AndroidWorker => Self::AndroidWorker,
+            model::NativeCollector::CoreWorker => Self::CoreWorker,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreWorkerNativeReport {
+    Measured { native: Box<CoreNativeMeasurement> },
+    CoreOwned,
+}
+impl From<CoreWorkerNativeReport> for model::WorkerNativeReport {
+    fn from(value: CoreWorkerNativeReport) -> Self {
+        match value {
+            CoreWorkerNativeReport::Measured { native } => Self::Measured {
+                native: Box::new((*native).into()),
+            },
+            CoreWorkerNativeReport::CoreOwned => Self::CoreOwned,
         }
     }
 }
@@ -658,7 +688,11 @@ pub fn observe_diagnostic_fixture(
     task: CoreDiagnosticWorkerTask,
 ) -> Result<CoreNativeMeasurement, CoreError> {
     let expected = format!("tun{:012x}", task.session & 0xffff_ffff_ffff);
-    if task.session == 0 || task.core_epoch == 0 || task.interface_name != expected {
+    if task.session == 0
+        || task.core_epoch == 0
+        || task.interface_name != expected
+        || task.native_collector != CoreNativeCollector::AndroidWorker
+    {
         return Err(CoreError::InvalidInput {
             detail: "invalid diagnostic worker task".into(),
         });
@@ -722,7 +756,7 @@ impl CoreSession {
     pub async fn report_diagnostic_worker(
         &self,
         task: CoreDiagnosticWorkerTask,
-        native: CoreNativeMeasurement,
+        native: CoreWorkerNativeReport,
     ) -> Result<(), CoreDiagnosticError> {
         self.client
             .report_diagnostic_worker(model::DiagnosticWorkerReport {
@@ -753,6 +787,7 @@ mod tests {
             },
         };
         let task = CoreDiagnosticWorkerTask {
+            native_collector: CoreNativeCollector::AndroidWorker,
             session: 1,
             core_epoch: 2,
             interface_name: "tun000000000001".into(),
@@ -791,6 +826,15 @@ mod tests {
         wrong.routes.as_mut().unwrap().session = 2;
         assert!(observe_diagnostic_fixture(wrong).is_err());
 
+        let core_task = CoreDiagnosticWorkerTask {
+            session: 1,
+            core_epoch: 2,
+            interface_name: "tun000000000001".into(),
+            routes: None,
+            native_collector: CoreNativeCollector::CoreWorker,
+        };
+        assert!(observe_diagnostic_fixture(core_task).is_err());
+
         let mut oversized = measured.clone();
         oversized.links = model::Sample::Value(vec![model::ObservedInterface {
             name: "x".repeat(vpnhide_core_rpc::MAX_FRAME_BYTES),
@@ -819,6 +863,7 @@ mod tests {
         ] {
             assert!(
                 observe_diagnostic_fixture(CoreDiagnosticWorkerTask {
+                    native_collector: CoreNativeCollector::AndroidWorker,
                     routes: None,
                     session,
                     core_epoch: epoch,
