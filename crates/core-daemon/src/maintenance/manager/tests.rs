@@ -37,8 +37,15 @@ pub(crate) fn install(root: &Path) -> Manager {
     )
     .unwrap();
     let path = root.join("data/adb/ksud");
-    fs::copy(binary(), &path).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    // A preceding test operation may still execute this inode. Replacing the
+    // pathname is safe; truncating a running ELF fails with ETXTBSY.
+    let staged = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+    fs::copy(binary(), staged.path()).unwrap();
+    staged
+        .as_file()
+        .set_permissions(fs::Permissions::from_mode(0o700))
+        .unwrap();
+    staged.persist(&path).unwrap();
     Manager::discover_owned(root, unsafe { libc::geteuid() }).unwrap()
 }
 pub(crate) fn discover(root: &Path) -> Manager {
