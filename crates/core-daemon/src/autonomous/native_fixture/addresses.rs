@@ -49,7 +49,7 @@ pub(super) fn install(
     negative: &NativeMeasurement,
     _fault: super::SetupFault,
 ) -> Result<(), ProbeError> {
-    if !spec.valid() {
+    if !(spec.valid() || spec.valid_twin()) {
         return Err(ProbeError::Malformed);
     }
     let observations = negative.addresses.as_ref().ok_or(ProbeError::Unsupported)?;

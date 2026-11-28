@@ -31,7 +31,7 @@ impl BindAttempt {
     fn starts_unbound(&self) -> bool {
         self.initial.value().is_some_and(String::is_empty)
     }
-    fn bound_to(&self, name: &str) -> bool {
+    pub(super) fn bound_to(&self, name: &str) -> bool {
         self.starts_unbound()
             && self.set.value() == Some(&0)
             && self.final_device.value().is_some_and(|v| v == name)
@@ -67,7 +67,7 @@ impl BindMeasurement {
         .into_iter()
         .all(BindAttempt::bounded)
     }
-    fn actor(&self, actor: BindActor) -> (&BindAttempt, &BindAttempt) {
+    pub(super) fn actor(&self, actor: BindActor) -> (&BindAttempt, &BindAttempt) {
         match actor {
             BindActor::Libc => (&self.libc_fixture, &self.libc_ordinary),
             BindActor::Syscall => (&self.syscall_fixture, &self.syscall_ordinary),

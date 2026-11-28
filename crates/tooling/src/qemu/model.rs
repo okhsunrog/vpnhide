@@ -27,6 +27,7 @@ pub enum Mode {
     NativeUnit,
     FixtureRaw,
     FixtureProtected,
+    FixtureTwin,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -129,7 +130,10 @@ impl Plan {
                 "native unit scope requires the userspace suite backend",
             ));
         }
-        if !matches!(self.mode, Mode::Full | Mode::NativeUnit) && self.backend != Backend::Kmod {
+        if !matches!(self.mode, Mode::Full | Mode::NativeUnit)
+            && self.backend != Backend::Kmod
+            && !(self.mode == Mode::FixtureTwin && self.backend == Backend::Builtin)
+        {
             return Err(invalid(
                 "fixture/preflight modes require the isolated ko backend",
             ));
@@ -177,9 +181,12 @@ impl Plan {
             }
             return Ok(result);
         }
-        if matches!(self.mode, Mode::FixtureRaw | Mode::FixtureProtected) {
+        if matches!(
+            self.mode,
+            Mode::FixtureRaw | Mode::FixtureProtected | Mode::FixtureTwin
+        ) {
             result.insert("native_fixture".into(), false);
-            if self.mode == Mode::FixtureProtected && self.probes.preflight.present {
+            if self.mode != Mode::FixtureRaw && self.probes.preflight.present {
                 result.insert("loader_preflight".into(), false);
             }
             return Ok(result);

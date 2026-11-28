@@ -25,6 +25,12 @@ Native RAW removal follows comparison with the existing mechanism and
 Linux/Android QEMU acceptance.
 Framework RAW/Protected stimulus phases remain. Further native RAW work
 for Zygisk and production KPM runtimes is outside the 2.0 scope.
+The isolated twin qualification mode uses the same privilege drop and
+measurement code as the kernel collector. Reference Linux kmod and Builtin
+runs and the base Android kmod scope matched RAW with filtering enabled and
+exposed deliberate filter removal. The optional Android kmod path scope
+still exposes the fixture through access checks and directory listings under
+both controls. [Qualification record](archive/2026-11-29-native-twin-qualification.md).
 The [current work index](../ROADMAP.md#diagnostic-self-test-simplification)
 tracks the cutover and outstanding decisions.
 

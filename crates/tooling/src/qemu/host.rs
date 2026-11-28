@@ -231,7 +231,7 @@ fn boot(plan: &Plan, image: &Path, root: &Path, work: &Path, tag: &str) -> io::R
             plan.session,
             if matches!(
                 plan.mode,
-                Mode::FixtureRaw | Mode::FixtureProtected | Mode::CorePreflight
+                Mode::FixtureRaw | Mode::FixtureProtected | Mode::FixtureTwin | Mode::CorePreflight
             ) {
                 " vpnhide_fixture_oracle=1"
             } else {
@@ -397,8 +397,9 @@ pub fn run(args: Args) -> io::Result<()> {
             match env::var("VPNHIDE_QEMU_NATIVE_FIXTURE_MODE").as_deref() {
                 Ok("raw") => Mode::FixtureRaw,
                 Ok("protected") => Mode::FixtureProtected,
+                Ok("twin") => Mode::FixtureTwin,
                 Ok("") | Err(_) => Mode::Full,
-                Ok(_) => return Err(error("fixture mode must be raw or protected")),
+                Ok(_) => return Err(error("fixture mode must be raw, protected or twin")),
             }
         };
         let root = work.join("rootfs");
@@ -491,7 +492,7 @@ pub fn run(args: Args) -> io::Result<()> {
         }
         if matches!(
             mode,
-            Mode::FixtureRaw | Mode::FixtureProtected | Mode::CorePreflight
+            Mode::FixtureRaw | Mode::FixtureProtected | Mode::FixtureTwin | Mode::CorePreflight
         ) {
             let oracle = env_path("VPNHIDE_NATIVE_FIXTURE_BIN", PathBuf::new());
             copy_file(&root, "native-fixture-oracle", &oracle, true)?;

@@ -6,7 +6,7 @@ use std::{
 };
 use vpnhide_diagnostic_model::{
     FilesystemCheck, FilesystemMeasurement, FilesystemObservation, FilesystemVector,
-    NativeReadActor, ProbeError, Sample,
+    NativeFixtureSpec, NativeReadActor, ProbeError, Sample,
 };
 
 fn outcome(result: libc::c_long) -> Sample<bool> {
@@ -84,11 +84,8 @@ fn lookup(path: &CStr, actor: NativeReadActor, vector: FilesystemVector) -> Samp
     }
 }
 pub fn observe(name: &str) -> FilesystemMeasurement {
-    let valid = name.len() == 15
-        && name.starts_with("tun")
-        && name[3..]
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+    let valid =
+        NativeFixtureSpec::valid_name(name, false) || NativeFixtureSpec::valid_name(name, true);
     FilesystemMeasurement {
         entries: FilesystemCheck::required()
             .into_iter()
@@ -124,12 +121,14 @@ mod tests {
     fn actual_host_lookup_actors_see_loopback_and_absent_owned_name() {
         assert_eq!(std::mem::size_of::<StatxBytes>(), 256);
         assert_eq!(std::mem::align_of::<StatxBytes>(), 8);
-        let measured = observe("tunabcdef123456");
-        assert!(measured.bounded());
-        assert_eq!(measured.entries.len(), 18);
-        for e in measured.entries {
-            assert_eq!(e.fixture, Sample::Value(false), "{e:?}");
-            assert_eq!(e.ordinary, Sample::Value(true), "{e:?}");
+        for name in ["tunabcdef123456", "vhtabcdef123456"] {
+            let measured = observe(name);
+            assert!(measured.bounded());
+            assert_eq!(measured.entries.len(), 18);
+            for e in measured.entries {
+                assert_eq!(e.fixture, Sample::Value(false), "{e:?}");
+                assert_eq!(e.ordinary, Sample::Value(true), "{e:?}");
+            }
         }
     }
     #[test]

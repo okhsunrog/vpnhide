@@ -137,14 +137,22 @@ impl TunFixture {
         Self::create_detailed(session).map_err(|failure| failure.error)
     }
     pub fn create_detailed(session: u64) -> Result<Self, FixtureCreateFailure> {
-        Self::create_detailed_inner(session, SetupFault::None)
+        Self::create_detailed_inner(session, SetupFault::None, false)
+    }
+    pub fn create_twin(session: u64) -> Result<Self, FixtureCreateFailure> {
+        Self::create_detailed_inner(
+            NativeFixtureSpec::twin_session(session),
+            SetupFault::None,
+            true,
+        )
     }
     fn create_detailed_inner(
         session: u64,
         fault: SetupFault,
+        twin: bool,
     ) -> Result<Self, FixtureCreateFailure> {
         let mut ownership = SetupOwnership::default();
-        Self::create_owned(session, &mut ownership, fault).map_err(|error| {
+        Self::create_owned(session, &mut ownership, fault, twin).map_err(|error| {
             let cleanup = ownership.spec.map(|spec| {
                 let observed = fixture::observe(&spec.interface.name);
                 let cleaned = vpnhide_diagnostic_model::cleanup_confirmed(&spec, &observed);
@@ -159,21 +167,25 @@ impl TunFixture {
     }
     #[cfg(feature = "fixture-oracle")]
     pub fn failed_setup_for_oracle(session: u64) -> FixtureCreateFailure {
-        match Self::create_detailed_inner(session, SetupFault::AfterAllocation) {
+        match Self::create_detailed_inner(session, SetupFault::AfterAllocation, false) {
             Err(failure) => failure,
             Ok(_) => panic!("setup fault did not fire"),
         }
     }
     #[cfg(feature = "fixture-oracle")]
     pub fn partial_address_setup_for_oracle(session: u64) -> io::Result<Self> {
-        Self::create_detailed_inner(session, SetupFault::AfterIpv4).map_err(|v| v.error)
+        Self::create_detailed_inner(session, SetupFault::AfterIpv4, false).map_err(|v| v.error)
     }
     fn create_owned(
         session: u64,
         ownership: &mut SetupOwnership,
         fault: SetupFault,
+        twin: bool,
     ) -> io::Result<Self> {
-        let name = fixture_name(session)?;
+        let mut name = fixture_name(session)?;
+        if twin {
+            name.replace_range(..3, "vht");
+        }
         let negative = fixture::observe(&name);
         let absent = |v: &Sample<u32>| {
             matches!(
@@ -263,8 +275,11 @@ impl TunFixture {
             mtu: value(&root_start.mtu)?,
             ordinary,
         };
-        if !spec.valid()
-            || spec.mtu != FIXTURE_MTU as u32
+        if !(if twin {
+            spec.valid_twin()
+        } else {
+            spec.valid()
+        }) || spec.mtu != FIXTURE_MTU as u32
             || root_start.ordinary_flags.value() != Some(&spec.ordinary.flags)
             || root_start.ordinary_mtu.value() != Some(&spec.ordinary.mtu)
             || [&root_start.ifaddrs, &root_start.links]
@@ -320,7 +335,7 @@ impl TunFixture {
             cleanup,
         }
     }
-    fn measure_cleanup(&mut self) -> (NativeMeasurement, NativeMeasurement) {
+    pub fn measure_cleanup(&mut self) -> (NativeMeasurement, NativeMeasurement) {
         let root_end = fixture::observe(&self.spec.interface.name);
         drop(self.tun.take());
         let cleanup = fixture::observe(&self.spec.interface.name);

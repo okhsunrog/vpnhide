@@ -713,20 +713,24 @@ pub fn run() -> io::Result<()> {
             report.setup_ok = true;
             return Ok(());
         }
-        if matches!(plan.mode, Mode::FixtureRaw | Mode::FixtureProtected) {
+        if matches!(
+            plan.mode,
+            Mode::FixtureRaw | Mode::FixtureProtected | Mode::FixtureTwin
+        ) {
             // Isolated guest reference objects, never production fixture effects.
             checked("ip", &["link", "set", "lo", "up"])?;
             checked("ip", &["addr", "replace", "127.0.0.1/8", "dev", "lo"])?;
-            if plan.mode == Mode::FixtureProtected {
+            if plan.mode != Mode::FixtureRaw {
                 load(&plan, &mut report)?;
             }
             let c = execute(
                 "/native-fixture-oracle",
-                &[if plan.mode == Mode::FixtureRaw {
-                    "raw"
-                } else {
-                    "protected"
-                }],
+                match plan.mode {
+                    Mode::FixtureRaw => &["raw"],
+                    Mode::FixtureProtected => &["protected"],
+                    Mode::FixtureTwin => &["twin-compare", "10000", "10000", "filesystem"],
+                    _ => unreachable!(),
+                },
                 false,
             )?;
             io::stdout().write_all(&c.output.stdout)?;

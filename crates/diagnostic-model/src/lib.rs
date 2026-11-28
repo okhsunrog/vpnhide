@@ -161,15 +161,34 @@ pub struct NativeFixtureSpec {
 }
 
 impl NativeFixtureSpec {
+    pub fn valid_name(name: &str, twin: bool) -> bool {
+        let prefix = if twin { "vht" } else { "tun" };
+        name.len() == 15
+            && name.starts_with(prefix)
+            && name[3..]
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    }
+
+    pub fn twin_session(session: u64) -> u64 {
+        (session ^ (1 << 16)) | (1 << 63)
+    }
+
     pub fn valid(&self) -> bool {
+        self.valid_named(false)
+    }
+
+    pub fn valid_twin(&self) -> bool {
+        self.valid_named(true)
+            && u64::from_str_radix(&self.interface.name[3..], 16).ok()
+                == Some(self.session & 0xffff_ffff_ffff)
+    }
+
+    fn valid_named(&self, twin: bool) -> bool {
         self.session != 0
             && self.interface.index > 0
             && self.interface.index <= i32::MAX as u32
-            && self.interface.name.len() == 15
-            && self.interface.name.starts_with("tun")
-            && self.interface.name[3..]
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            && Self::valid_name(&self.interface.name, twin)
             && self.flags & 1 == 0
             && self.mtu > 0
             && self.mtu <= i32::MAX as u32
@@ -417,7 +436,7 @@ fn native_raw_positive(
 }
 
 pub fn cleanup_confirmed(spec: &NativeFixtureSpec, observation: &NativeMeasurement) -> bool {
-    spec.valid()
+    (spec.valid() || spec.valid_twin())
         && observation.bounded()
         && absent_value(&observation.flags)
         && absent_value(&observation.mtu)
@@ -780,4 +799,6 @@ pub use native_raw::*;
 mod link_access;
 pub use link_access::*;
 mod native_pair;
+mod native_twin;
 pub use native_pair::*;
+pub use native_twin::{NativeTwinControl, evaluate_twin_native_fixture};

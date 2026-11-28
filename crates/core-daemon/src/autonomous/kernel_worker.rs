@@ -63,7 +63,12 @@ fn drop_privileges(uid: u32, gid: u32, parent: libc::pid_t) -> io::Result<()> {
     Ok(())
 }
 
-fn identity(pid: u32, uid: u32, gid: u32, context: &str) -> io::Result<DiagnosticThreadIdentity> {
+fn identity(
+    pid: u32,
+    uid: u32,
+    gid: u32,
+    context: Option<&str>,
+) -> io::Result<DiagnosticThreadIdentity> {
     let proc = Path::new("/proc");
     let birth = image::process_identity(proc, pid)?;
     let process = proc.join(pid.to_string());
@@ -90,13 +95,21 @@ fn identity(pid: u32, uid: u32, gid: u32, context: &str) -> io::Result<Diagnosti
         || ["CapInh:", "CapPrm:", "CapEff:", "CapAmb:"]
             .into_iter()
             .any(|key| u64::from_str_radix(field(key), 16) != Ok(0))
-        || image::bounded_text(&process.join("attr/current"), 256)?.trim_end_matches(['\0', '\n'])
-            != context
         || net(&process.join("ns/net"))? != net(Path::new("/proc/self/ns/net"))?
-        || image::process_identity(proc, pid)? != birth
     {
         return Err(io::Error::other(
             "kernel diagnostic child identity mismatch",
+        ));
+    }
+    if (if let Some(context) = context {
+        image::bounded_text(&process.join("attr/current"), 256)?.trim_end_matches(['\0', '\n'])
+            != context
+    } else {
+        false
+    }) || image::process_identity(proc, pid)? != birth
+    {
+        return Err(io::Error::other(
+            "kernel diagnostic child SELinux context mismatch",
         ));
     }
     Ok(DiagnosticThreadIdentity {
@@ -152,33 +165,18 @@ impl Read for DeadlineReader<'_> {
     }
 }
 
-pub(super) fn observe(
-    backend: u32,
-    uid: u32,
-    gid: u32,
-    interface: &str,
-    routes: Option<&RouteFixtureSpec>,
-) -> io::Result<KernelPair> {
+fn spawn_collector(mode: &str, uid: u32, gid: u32) -> io::Result<(ChildGuard, UnixStream)> {
     if uid < 10_000 || gid == 0 || unsafe { libc::geteuid() } != 0 {
         return Err(io::Error::other(
             "kernel diagnostics require Core and an app identity",
         ));
     }
-    let context = image::bounded_text(Path::new("/proc/self/attr/current"), 256)?
-        .trim_end_matches(['\0', '\n'])
-        .to_owned();
-    if !context.starts_with("u:r:") {
-        return Err(io::Error::other("Core SELinux context unavailable"));
-    }
-    let deadline = BootDeadline::from_now(Duration::from_millis(u64::from(
-        vpnhide_protocol::diagnostic_raw::MAX_TOTAL_MS,
-    )))?;
     let parent = unsafe { libc::getpid() };
     let (socket, other) = UnixStream::pair()?;
     socket.set_write_timeout(Some(Duration::from_millis(250)))?;
     let mut command = Command::new("/proc/self/exe");
     command
-        .arg(MODE)
+        .arg(mode)
         .env_clear()
         .stdin(Stdio::from(OwnedFd::from(other.try_clone()?)))
         .stdout(Stdio::from(OwnedFd::from(other)))
@@ -188,8 +186,50 @@ pub(super) fn observe(
         command.pre_exec(move || drop_privileges(uid, gid, parent));
     }
     let child = ChildGuard(command.spawn()?);
-    let pid = child.0.id();
     drop(command);
+    Ok((child, socket))
+}
+
+fn selinux_context() -> io::Result<String> {
+    let context = image::bounded_text(Path::new("/proc/self/attr/current"), 256)?
+        .trim_end_matches(['\0', '\n'])
+        .to_owned();
+    if !context.starts_with("u:r:") {
+        return Err(io::Error::other("Core SELinux context unavailable"));
+    }
+    Ok(context)
+}
+
+pub(super) fn observe(
+    backend: u32,
+    uid: u32,
+    gid: u32,
+    interface: &str,
+    routes: Option<&RouteFixtureSpec>,
+) -> io::Result<KernelPair> {
+    observe_with_context(
+        backend,
+        uid,
+        gid,
+        interface,
+        routes,
+        Some(selinux_context()?),
+    )
+}
+
+fn observe_with_context(
+    backend: u32,
+    uid: u32,
+    gid: u32,
+    interface: &str,
+    routes: Option<&RouteFixtureSpec>,
+    context: Option<String>,
+) -> io::Result<KernelPair> {
+    let deadline = BootDeadline::from_now(Duration::from_millis(u64::from(
+        vpnhide_protocol::diagnostic_raw::MAX_TOTAL_MS,
+    )))?;
+    let (child, socket) = spawn_collector(MODE, uid, gid)?;
+    let pid = child.0.id();
     let mut reader = DeadlineReader {
         stream: &socket,
         deadline,
@@ -197,9 +237,9 @@ pub(super) fn observe(
     if !receive::<bool>(&mut reader)? {
         return Err(io::Error::other("kernel collector did not become ready"));
     }
-    let admitted = identity(pid, uid, gid, &context)?;
+    let admitted = identity(pid, uid, gid, context.as_deref())?;
     let revalidate = || {
-        if identity(pid, uid, gid, &context)? != admitted {
+        if identity(pid, uid, gid, context.as_deref())? != admitted {
             return Err(io::Error::other("kernel diagnostic child identity changed"));
         }
         Ok(())
@@ -245,14 +285,14 @@ pub(super) fn observe(
     frame(&mut &socket, &true)?;
     Ok(KernelPair {
         identity: admitted,
-        selinux_context: context,
+        selinux_context: context.unwrap_or_default(),
         raw,
         protected,
         receipt: exchange.receipt(),
     })
 }
 
-pub fn worker() -> io::Result<()> {
+fn check_worker_credentials() -> io::Result<()> {
     if unsafe { libc::geteuid() } < 10_000
         || unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) } != 1
     {
@@ -260,6 +300,11 @@ pub fn worker() -> io::Result<()> {
             "invalid kernel diagnostic worker credentials",
         ));
     }
+    Ok(())
+}
+
+pub fn worker() -> io::Result<()> {
+    check_worker_credentials()?;
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
     frame(&mut output, &true)?;
     let (interface, routes, register): (String, Option<RouteFixtureSpec>, NativeWorkerInstruction) =
@@ -285,12 +330,18 @@ pub fn worker() -> io::Result<()> {
                 "out-of-order kernel diagnostic instruction",
             ));
         }
-        let mut sample = vpnhide_checks::fixture::observe(&interface);
-        sample.routes = routes.as_ref().map(|spec| {
-            vpnhide_checks::route::observe_worker(spec.rule_uid.is_some()).scoped(spec)
-        });
-        frame(&mut output, &sample)?;
+        frame(&mut output, &observe_probes(&interface, routes.as_ref()))?;
     }
     let _: bool = receive(&mut input)?;
     Ok(())
 }
+
+fn observe_probes(interface: &str, routes: Option<&RouteFixtureSpec>) -> NativeMeasurement {
+    let mut sample = vpnhide_checks::fixture::observe(interface);
+    sample.routes = routes
+        .map(|spec| vpnhide_checks::route::observe_worker(spec.rule_uid.is_some()).scoped(spec));
+    sample
+}
+
+#[cfg(feature = "fixture-oracle")]
+pub mod qualification;

@@ -261,6 +261,65 @@ fn positive(spec: &NativeFixtureSpec, entries: &[ObservedAddress], family: usize
         .iter()
         .any(|e| e.index == Some(spec.interface.index) && e.address == address)
 }
+fn ioctl_expected(spec: &NativeFixtureSpec, kind: AddressIoctl) -> Vec<u8> {
+    match kind {
+        AddressIoctl::Address | AddressIoctl::Destination => {
+            fixture_addresses(spec.session).0.to_vec()
+        }
+        AddressIoctl::Netmask => vec![255; 4],
+        AddressIoctl::Broadcast => vec![0; 4],
+    }
+}
+
+pub(super) fn control_visible(
+    spec: &NativeFixtureSpec,
+    check: AddressCheck,
+    sample: &AddressMeasurement,
+) -> bool {
+    use AddressVector::*;
+    if matches!(check.vector, GetifaddrsIpv4 | GetifaddrsIpv6) {
+        let family = if check.vector == GetifaddrsIpv4 {
+            4
+        } else {
+            16
+        };
+        return check.actor == NativeReadActor::Libc
+            && sample
+                .ifaddrs
+                .value()
+                .is_some_and(|rows| positive(spec, rows, family));
+    }
+    let Some(actor) = sample
+        .actors
+        .iter()
+        .find(|value| value.actor == check.actor)
+    else {
+        return false;
+    };
+    let ioctl = match check.vector {
+        IoctlAddress => AddressIoctl::Address,
+        IoctlNetmask => AddressIoctl::Netmask,
+        IoctlBroadcast => AddressIoctl::Broadcast,
+        IoctlDestination => AddressIoctl::Destination,
+        IfconfSize | IfconfData => {
+            return actor.ifconf.value().is_some_and(|value| {
+                positive(spec, &value.entries, 4)
+                    && (check.vector == IfconfData || value.consistent())
+            });
+        }
+        NetlinkIpv4 | NetlinkIpv6 => {
+            let family = if check.vector == NetlinkIpv4 { 4 } else { 16 };
+            return actor
+                .netlink
+                .value()
+                .is_some_and(|rows| positive(spec, rows, family));
+        }
+        GetifaddrsIpv4 | GetifaddrsIpv6 => unreachable!(),
+    };
+    actor.ioctls.iter().any(|entry| {
+        entry.kind == ioctl && entry.fixture.value() == Some(&ioctl_expected(spec, ioctl))
+    })
+}
 fn ordinary(entries: &[ObservedAddress], family: usize) -> BTreeSet<&ObservedAddress> {
     entries
         .iter()
@@ -396,13 +455,7 @@ fn evaluate_actor(
             result.problem(Some(check), ControlFailure::MissingNegativeControl);
             continue;
         }
-        let expected = match kind {
-            AddressIoctl::Address | AddressIoctl::Destination => {
-                fixture_addresses(spec.session).0.to_vec()
-            }
-            AddressIoctl::Netmask => vec![255; 4],
-            AddressIoctl::Broadcast => vec![0; 4],
-        };
+        let expected = ioctl_expected(spec, kind);
         if s.fixture.value() != Some(&expected) || s.ordinary != n.ordinary {
             result.problem(Some(check), ControlFailure::MissingPositiveControl);
             continue;

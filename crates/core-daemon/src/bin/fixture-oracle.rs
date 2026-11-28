@@ -21,6 +21,8 @@ mod preflight_control;
 mod raw_control;
 #[path = "fixture-oracle/route_control.rs"]
 mod route_control;
+#[path = "fixture-oracle/twin_control.rs"]
+mod twin_control;
 
 fn main() {
     if let Err(error) = run() {
@@ -50,6 +52,14 @@ fn routes() -> io::Result<Vec<Vec<u8>>> {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    use vpnhide_core_daemon::autonomous::kernel_worker;
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.as_slice() == [kernel_worker::MODE] {
+        return Ok(kernel_worker::worker()?);
+    }
+    if args.as_slice() == [kernel_worker::qualification::TWIN_MODE] {
+        return Ok(kernel_worker::qualification::twin_worker()?);
+    }
     let commandline = std::fs::read_to_string("/proc/cmdline")?;
     if !commandline
         .split_whitespace()
@@ -57,7 +67,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("not an explicitly enabled QEMU oracle boot".into());
     }
-    let args: Vec<_> = std::env::args().skip(1).collect();
     if let [mode, name] = args.as_slice()
         && mode == "raw-thread-worker"
     {
@@ -93,6 +102,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if unsafe { libc::geteuid() } != 0 {
         return Err("native oracle parent is not root".into());
+    }
+    if let [mode, uid, gid, scope] = args.as_slice()
+        && mode == "twin-compare"
+    {
+        let filesystem = match scope.as_str() {
+            "base" => false,
+            "filesystem" => true,
+            _ => return Err("invalid native twin scope".into()),
+        };
+        return twin_control::verify(uid.parse()?, gid.parse()?, filesystem);
     }
     if let [mode, key] = args.as_slice()
         && matches!(mode.as_str(), "kpm-raw-v3" | "kpm-raw-unsupported")

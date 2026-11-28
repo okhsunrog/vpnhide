@@ -606,6 +606,9 @@ jobs:
           VPNHIDE_QEMU_KO="$PWD/kmod/vpnhide_kmod.ko" kmod/test/run.sh "$KMI"
           VPNHIDE_QEMU_KO="$PWD/kmod/vpnhide_kmod.ko" VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=raw kmod/test/run.sh "$KMI"
           VPNHIDE_QEMU_KO="$PWD/kmod/vpnhide_kmod.ko" VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=protected kmod/test/run.sh "$KMI"
+          if [ "$KMI" = android14-6.1 ]; then
+            VPNHIDE_QEMU_KO="$PWD/kmod/vpnhide_kmod.ko" VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin kmod/test/run.sh "$KMI"
+          fi
 
   # KPM backend on the SAME baked GKI kernels as kmod-qemu, but patched with
   # KernelPatch instead of insmod (run-kpm.sh). Reuses the ddk-qemu image: the
@@ -778,6 +781,7 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
       # All native probes and the Rust guest come from this checkout.
+      VPNHIDE_NATIVE_FIXTURE_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/native-fixture-oracle
       VPNHIDE_IFC_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/ifconf
       VPNHIDE_BIND_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/bind-probe
       VPNHIDE_IFC_REQUIRED: "1"
@@ -861,6 +865,9 @@ jobs:
           misses=$(ccache -s | awk '/^ *Misses:/ {print $2; exit}')
           echo "ccache_save=$([ "${misses:-0}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_ENV"
           VPNHIDE_QEMU_IMAGE="$KSRC/arch/arm64/boot/Image" builtin/test/run.sh "$KMI"
+          if [ "$KMI" = android14-6.1 ]; then
+            VPNHIDE_QEMU_IMAGE="$KSRC/arch/arm64/boot/Image" VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin builtin/test/run.sh "$KMI"
+          fi
 
       - name: Save kernel ccache
         # Only a successful build with new objects is worth keeping; a failed or

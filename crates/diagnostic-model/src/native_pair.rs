@@ -2,6 +2,7 @@
 //! Missing RAW withholds proof; it cannot erase an independently qualified leak.
 use crate::*;
 
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct PairedNativeResult {
     pub filesystem: ScopedFilesystemResult,
     pub sys_interfaces: ScopedSysInterfaceResult,
@@ -9,6 +10,25 @@ pub struct PairedNativeResult {
     pub addresses: ScopedAddressResult,
     pub binding: ScopedBindResult,
     pub proc_interfaces: ScopedProcInterfaceResult,
+}
+
+pub(super) fn evaluate_root_native_fixture(
+    spec: &NativeFixtureSpec,
+    samples: [&NativeMeasurement; 5],
+    app_raw: Option<&NativeMeasurement>,
+) -> PairedNativeResult {
+    let [negative, root_start, worker, root_end, cleanup] = samples;
+    PairedNativeResult {
+        native: evaluate_native_fixture(spec, negative, root_start, worker, root_end, cleanup),
+        addresses: evaluate_native_address_fixture(spec, samples),
+        proc_interfaces: evaluate_native_proc_interface_controls(spec, samples, app_raw),
+        sys_interfaces: evaluate_sys_interface_fixture(
+            spec,
+            samples.map(|m| m.sys_interfaces.as_ref()),
+        ),
+        filesystem: evaluate_filesystem_fixture(spec, samples.map(|m| m.filesystem.as_ref())),
+        binding: evaluate_bind_fixture(spec, negative, root_start, worker, root_end, cleanup),
+    }
 }
 fn merge<T: Copy + PartialEq, F: Copy + PartialEq>(
     proven: &mut Vec<T>,
@@ -65,14 +85,17 @@ pub fn evaluate_paired_native_fixture(
 ) -> PairedNativeResult {
     let unavailable = NativeMeasurement::unavailable(ProbeError::Unsupported);
     let raw = app_raw.unwrap_or(&unavailable);
-    let [negative, root_start, worker, root_end, cleanup] = samples;
+    let [negative, _, worker, root_end, cleanup] = samples;
     let app_samples = [negative, raw, worker, root_end, cleanup];
-    let native = qualify_native_raw(
-        evaluate_native_fixture(spec, negative, root_start, worker, root_end, cleanup),
-        spec,
-        raw,
-    );
-    let mut addresses = evaluate_native_address_fixture(spec, samples);
+    let PairedNativeResult {
+        native,
+        mut addresses,
+        mut proc_interfaces,
+        mut sys_interfaces,
+        mut filesystem,
+        mut binding,
+    } = evaluate_root_native_fixture(spec, samples, app_raw);
+    let native = qualify_native_raw(native, spec, raw);
     let app_addresses = evaluate_native_address_fixture(spec, app_samples);
     merge(
         &mut addresses.proven,
@@ -82,7 +105,6 @@ pub fn evaluate_paired_native_fixture(
         &app_addresses.leaked,
         &app_addresses.failures,
     );
-    let mut proc_interfaces = evaluate_native_proc_interface_controls(spec, samples, app_raw);
     if !proc_interfaces.all_access_denied() {
         let app_proc = evaluate_native_proc_interface_fixture(spec, app_samples);
         merge(
@@ -94,8 +116,6 @@ pub fn evaluate_paired_native_fixture(
             &app_proc.controls,
         );
     }
-    let mut sys_interfaces =
-        evaluate_sys_interface_fixture(spec, samples.map(|m| m.sys_interfaces.as_ref()));
     let app_sys =
         evaluate_sys_interface_fixture(spec, app_samples.map(|m| m.sys_interfaces.as_ref()));
     merge(
@@ -106,7 +126,6 @@ pub fn evaluate_paired_native_fixture(
         &app_sys.leaked,
         &app_sys.controls,
     );
-    let mut filesystem = evaluate_filesystem_fixture(spec, samples.map(|m| m.filesystem.as_ref()));
     let app_fs = evaluate_filesystem_fixture(spec, app_samples.map(|m| m.filesystem.as_ref()));
     merge(
         &mut filesystem.proven,
@@ -116,7 +135,6 @@ pub fn evaluate_paired_native_fixture(
         &app_fs.leaked,
         &app_fs.controls,
     );
-    let mut binding = evaluate_bind_fixture(spec, negative, root_start, worker, root_end, cleanup);
     let app_binding = evaluate_bind_fixture(spec, negative, raw, worker, root_end, cleanup);
     merge(
         &mut binding.proven,
