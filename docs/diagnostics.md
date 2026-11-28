@@ -17,9 +17,12 @@ The expected coverage comes from the backend, platform and enabled
 features. An expected hook that failed installation remains a failure.
 
 The implementation below currently uses native RAW v3. Its replacement
-will qualify ordinary twin fixtures and non-target UID controls for kernel
-backends, and libc/direct-syscall pairs for Zygisk. Native RAW removal follows
-comparison with the existing mechanism and Linux/Android QEMU acceptance.
+will qualify root control reads and ordinary twin fixtures for the kernel
+self-test, and libc/direct-syscall pairs for Zygisk. In the kernel self-test,
+one protected process uses the VPN Hide UID without capabilities. QEMU backend
+tests separately check that a non-target app UID can still see the test VPN.
+Native RAW removal follows comparison with the existing mechanism and
+Linux/Android QEMU acceptance.
 Framework RAW/Protected stimulus phases remain. Further native RAW work
 for Zygisk and production KPM runtimes is outside the 2.0 scope.
 The [current work index](../ROADMAP.md#diagnostic-self-test-simplification)
