@@ -2,6 +2,7 @@
 
 This explains the Android filesystem exposures in the
 [twin qualification](2026-11-29-native-twin-qualification.md) at `79391cb0`.
+See the subsequent [kmod fix qualification](2026-11-29-kmod-vfs-qualification.md).
 Implementation progress belongs in
 [ROADMAP](../../ROADMAP.md#diagnostic-self-test-simplification).
 

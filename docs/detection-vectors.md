@@ -144,14 +144,19 @@ Notes: bionic's `getifaddrs` itself runs over netlink, so the kernel-backend
 at once. Zygisk additionally unlinks entries from the `getifaddrs` result list
 directly, so it works even if a future bionic stops using netlink.
 
-Both kernel backends can additionally install four VFS entry redirects
-(`filename_lookup`, `do_filp_open`, `vfs_getattr`, and `iterate_dir`) at boot.
-They recognize resolved sysfs/procfs dentries, not pathname strings, so relative
-`openat`, symlink-following, bind-mount, stat/access/readlink, open/fstat, and
-directory-enumeration variants receive the same `ENOENT`/filtered view. This is
-disabled by default because the redirect points are global hot paths even
-though filtering remains per target UID. Enable **Hide VPN filesystem paths**
-in Settings and reboot; when disabled the probes are not registered at all.
+kmod and KPM can install optional VFS entry redirects at boot. Both use
+`filename_lookup`, `do_filp_open`, and `vfs_getattr`. kmod also covers the
+`user_path_at` access path on 6.12 and newer, and intercepts listings in the
+`kernfs_fop_readdir` and `proc_sys_readdir` filesystem callbacks. These
+entry points remain in the tested Android kernel when Clang inlines
+`filename_lookup` or `iterate_dir` into a syscall path. KPM uses
+`iterate_dir` for listings.
+
+The filters recognize resolved sysfs/procfs dentries, so relative `openat`,
+symlink-following, bind-mount, stat/access/readlink, open/fstat, and directory
+enumeration can receive the same `ENOENT` or filtered view. Filtering is per
+target UID, while the redirects affect global paths. Enable **Hide VPN
+filesystem paths** in Settings and reboot to install the optional probes.
 
 Zygisk projects the same optional feature into hook bit 27 and installs an
 atomic process-local group for bionic `open*`, `stat`/`lstat`/`fstat`/`fstatat`,
@@ -440,7 +445,7 @@ detectors actually probe:
 
 | Layer | Entry points |
 |---|---|
-| kmod | `kmod/vpnhide_kmod.c` (10 kretprobes + socket-bind redirects + four optional VFS redirects); iface matcher `kmod/generated/iface_lists.h` |
+| kmod | `kmod/vpnhide_kmod.c` (10 kretprobes, socket-bind redirects, optional VFS redirects); iface matcher `kmod/generated/iface_lists.h` |
 | KPM | `kmod/kpm/vpnhide_kpm.c` (KernelPatch inline hooks + ctl0, including four optional VFS hooks); offsets in `kmod/kpm/kver_offsets.h` |
 | zygisk | `zygisk/src/hooks.rs` (ioctl/getifaddrs/openat/recv*); `zygisk/src/filter.rs` (procfs + netlink filters) |
 | lsposed | `lsposed/app/.../hook/SystemServerHooks.kt`, `hook/PackageVisibilityHooks.kt`; iface matcher `.../generated/IfaceLists.kt` |

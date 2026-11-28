@@ -25,13 +25,13 @@ regions. Detection paths outside the hooks listed below remain out of scope.
 | `rt6_fill_node` | Trims IPv6 VPN route entries from netlink route dump replies via `skb_trim` | IPv6 RTM_GETROUTE dumps |
 | `fib_nl_fill_rule` | Trims target-UID policy rules and VPN interface rules from netlink rule dumps via `skb_trim` | RTM_GETRULE policy routing dumps |
 | `sock_setsockopt` / `sk_setsockopt` entry redirect | Returns `-ENODEV` for hidden VPN names and indices before socket state changes | Raw `SO_BINDTODEVICE` / `SO_BINDTOIFINDEX` calls |
-| `filename_lookup`, `do_filp_open`, `vfs_getattr`, `iterate_dir` entry redirects (optional) | Makes VPN interface nodes look absent under sysfs and `/proc/sys/net/*/{conf,neigh}` | `stat`/`access`/`readlink`, `open`/`fstat`, and `getdents64` probes |
+| `filename_lookup`, `user_path_at` (6.12+), `do_filp_open`, `vfs_getattr`, `kernfs_fop_readdir`, and `proc_sys_readdir` entry redirects (optional) | Makes VPN interface nodes look absent under sysfs and `/proc/sys/net/*/{conf,neigh}` | `stat`/`access`/`readlink`, `open`/`fstat`, and `getdents64` probes |
 
 All filtering is **per-UID**: only processes whose UID is a `target` in the config written to `/proc/vpnhide_ctl` see the filtered view. Everyone else (system services, VPN client, NFC subsystem) sees the real data.
 
 The VFS row is additionally **reboot-gated and disabled by default**. Enable
 **Settings → Experimental protection → Hide VPN filesystem paths** and reboot.
-When disabled, those four probes are not registered, so the default boot pays
+When disabled, the VFS probes are not registered, so the default boot pays
 no VFS hot-path trampoline cost. The same canonical setting also controls the
 equivalent optional KPM hooks.
 
