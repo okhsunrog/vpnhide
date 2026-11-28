@@ -35,6 +35,9 @@ pub enum Observation {
     ProcSysList,
 }
 fn execute(program: &str, args: &[&str], as_app: bool) -> io::Result<CapturedCommand> {
+    execute_as(program, args, as_app.then_some(model::TARGET_UID))
+}
+fn execute_as(program: &str, args: &[&str], uid: Option<u32>) -> io::Result<CapturedCommand> {
     let program = if program == "ip" && Path::new("/vpnhide-ip").is_file() {
         "/vpnhide-ip"
     } else {
@@ -42,15 +45,16 @@ fn execute(program: &str, args: &[&str], as_app: bool) -> io::Result<CapturedCom
     };
     let mut c = Command::new(program);
     c.args(args);
-    if as_app {
+    if let Some(uid) = uid {
         // Linux test actor only. This does not impersonate an Android Zygote
         // worker and supplies no Android/SELinux acceptance evidence.
         unsafe {
-            c.pre_exec(|| {
+            c.pre_exec(move || {
                 let groups = [model::INET_GID as libc::gid_t];
-                if libc::setgroups(1, groups.as_ptr()) != 0
+                if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+                    || libc::setgroups(1, groups.as_ptr()) != 0
                     || libc::setgid(model::INET_GID) != 0
-                    || libc::setuid(model::TARGET_UID) != 0
+                    || libc::setuid(uid) != 0
                 {
                     return Err(io::Error::last_os_error());
                 }
@@ -133,16 +137,16 @@ fn value(fields: &Option<BTreeMap<String, i64>>, key: &str) -> Option<i64> {
 fn bind_value(fields: &Option<BTreeMap<String, i64>>, key: &str) -> Option<model::Binding> {
     model::binding(fields.as_ref()?, key)
 }
-fn counts(kind: Observation, needle: &str, starts_with: bool) -> Option<i64> {
-    let child = execute(
+fn counts(kind: Observation, needle: &str, starts_with: bool, uid: u32) -> Option<i64> {
+    let child = execute_as(
         "/vpnhide-tooling",
         &["qemu", "observe", kind.to_possible_value()?.get_name()],
-        true,
+        Some(uid),
     )
     .ok()?;
     if !success(&child) {
         eprintln!(
-            "OBSERVATION_ERROR kind={kind:?} stderr={}",
+            "OBSERVATION_ERROR uid={uid} kind={kind:?} stderr={}",
             String::from_utf8_lossy(&child.output.stderr)
         );
         return None;
@@ -170,10 +174,16 @@ fn check_counts(
     mode: CountMode,
 ) -> io::Result<()> {
     set_target(model::BASELINE_UID)?;
-    let raw = counts(kind, needle, starts_with);
+    let raw = counts(kind, needle, starts_with, model::TARGET_UID);
     set_target(model::TARGET_UID)?;
-    let target = counts(kind, needle, starts_with);
-    report.rows.push(model::count(name, mode, raw, target));
+    let target = counts(kind, needle, starts_with, model::TARGET_UID);
+    let row = if matches!(mode, CountMode::Hide) {
+        let non_target = counts(kind, needle, starts_with, model::BASELINE_UID);
+        model::count_scoped_hide(name, raw, target, non_target)
+    } else {
+        model::count(name, mode, raw, target)
+    };
+    report.rows.push(row);
     Ok(())
 }
 fn path_observation(path: &str, kind: Observation) -> io::Result<String> {
@@ -793,6 +803,7 @@ fn run_kpm(plan: &Plan) -> io::Result<()> {
         setup_ok: false,
         loaded: false,
         counts: Vec::new(),
+        non_target_counts: Vec::new(),
         fields: Vec::new(),
     };
     let outcome = (|| -> io::Result<()> {
@@ -800,8 +811,15 @@ fn run_kpm(plan: &Plan) -> io::Result<()> {
         phase.setup_ok = true;
         phase.loaded =
             String::from_utf8_lossy(&checked("dmesg", &[])?).contains("KPM hooks installed");
-        for (n, k, v, s, _) in count_cases() {
-            phase.counts.push((n.into(), counts(k, v, s)));
+        for (n, k, v, s, mode) in count_cases() {
+            phase
+                .counts
+                .push((n.into(), counts(k, v, s, model::TARGET_UID)));
+            if plan.kpm_phase == Some(model::Phase::Protected) && matches!(mode, CountMode::Hide) {
+                phase
+                    .non_target_counts
+                    .push((n.into(), counts(k, v, s, model::BASELINE_UID)));
+            }
         }
         let index = fs::read_to_string("/sys/class/net/vpn0/ifindex")?;
         let index = index.trim();

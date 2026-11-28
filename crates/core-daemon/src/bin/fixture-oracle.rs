@@ -125,7 +125,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         [mode] if mode == "protected" => true,
         _ => return Err("expected raw or protected".into()),
     };
-    if protected {
+    let active_backend = if protected {
         let control = Path::new("/proc/vpnhide_ctl");
         let status = vpnhide_core_daemon::activation::read_status(control)?;
         let backend = match status.backend {
@@ -156,9 +156,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }],
         );
         vpnhide_core_daemon::activation::deliver_native(control, backend, &wire)?;
+        Some((control, backend))
     } else if Path::new("/proc/vpnhide_ctl").exists() {
         return Err("raw oracle cannot have a native backend".into());
-    }
+    } else {
+        None
+    };
     let before = routes()?;
     let fixture = TunFixture::create(0x0123_4567_89ab)?;
     println!("FIXTURE_SPEC={}", serde_json::to_string(&fixture.spec)?);
@@ -364,6 +367,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("FIXTURE_PARTIAL_ADDRESS_CONTROL=PASS");
     route_control::verify(protected)?;
+    if let Some((control, backend)) = active_backend {
+        let disabled = vpnhide_protocol::format_config(false, 0, &[]);
+        vpnhide_core_daemon::activation::deliver_native(control, backend, &disabled)?;
+        route_control::verify_measurements(false)?;
+        println!("ROUTE_FILTER_DISABLED_CONTROL=PASS");
+    }
     if routes()? != before {
         return Err("route prototype did not restore initial proc observations".into());
     }

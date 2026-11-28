@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io,
 };
-pub const REPORT_SCHEMA: u32 = 1;
+pub const REPORT_SCHEMA: u32 = 2;
 pub const TARGET_UID: u32 = 10000;
 pub const BASELINE_UID: u32 = 10002;
 pub const INET_GID: u32 = 3003;
@@ -392,6 +392,23 @@ pub fn count(name: &str, mode: CountMode, raw: Option<i64>, protected: Option<i6
         if pass { Verdict::Pass } else { Verdict::Fail },
         detail,
     )
+}
+pub fn count_scoped_hide(
+    name: &str,
+    baseline: Option<i64>,
+    protected: Option<i64>,
+    non_target: Option<i64>,
+) -> ResultRow {
+    let mut row = count(name, CountMode::Hide, baseline, protected);
+    row.detail.push_str(&format!(" non_target={non_target:?}"));
+    if row.verdict == Verdict::Pass {
+        row.verdict = match non_target {
+            Some(n) if Some(n) == baseline => Verdict::Pass,
+            Some(n) if n >= 0 => Verdict::Fail,
+            _ => Verdict::Unknown,
+        };
+    }
+    row
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Binding {
@@ -783,6 +800,7 @@ pub struct PhaseReport {
     pub setup_ok: bool,
     pub loaded: bool,
     pub counts: Vec<(String, Option<i64>)>,
+    pub non_target_counts: Vec<(String, Option<i64>)>,
     pub fields: Vec<NativeObservation>,
 }
 impl PhaseReport {
@@ -804,6 +822,18 @@ impl PhaseReport {
         let actual: BTreeSet<_> = self.counts.iter().map(|(k, _)| k.clone()).collect();
         if actual != expected || actual.len() != self.counts.len() {
             return Err(invalid("missing/duplicate KPM observation"));
+        }
+        let non_target_expected: BTreeSet<_> = match plan.kpm_phase {
+            Some(Phase::Protected) => HIDE.into_iter().collect(),
+            _ => BTreeSet::new(),
+        };
+        let non_target: BTreeSet<_> = self
+            .non_target_counts
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect();
+        if non_target != non_target_expected || non_target.len() != self.non_target_counts.len() {
+            return Err(invalid("missing/duplicate KPM non-target observation"));
         }
         let native: BTreeSet<_> = [
             ("gai", plan.probes.gai),
@@ -864,14 +894,22 @@ pub fn compare_kpm(plan: &Plan, raw: &PhaseReport, target: &PhaseReport) -> io::
             .iter()
             .find(|(n, _)| n == name)
             .and_then(|(_, v)| *v);
-        let mode = if HIDE.contains(&name) {
-            CountMode::Hide
-        } else if name == "keep_netlink_route4" {
-            CountMode::KeepPositive
+        let row = if HIDE.contains(&name) {
+            let non_target = target
+                .non_target_counts
+                .iter()
+                .find(|(n, _)| n == name)
+                .and_then(|(_, v)| *v);
+            count_scoped_hide(name, r, t, non_target)
         } else {
-            CountMode::KeepExact
+            let mode = if name == "keep_netlink_route4" {
+                CountMode::KeepPositive
+            } else {
+                CountMode::KeepExact
+            };
+            count(name, mode, r, t)
         };
-        report.rows.push(count(name, mode, r, t));
+        report.rows.push(row);
     }
     for (probe, present) in [
         ("gai", plan.probes.gai.present),
@@ -984,6 +1022,7 @@ mod phase_tests {
                 .chain(KEEP)
                 .map(|n| (n.into(), Some(1)))
                 .collect(),
+            non_target_counts: Vec::new(),
             fields: Vec::new(),
         };
         let target = PhaseReport {
@@ -994,6 +1033,7 @@ mod phase_tests {
                 .map(|n| (n.into(), Some(0)))
                 .chain(KEEP.into_iter().map(|n| (n.into(), Some(1))))
                 .collect(),
+            non_target_counts: HIDE.into_iter().map(|n| (n.into(), Some(1))).collect(),
             ..raw.clone()
         };
         (plan, raw, target)
@@ -1016,6 +1056,11 @@ mod phase_tests {
         assert!(compare_kpm(&plan, &raw, &bad).is_err());
         let mut bad = target.clone();
         bad.loaded = false;
+        assert!(compare_kpm(&plan, &raw, &bad).is_err());
+        let mut bad = target.clone();
+        bad.non_target_counts[0].1 = Some(0);
+        assert!(compare_kpm(&plan, &raw, &bad).is_err());
+        bad.non_target_counts.pop();
         assert!(compare_kpm(&plan, &raw, &bad).is_err());
     }
     #[test]

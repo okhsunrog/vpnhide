@@ -8,6 +8,11 @@ use std::{
 use vpnhide_core_daemon::autonomous::{native_fixture::TunFixture, route_fixture::RouteFixture};
 use vpnhide_diagnostic_model::{RouteCheck, RouteMeasurement};
 pub fn verify(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
+    verify_measurements(protected)?;
+    lifecycle_controls()
+}
+
+pub fn verify_measurements(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
     // Keep a distinct DOWN witness for the existing thread-RAW handshake; the
     // two UP route owners never masquerade as the old DOWN fixture spec.
     let witness = TunFixture::create(0x0123_4567_89b0)?;
@@ -67,6 +72,26 @@ pub fn verify(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
     let negative = fixture.negative.clone();
     let start = fixture.start.clone();
     let completion = fixture.finish(&worker, raw.as_ref().map(|v| &v.raw), protected);
+    // The route fixture already has an ordinary TUN twin. Compare the candidate
+    // root/twin control against RAW on the exact same protected observation.
+    let root_twin = vpnhide_diagnostic_model::evaluate_route_fixture(
+        &spec,
+        [
+            Some(&negative),
+            Some(&start),
+            Some(&worker),
+            Some(&completion.end),
+            Some(&completion.cleanup),
+        ],
+        completion.interfaces_clean,
+    );
+    if root_twin != completion.result {
+        return Err(format!(
+            "route root/twin and current controls disagree: twin={root_twin:?} current={:?}",
+            completion.result
+        )
+        .into());
+    }
     println!("ROUTE_ROOT_END={}", serde_json::to_string(&completion.end)?);
     println!(
         "ROUTE_CLEANUP={}",
@@ -109,10 +134,8 @@ pub fn verify(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("route stimulus/differential/cleanup assertion failed".into());
     }
-    drop(witness);
-    lifecycle_controls()?;
     println!(
-        "ROUTE_ORACLE=PASS mode={} owned_up_pair=1 ordinary_preserved=1 cleanup=1",
+        "ROUTE_ORACLE=PASS mode={} owned_up_pair=1 ordinary_preserved=1 root_twin_control=1 cleanup=1",
         if protected { "protected" } else { "raw" }
     );
     Ok(())

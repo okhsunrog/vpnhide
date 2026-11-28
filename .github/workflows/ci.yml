@@ -81,6 +81,7 @@ jobs:
               - 'crates/checks/src/fixture.rs'
               - 'crates/core-daemon/src/autonomous/native_fixture.rs'
               - 'crates/core-daemon/src/bin/fixture-oracle.rs'
+              - 'crates/core-daemon/src/bin/fixture-oracle/**'
             # The Rust workspace: protocol/activator lib (linked by core), the
             # app-native crates and zygisk. A change here packages every area
             # (cross-compiles and zips), but the QEMU kernels run nothing from
