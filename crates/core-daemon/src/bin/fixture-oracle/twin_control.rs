@@ -1,7 +1,7 @@
 //! Qualification of the native root/twin replacement against the Core RAW collector.
 use super::*;
 use std::os::unix::fs::PermissionsExt;
-use vpnhide_core_daemon::autonomous::kernel_worker::qualification;
+use vpnhide_core_daemon::autonomous::kernel_worker;
 use vpnhide_core_daemon::autonomous::route_fixture::RouteFixture;
 use vpnhide_core_rpc::NativeBackend;
 use vpnhide_diagnostic_model::{
@@ -40,9 +40,9 @@ pub fn verify(uid: u32, gid: u32, filesystem: bool) -> Result<(), Box<dyn std::e
             TunFixture::create_twin(0x0123_4567_89ab).map_err(|failure| failure.error)?;
         let mut vpn = TunFixture::create(0x0123_4567_89ab)?;
         let observations =
-            qualification::observe_twin(uid, gid, &vpn.spec, &twin.spec, &routes.spec)?;
+            kernel_worker::observe_twin(uid, gid, &vpn.spec, &twin.spec, Some(&routes.spec))?;
         let reference = if enabled {
-            Some(qualification::observe_reference(
+            Some(kernel_worker::observe_reference(
                 status.backend,
                 uid,
                 gid,

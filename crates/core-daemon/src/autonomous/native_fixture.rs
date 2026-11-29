@@ -10,8 +10,8 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 
 use vpnhide_checks::fixture;
 use vpnhide_diagnostic_model::{
-    InterfaceId, NativeFixtureSpec, NativeMeasurement, OrdinaryControl, ProbeError, Sample,
-    ScopedNativeResult,
+    InterfaceId, NativeFixtureSpec, NativeMeasurement, NativeTwinControl, OrdinaryControl,
+    PairedNativeResult, ProbeError, Sample, ScopedNativeResult, cleanup_confirmed,
 };
 
 const FIXTURE_MTU: i32 = vpnhide_diagnostic_model::DIAGNOSTIC_MTU as i32;
@@ -311,6 +311,43 @@ impl TunFixture {
         worker: &NativeMeasurement,
         app_raw: Option<&NativeMeasurement>,
     ) -> NativeCompletion {
+        self.finish_with(worker, app_raw, |spec, samples| {
+            vpnhide_diagnostic_model::evaluate_paired_native_fixture(spec, samples, app_raw)
+        })
+    }
+
+    pub(super) fn finish_twin(
+        &mut self,
+        worker: &NativeMeasurement,
+        twin: &mut TunFixture,
+        twin_sample: &NativeMeasurement,
+    ) -> (NativeCompletion, bool) {
+        let mut twin_clean = false;
+        let completion = self.finish_with(worker, None, |spec, samples| {
+            // Keep the twin present through the VPN fixture's closing samples.
+            let (root_end, cleanup) = twin.measure_cleanup();
+            twin_clean = cleanup_confirmed(&twin.spec, &cleanup);
+            vpnhide_diagnostic_model::evaluate_twin_native_fixture(
+                spec,
+                samples,
+                NativeTwinControl {
+                    spec: &twin.spec,
+                    root_start: &twin.root_start,
+                    protected: twin_sample,
+                    root_end: &root_end,
+                    cleanup: &cleanup,
+                },
+            )
+        });
+        (completion, twin_clean)
+    }
+
+    fn finish_with(
+        &mut self,
+        worker: &NativeMeasurement,
+        app_raw: Option<&NativeMeasurement>,
+        evaluate: impl FnOnce(&NativeFixtureSpec, [&NativeMeasurement; 5]) -> PairedNativeResult,
+    ) -> NativeCompletion {
         let (root_end, cleanup) = self.measure_cleanup();
         let samples = [
             &self.negative,
@@ -319,8 +356,7 @@ impl TunFixture {
             &root_end,
             &cleanup,
         ];
-        let result =
-            vpnhide_diagnostic_model::evaluate_paired_native_fixture(&self.spec, samples, app_raw);
+        let result = evaluate(&self.spec, samples);
         let link_request_denial =
             vpnhide_diagnostic_model::evaluate_link_request_denial(&self.spec, samples, app_raw);
         NativeCompletion {

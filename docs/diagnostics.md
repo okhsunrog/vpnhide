@@ -16,21 +16,18 @@ its backend, and a comparable ordinary object remains visible.
 The expected coverage comes from the backend, platform and enabled
 features. An expected hook that failed installation remains a failure.
 
-The implementation below currently uses native RAW v3. Its replacement
-will qualify root control reads and ordinary twin fixtures for the kernel
-self-test, and libc/direct-syscall pairs for Zygisk. In the kernel self-test,
-one protected process uses the VPN Hide UID without capabilities. QEMU backend
-tests separately check that a non-target app UID can still see the test VPN.
-Native RAW removal follows comparison with the existing mechanism and
-Linux/Android QEMU acceptance.
+The kmod and Builtin self-test uses root control reads and an ordinary TUN
+twin. One protected process uses the VPN Hide UID without capabilities.
+QEMU backend tests separately check that a non-target app UID can still see
+the test VPN. KPM continues to use native RAW v3 where its runtime supports
+it. Zygisk's libc/direct-syscall controls are pending.
 Framework RAW/Protected stimulus phases remain. Further native RAW work
 for Zygisk and production KPM runtimes is outside the 2.0 scope.
-The isolated twin qualification mode uses the same privilege drop and
-measurement code as the kernel collector. Reference Linux kmod and Builtin
-runs and the base Android kmod scope matched RAW with filtering enabled and
-exposed deliberate filter removal. The optional Android kmod path scope
-still exposes the fixture through access checks and directory listings under
-both controls. [Qualification record](archive/2026-11-29-native-twin-qualification.md).
+The isolated qualification mode uses the same twin collector and compares it
+with RAW. Linux kmod and Builtin and Android kmod matched on all 64 native
+readings with filesystem hiding enabled. Deliberate filter removal exposed
+the fixture. [Linux evidence](archive/2026-11-29-native-twin-qualification.md),
+[Android evidence](archive/2026-11-29-kmod-vfs-qualification.md).
 The [current work index](../ROADMAP.md#diagnostic-self-test-simplification)
 tracks the cutover and outstanding decisions.
 
@@ -129,11 +126,11 @@ Process birth may precede run admission when Android specializes a pooled USAP.
 Core removes the preceding dedicated worker before publishing a task and pins
 the specialized process identity at its first accepted claim. Subsequent
 claims and reports must retain that identity.
-Root controls and same-worker RAW/protected
-observations are evaluated together; root visibility alone cannot prove the app's
-RAW visibility. An absent/unsupported grant withholds native proof while retaining
-qualified protected leaks. Unknown activation/revocation never authorizes a
-protected sample. No classifier or grant decision lives in Kotlin.
+The native evaluator combines root controls with the protected reader's own
+positive control. With RAW that positive control is the same reader's
+unfiltered observation. An absent or unsupported grant withholds native proof
+while retaining qualified protected leaks. Unknown activation or revocation
+never authorizes a protected RAW-path sample.
 
 Kmod and Builtin carry diagnostic RAW v3 on their existing root-only control
 node. Root arms an expected UID/TID and nonce. The collector self-registers its
@@ -151,11 +148,16 @@ owns the entire native suite. It keeps Core's SELinux context,
 uses the APK's UID and GID, clears effective, permitted, inheritable and ambient
 capabilities, and runs with `no_new_privs`. Core checks the process birth,
 network namespace, credentials and SELinux context through procfs at each
-handoff. The same thread reads the native fixtures in RAW and after verified
-revocation. The evaluators currently require positive RAW stimulus,
-ordinary loopback or ordinary routes, and the independent fixture controls.
-The result records the process identity alongside kernel evidence for these
-three groups, alongside the full native result and RAW receipt. The Android
+handoff. On kmod and Builtin the child reads the VPN TUN and a comparable,
+DOWN TUN named `vht…` with filtering active throughout. Root reads both fixtures
+before and after the child. Each proven interface reading requires the ordinary
+twin to remain visible to the child. Routes and rules use their existing
+ordinary route TUN and rule controls. Core tracks cleanup of both DOWN interfaces
+and the route fixtures before releasing the run. Publication uses the
+evaluated twin evidence and the verified child identity for these backends.
+KPM's RAW path collects a RAW sample and then a protected sample after
+verified revocation. The result records the child identity and its kernel
+evidence alongside the full native result and any RAW receipt. The Android
 worker skips native reads and proceeds to Java/LSPosed and Ports after
 acknowledging its typed assignment. Failed Core collection leaves native rows
 unverified; it cannot be replaced by an app-supplied measurement. A KPM runtime

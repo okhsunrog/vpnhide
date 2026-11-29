@@ -10,6 +10,16 @@ pub enum NativeCoverage {
     Backend(DiagnosticNativeBackend),
     Unknown,
 }
+
+impl NativeCoverage {
+    pub fn uses_tun_twin(self) -> bool {
+        matches!(
+            self,
+            Self::Backend(DiagnosticNativeBackend::Kmod | DiagnosticNativeBackend::Builtin)
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FrameworkCoverage {

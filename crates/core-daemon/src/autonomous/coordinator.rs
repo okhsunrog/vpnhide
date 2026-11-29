@@ -15,7 +15,7 @@ use vpnhide_diagnostic_model::*;
 use vpnhide_loader_ipc::image::{self, ProcessIdentity};
 
 use super::framework_run::FrameworkRun;
-use super::native_fixture::TunFixture;
+use super::native_fixture::{FixtureCreateFailure, TunFixture};
 use super::ports_fixture::{self, PortsRun};
 use super::route_fixture::{RouteCleanupPlan, RouteFixture};
 use crate::{CoreState, auth::PeerCred};
@@ -69,7 +69,7 @@ struct Inner {
     last_completed: Option<DiagnosticRun>,
     attempts: u8,
     retry_at: Option<BootDeadline>,
-    pending_cleanup: Option<NativeFixtureSpec>,
+    pending_cleanup: Vec<NativeFixtureSpec>,
     pending_route_cleanup: Option<RouteCleanupPlan>,
     unidentified_cleanup: bool,
     pending_framework: Option<Arc<Mutex<FrameworkRun>>>,
@@ -770,24 +770,27 @@ impl Coordinator {
                 });
         }
         trace(debug, session, "fixtures_start");
+        let use_twin = plan.context.native.uses_tun_twin();
         // Keep both route interfaces present throughout the primary fixture's
         // negative, start, end and cleanup samples of the interface population.
         let mut routes = self.prepare_route_fixture(session, debug);
-        let mut fixture = match TunFixture::create_detailed(session) {
+        let mut twin = None;
+        let mut fixture = match (|| {
+            if use_twin {
+                twin = Some(TunFixture::create_twin(session)?);
+            }
+            TunFixture::create_detailed(session)
+        })() {
             Ok(fixture) => fixture,
             Err(failure) => {
-                let cleaned = failure.cleanup.as_ref().map(|(_, cleaned)| *cleaned);
-                if failure.resource_created && cleaned != Some(true) {
-                    let mut inner = self.inner.lock().expect("diagnostic coordinator");
-                    if let Some((spec, _)) = failure.cleanup {
-                        inner.pending_cleanup = Some(spec);
-                    } else {
-                        inner.unidentified_cleanup = true;
-                    }
-                }
+                let cleaned = self.remember_failed_setup(&failure);
+                let twin_clean = twin.as_mut().is_none_or(|twin| {
+                    let (_, cleanup) = twin.measure_cleanup();
+                    self.remember_native_cleanup(&twin.spec, &cleanup)
+                });
                 let unavailable = NativeMeasurement::unavailable(ProbeError::Unsupported);
                 let (_, route_cleaned) =
-                    self.finish_route_fixture(routes, &unavailable, None, None);
+                    self.finish_route_fixture(routes, &unavailable, None, None, use_twin);
                 return Err(Box::new(MeasurementFailure {
                     transient: transient_worker_error(&failure.error),
                     native_raw: None,
@@ -801,7 +804,11 @@ impl Coordinator {
                     binding: None,
                     failure: diagnostic_io_failure(DiagnosticStage::NativeFixture, &failure.error),
                     native: None,
-                    cleanup_confirmed: if route_cleaned { cleaned } else { Some(false) },
+                    cleanup_confirmed: if route_cleaned && twin_clean {
+                        cleaned
+                    } else {
+                        Some(false)
+                    },
                 }));
             }
         };
@@ -829,14 +836,28 @@ impl Coordinator {
                 "diagnostics: rule fixture session={session} setup failed: {error}"
             ));
         }
-        let kernel_pair = self.observe_kernel_filters(
-            state,
-            app_dir.as_deref(),
-            &fixture.spec.interface.name,
-            routes.as_ref().ok().map(|routes| &routes.spec),
-            session,
-            debug,
-        );
+        let route_spec = routes.as_ref().ok().map(|routes| &routes.spec);
+        let twin_samples = twin.as_ref().and_then(|twin| {
+            self.observe_kernel_twin(
+                app_dir.as_deref(),
+                &fixture.spec,
+                &twin.spec,
+                route_spec,
+                debug,
+            )
+        });
+        let kernel_pair = if use_twin {
+            None
+        } else {
+            self.observe_kernel_filters(
+                state,
+                app_dir.as_deref(),
+                &fixture.spec.interface.name,
+                route_spec,
+                session,
+                debug,
+            )
+        };
         let report = self.collect_worker(
             DiagnosticWorkerTask {
                 session,
@@ -887,12 +908,26 @@ impl Coordinator {
             .or(early_report.as_ref())
             .and_then(WorkerNativeReport::measurement);
         let protected = match native_collector {
-            NativeCollector::CoreWorker => kernel_pair.as_ref().map(|pair| &pair.protected),
+            NativeCollector::CoreWorker => twin_samples
+                .as_ref()
+                .map(|samples| &samples.vpn)
+                .or_else(|| kernel_pair.as_ref().map(|pair| &pair.protected)),
             NativeCollector::AndroidWorker => android_protected,
             NativeCollector::NotRequired => None,
         }
         .unwrap_or(&unavailable);
-        let completion = fixture.finish_paired(protected, app_raw);
+        let (completion, twin_clean) = if let Some(twin) = &mut twin {
+            let twin_sample = twin_samples
+                .as_ref()
+                .map_or(&unavailable, |samples| &samples.twin);
+            let (completion, twin_clean) = fixture.finish_twin(protected, twin, twin_sample);
+            if !twin_clean {
+                self.queue_native_cleanup(&twin.spec);
+            }
+            (completion, twin_clean)
+        } else {
+            (fixture.finish_paired(protected, app_raw), true)
+        };
         let address_snapshot_unstable = !completion.addresses.complete()
             && [
                 Some(&fixture.negative),
@@ -926,19 +961,23 @@ impl Coordinator {
                 proc_routes: KernelFilterStatus::Unverified,
             }
         });
-        let native_clean = cleanup_confirmed(&spec, &completion.cleanup);
-        if !native_clean {
-            self.inner
-                .lock()
-                .expect("diagnostic coordinator")
-                .pending_cleanup = Some(spec.clone());
-        }
+        let native_clean = self.remember_native_cleanup(&spec, &completion.cleanup) && twin_clean;
         let (routes, route_clean) = self.finish_route_fixture(
             routes,
             protected,
             app_raw,
             kernel_pair.as_ref().zip(kernel_filters.as_mut()),
+            use_twin,
         );
+        if let Some(samples) = twin_samples {
+            kernel_filters = Some(KernelFilterResult::from_twin(
+                samples.identity,
+                samples.selinux_context,
+                &completion.result,
+                &completion.proc_interfaces,
+                &routes,
+            ));
+        }
         let cleaned = native_clean && route_clean;
         match report {
             Ok(_) if cleaned => Ok(NativeEvidence {
@@ -1099,6 +1138,68 @@ impl Coordinator {
         result.ok()
     }
 
+    fn observe_kernel_twin(
+        &self,
+        app_dir: Option<&Path>,
+        vpn: &NativeFixtureSpec,
+        twin: &NativeFixtureSpec,
+        routes: Option<&RouteFixtureSpec>,
+        debug: bool,
+    ) -> Option<super::kernel_worker::TwinMeasurements> {
+        let owner = fs::symlink_metadata(app_dir?).ok()?;
+        if !owner.is_dir() {
+            return None;
+        }
+        let session = vpn.session;
+        trace(debug, session, "kernel_twin_start");
+        let result =
+            super::kernel_worker::observe_twin(owner.uid(), owner.gid(), vpn, twin, routes);
+        if debug {
+            match &result {
+                Ok(_) => trace(debug, session, "kernel_twin_collected"),
+                Err(error) => crate::alog::info(&format!(
+                    "diagnostics: kernel twin session={session}: {error}"
+                )),
+            }
+        }
+        result.ok()
+    }
+
+    fn queue_native_cleanup(&self, spec: &NativeFixtureSpec) {
+        self.inner
+            .lock()
+            .expect("diagnostic coordinator")
+            .pending_cleanup
+            .push(spec.clone());
+    }
+
+    fn remember_native_cleanup(
+        &self,
+        spec: &NativeFixtureSpec,
+        sample: &NativeMeasurement,
+    ) -> bool {
+        let clean = cleanup_confirmed(spec, sample);
+        if !clean {
+            self.queue_native_cleanup(spec);
+        }
+        clean
+    }
+
+    fn remember_failed_setup(&self, failure: &FixtureCreateFailure) -> Option<bool> {
+        let clean = failure.cleanup.as_ref().map(|(_, clean)| *clean);
+        if failure.resource_created && clean != Some(true) {
+            if let Some((spec, _)) = &failure.cleanup {
+                self.queue_native_cleanup(spec);
+            } else {
+                self.inner
+                    .lock()
+                    .expect("diagnostic coordinator")
+                    .unidentified_cleanup = true;
+            }
+        }
+        clean
+    }
+
     // Route setup is independent of the DOWN interface fixture. A missing
     // route stimulus with clean setup still allows the other checks to run.
     fn prepare_route_fixture(&self, session: u64, debug: bool) -> Result<RouteFixture, bool> {
@@ -1127,6 +1228,7 @@ impl Coordinator {
         protected: &NativeMeasurement,
         app_raw: Option<&NativeMeasurement>,
         kernel: Option<(&super::kernel_worker::KernelPair, &mut KernelFilterResult)>,
+        use_twin: bool,
     ) -> (ScopedRouteResult, bool) {
         let fixture = match fixture {
             Ok(fixture) => fixture,
@@ -1160,7 +1262,7 @@ impl Coordinator {
         let result = fixture.finish(
             protected.routes.as_ref().unwrap_or(&unavailable),
             app_raw.and_then(|sample| sample.routes.as_ref()),
-            true,
+            !use_twin,
         );
         if let Some(((pair, kernel), (spec, negative, start))) = kernel.zip(kernel_baseline)
             && let (Some(raw), Some(protected)) = (&pair.raw.routes, &pair.protected.routes)
@@ -1218,7 +1320,7 @@ impl Coordinator {
                 inner.pending_route_cleanup.clone(),
             )
         };
-        if let Some(spec) = pending {
+        for spec in pending {
             if !cleanup_confirmed(
                 &spec,
                 &vpnhide_checks::fixture::observe(&spec.interface.name),
@@ -1226,9 +1328,7 @@ impl Coordinator {
                 return Err(DiagnosticError::Busy);
             }
             let mut inner = self.inner.lock().expect("diagnostic coordinator");
-            if inner.pending_cleanup.as_ref() == Some(&spec) {
-                inner.pending_cleanup = None;
-            }
+            inner.pending_cleanup.retain(|pending| pending != &spec);
         }
         if let Some(plan) = route {
             if !plan.observe_cleanup().1 {

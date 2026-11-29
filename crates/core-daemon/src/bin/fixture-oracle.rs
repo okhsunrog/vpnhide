@@ -57,8 +57,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if args.as_slice() == [kernel_worker::MODE] {
         return Ok(kernel_worker::worker()?);
     }
-    if args.as_slice() == [kernel_worker::qualification::TWIN_MODE] {
-        return Ok(kernel_worker::qualification::twin_worker()?);
+    if args.as_slice() == [kernel_worker::TWIN_MODE] {
+        return Ok(kernel_worker::twin_worker()?);
     }
     let commandline = std::fs::read_to_string("/proc/cmdline")?;
     if !commandline

@@ -465,15 +465,14 @@ impl DiagnosticRun {
                 }
             }
         }
-        // Root-only controls cannot establish the admitted app's RAW visibility.
-        // Native results are paired with that sample by Core's shared evaluators;
-        // retain qualified root-controlled leaks even if the RAW scope is absent.
-        if self
-            .native_raw
-            .as_ref()
-            .and_then(|r| r.qualified_sample())
-            .is_none()
-        {
+        // Core records the verified kernel child alongside evaluated twin
+        // evidence. The RAW collector always records its receipt with that
+        // child, so an unsuccessful RAW exchange cannot count as twin evidence.
+        let positive_control = match &self.native_raw {
+            Some(receipt) => receipt.qualified_sample().is_some(),
+            None => context.native.uses_tun_twin() && self.kernel_filters.is_some(),
+        };
+        if !positive_control {
             for check in std::mem::take(&mut proven) {
                 add_controls(
                     scoped_controls.entry(check).or_default(),
@@ -993,6 +992,41 @@ pub(crate) mod tests {
                 .contains(&RequiredCheck::Filesystem)
         );
     }
+    #[test]
+    fn published_twin_proof_requires_the_kernel_child_and_a_supported_backend() {
+        use crate::{DiagnosticNativeBackend::*, KernelFilterStatus::Unverified, NativeCoverage};
+        let mut run = run(ScopedNativeResult::Proven {
+            checks: vec![NativeCheck::IoctlFlags],
+        });
+        run.native_raw = None;
+        run.plan.context.native = NativeCoverage::Backend(Kmod);
+        assert!(run.assessment().proven_ids().is_empty());
+
+        run.kernel_filters = Some(crate::KernelFilterResult {
+            identity: thread_identity(),
+            selinux_context: "u:r:ksu:s0".into(),
+            netlink_links: Unverified,
+            proc_interfaces: Unverified,
+            proc_routes: Unverified,
+        });
+        for backend in [Kmod, Builtin] {
+            run.plan.context.native = NativeCoverage::Backend(backend);
+            assert!(
+                run.assessment()
+                    .proven_ids()
+                    .contains(&RequiredCheck::IoctlFlags)
+            );
+        }
+        run.plan.context.native = NativeCoverage::Backend(Kpm);
+        assert!(run.assessment().proven_ids().is_empty());
+
+        run.plan.context.native = NativeCoverage::Backend(Builtin);
+        run.native_raw = Some(crate::NativeRawReceipt::UnsupportedBackend {
+            identity: thread_identity(),
+        });
+        assert!(run.assessment().proven_ids().is_empty());
+    }
+
     #[test]
     fn root_only_or_failed_raw_receipts_withhold_native_proof_without_erasing_leaks() {
         for receipt in [

@@ -343,5 +343,7 @@ fn observe_probes(interface: &str, routes: Option<&RouteFixtureSpec>) -> NativeM
     sample
 }
 
+mod twin;
 #[cfg(feature = "fixture-oracle")]
-pub mod qualification;
+pub use twin::observe_reference;
+pub use twin::{TWIN_MODE, TwinMeasurements, observe_twin, twin_worker};
