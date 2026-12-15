@@ -538,7 +538,7 @@ impl CoreState {
             store.config = if entry.command == Some(journal::CommandIntent::FullReset) {
                 None
             } else {
-                entry.candidate.clone()
+                entry.candidate().cloned()
             };
             store.config_revision = admission.commit_revision;
         }
@@ -922,7 +922,7 @@ impl CoreState {
             .filter(|entry| entry.held_phases().contains(&ConfigPhase::Persist))
             .map(|entry| journal::PendingPersist {
                 admission: entry.admission.clone(),
-                candidate: entry.candidate.clone(),
+                candidate: entry.candidate().cloned(),
                 reset: entry.command == Some(journal::CommandIntent::FullReset),
             })
             .chain(store.journal.pending_persist.clone())
@@ -1833,7 +1833,7 @@ impl CoreState {
                 return Err(SubmitError::IdReused);
             }
             return if previous.base == base
-                && previous.edit == *edit
+                && previous.edit.matches(edit)
                 && previous
                     .command
                     .as_ref()
@@ -2064,8 +2064,8 @@ impl CoreState {
             superseded_phases: Vec::new(),
             finalized_unknown: false,
             base,
-            edit: edit.clone(),
-            candidate: Some(next.clone()),
+            edit: edit.clone().into(),
+            candidate: Some(next.clone().into()),
             native_intent: None,
             record: OperationRecord {
                 op,
@@ -2087,11 +2087,8 @@ impl CoreState {
                 path: journal_path,
                 journal: &mut store.journal,
                 op,
-                base,
                 edit,
                 candidate: &next,
-                plan: plan.clone(),
-                completed: Vec::new(),
                 ticket,
                 fence: &self.dispatch_fence,
                 runner: &runner,
@@ -2134,10 +2131,6 @@ impl CoreState {
             if let Err(e) = journal::record_settled(
                 journal_path,
                 &mut store.journal,
-                op,
-                base,
-                edit,
-                &next,
                 record.clone(),
                 revision_for_journal,
             ) {
@@ -2309,11 +2302,8 @@ struct JournalPhaseHook<'a> {
     path: PathBuf,
     journal: &'a mut Journal,
     op: OperationId,
-    base: BaseRef,
     edit: &'a ConfigEdit,
     candidate: &'a CanonicalConfig,
-    plan: Vec<ConfigPhase>,
-    completed: Vec<(ConfigPhase, PhaseOutcome)>,
     ticket: u64,
     fence: &'a AtomicU64,
     runner: &'a RealPhaseRunner,
@@ -2403,11 +2393,6 @@ impl crate::native_boot::transition::AttemptWriter for JournalPhaseHook<'_> {
             &self.path,
             self.journal,
             self.op,
-            self.base,
-            self.edit,
-            self.candidate,
-            &self.plan,
-            &self.completed,
             ConfigPhase::Native,
             self.runner.native_intent(self.candidate, self.op),
         )
@@ -2442,19 +2427,8 @@ impl PhaseHook for JournalPhaseHook<'_> {
     fn before(&mut self, phase: ConfigPhase) -> Result<(), PhaseOutcome> {
         if phase == ConfigPhase::Native && self.journal.revocation_uncertain() {
             // Journal this command/phase without replacing the authority being reconciled.
-            journal::record_phase_running(
-                &self.path,
-                self.journal,
-                self.op,
-                self.base,
-                self.edit,
-                self.candidate,
-                &self.plan,
-                &self.completed,
-                phase,
-                None,
-            )
-            .map_err(|_| PhaseOutcome::Unknown)?;
+            journal::record_phase_running(&self.path, self.journal, self.op, phase, None)
+                .map_err(|_| PhaseOutcome::Unknown)?;
             self.state.publish_progress(self.journal);
             let pending = self
                 .journal
@@ -2513,19 +2487,8 @@ impl PhaseHook for JournalPhaseHook<'_> {
                     observed,
                     withdrawal: None,
                 });
-            journal::record_phase_running(
-                &self.path,
-                self.journal,
-                self.op,
-                self.base,
-                self.edit,
-                self.candidate,
-                &self.plan,
-                &self.completed,
-                phase,
-                None,
-            )
-            .map_err(|_| PhaseOutcome::Unknown)?;
+            journal::record_phase_running(&self.path, self.journal, self.op, phase, None)
+                .map_err(|_| PhaseOutcome::Unknown)?;
             self.state.publish_progress(self.journal);
         }
         let native_intent = if phase == ConfigPhase::Native {
@@ -2565,26 +2528,15 @@ impl PhaseHook for JournalPhaseHook<'_> {
         } else {
             None
         };
-        journal::record_phase_running(
-            &self.path,
-            self.journal,
-            self.op,
-            self.base,
-            self.edit,
-            self.candidate,
-            &self.plan,
-            &self.completed,
-            phase,
-            native_intent,
-        )
-        .map_err(|e| {
-            eprintln!("core: journal intent failed before {phase:?}: {e}");
-            if config_file::is_post_rename_error(&e) {
-                PhaseOutcome::Unknown
-            } else {
-                PhaseOutcome::FailedKnown
-            }
-        })?;
+        journal::record_phase_running(&self.path, self.journal, self.op, phase, native_intent)
+            .map_err(|e| {
+                eprintln!("core: journal intent failed before {phase:?}: {e}");
+                if config_file::is_post_rename_error(&e) {
+                    PhaseOutcome::Unknown
+                } else {
+                    PhaseOutcome::FailedKnown
+                }
+            })?;
         self.state.publish_progress(self.journal);
         if let Some(reply) = self.admitted.take() {
             let _ = reply.send(Ok(Accepted { op: self.op }));
@@ -2661,48 +2613,11 @@ impl PhaseHook for JournalPhaseHook<'_> {
         {
             entry.maintenance_report = self.runner.maintenance_report();
         }
-        self.completed.push((phase, outcome));
-        // Mid-plan progress is already covered by the next before() / final settle.
-        // Sync after Persist so a crash before Native still sees Persist confirmed.
+        journal::set_phase(self.journal, self.op, phase, outcome)
+            .map_err(|_| PhaseOutcome::Unknown)?;
+        // The next intent or settlement syncs progress. Persist needs its
+        // own sync before a possible crash at the next external effect.
         if phase == ConfigPhase::Persist {
-            let phases: Vec<PhaseRecord> = self
-                .plan
-                .iter()
-                .map(|&p| {
-                    let outcome = if let Some((_, o)) = self.completed.iter().find(|(c, _)| *c == p)
-                    {
-                        *o
-                    } else {
-                        PhaseOutcome::NotAttempted
-                    };
-                    PhaseRecord { phase: p, outcome }
-                })
-                .collect();
-            let prior = self
-                .journal
-                .get(self.op)
-                .cloned()
-                .expect("admitted operation");
-            let entry = JournalEntry {
-                maintenance: prior.maintenance,
-                maintenance_report: prior.maintenance_report,
-                admission: prior.admission,
-                command: prior.command,
-                superseded_by: prior.superseded_by,
-                superseded_phases: prior.superseded_phases,
-                finalized_unknown: prior.finalized_unknown,
-                base: self.base,
-                edit: self.edit.clone(),
-                candidate: Some(self.candidate.clone()),
-                native_intent: None,
-                record: OperationRecord {
-                    op: self.op,
-                    phases,
-                    settled: None,
-                    ports: None,
-                },
-            };
-            self.journal.upsert(entry);
             if let Err(e) = journal::write_atomic(&self.path, self.journal) {
                 eprintln!("core: journal after Persist failed: {e}");
                 return Err(PhaseOutcome::Unknown);
@@ -4258,8 +4173,9 @@ esac
             base: BaseRef { revision: 0 },
             edit: ConfigEdit::Replace {
                 config: candidate.clone(),
-            },
-            candidate: Some(candidate.clone()),
+            }
+            .into(),
+            candidate: Some(candidate.clone().into()),
             record: OperationRecord {
                 op: OperationId(42),
                 phases: vec![

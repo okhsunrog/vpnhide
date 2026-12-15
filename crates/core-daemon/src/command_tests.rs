@@ -91,8 +91,8 @@ fn uncertain(
         superseded_phases: Vec::new(),
         finalized_unknown: true,
         base: BaseRef { revision },
-        edit: ConfigEdit::RepairActivation,
-        candidate: Some(candidate),
+        edit: ConfigEdit::RepairActivation.into(),
+        candidate: Some(candidate.into()),
         native_intent: None,
         record: OperationRecord {
             op: OperationId(op),
@@ -536,7 +536,8 @@ fn persist_crash_recovers_revision_and_fences_every_pre_restart_base() {
         edit: ConfigEdit::Toggle {
             field: ConfigToggle::Debug,
             enabled: true,
-        },
+        }
+        .into(),
         admission: Some(journal::Admission {
             from_revision: 8,
             commit_revision: 9,
@@ -546,7 +547,7 @@ fn persist_crash_recovers_revision_and_fences_every_pre_restart_base() {
         superseded_by: None,
         superseded_phases: Vec::new(),
         finalized_unknown: false,
-        candidate: Some(candidate),
+        candidate: Some(candidate.into()),
         native_intent: None,
         record: OperationRecord {
             op: OperationId(12),
@@ -610,7 +611,8 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
         edit: ConfigEdit::Toggle {
             field: ConfigToggle::Debug,
             enabled: true,
-        },
+        }
+        .into(),
         admission: Some(journal::Admission {
             from_revision: 8,
             commit_revision: 9,
@@ -620,7 +622,7 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
         superseded_by: None,
         superseded_phases: Vec::new(),
         finalized_unknown: true,
-        candidate: Some(candidate),
+        candidate: Some(candidate.into()),
         native_intent: None,
         record: original.clone(),
     });
@@ -642,6 +644,48 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
             .config_revision,
         9
     );
+}
+
+#[test]
+fn compact_import_keeps_idempotency_after_restart_without_retaining_the_app_list() {
+    let _env = crate::ports::test_env_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let state = load(dir.path(), 1);
+    let mut desired = CanonicalConfig::default();
+    desired.apps.insert(
+        "org.example.retained".into(),
+        vpnhide_core_rpc::AppConfig {
+            java: true,
+            ..Default::default()
+        },
+    );
+    let op = import(&state, desired.clone());
+    let receipt = state.get_operation_record(op).unwrap();
+    state.shutdown();
+    let file = dir.path().join("operations.json");
+    assert!(
+        !fs::read_to_string(&file)
+            .unwrap()
+            .contains("org.example.retained")
+    );
+    let restarted = load(dir.path(), 2);
+    let before = fs::read(&file).unwrap();
+    let submit = |config| {
+        restarted.submit_command(
+            op,
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
+                config,
+                cleanup_legacy: false,
+            },
+        )
+    };
+    assert_eq!(submit(desired.clone()), Ok(Accepted { op }));
+    desired.debug = true;
+    assert_eq!(submit(desired), Err(SubmitError::IdReused));
+    assert_eq!(restarted.get_operation_record(op), Some(receipt));
+    assert_eq!(fs::read(file).unwrap(), before);
+    restarted.shutdown();
 }
 
 #[test]
@@ -885,8 +929,8 @@ fn held_resources_remain_independent_after_partial_repair() {
         superseded_phases: vec![ConfigPhase::Native],
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::RepairActivation,
-        candidate: Some(CanonicalConfig::default()),
+        edit: ConfigEdit::RepairActivation.into(),
+        candidate: Some(CanonicalConfig::default().into()),
         native_intent: None,
         record: OperationRecord {
             op: OperationId(1),
@@ -1110,7 +1154,7 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
         maintenance: None,
         maintenance_report: None,
         base: BaseRef { revision: 1 },
-        edit: ConfigEdit::RepairActivation,
+        edit: ConfigEdit::RepairActivation.into(),
         admission: Some(journal::Admission {
             from_revision: 1,
             commit_revision: 1,
@@ -1120,7 +1164,7 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
         superseded_by: None,
         superseded_phases: Vec::new(),
         finalized_unknown: false,
-        candidate: Some(candidate),
+        candidate: Some(candidate.into()),
         native_intent: None,
         record: unknown.clone(),
     });

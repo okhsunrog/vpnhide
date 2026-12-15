@@ -34,7 +34,7 @@ impl CoreState {
             superseded_phases: vec![],
             finalized_unknown: false,
             base,
-            edit: ConfigEdit::RepairActivation,
+            edit: ConfigEdit::RepairActivation.into(),
             candidate: None,
             native_intent: None,
             record: OperationRecord {

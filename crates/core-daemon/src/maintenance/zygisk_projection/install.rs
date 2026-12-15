@@ -63,7 +63,7 @@ impl InstallIntent {
                 .any(|p| p.phase == ConfigPhase::Native && p.outcome == PhaseOutcome::Confirmed)
             && !entry.superseded_phases.contains(&ConfigPhase::Native)
             && !entry.finalized_unknown
-            && entry.candidate.as_ref().is_some_and(|config| {
+            && entry.candidate().is_some_and(|config| {
                 has_user_native(config)
                     && crate::config_file::parse_status(&crate::config_file::to_json_string(config))
                         .is_ok()
@@ -152,7 +152,7 @@ impl InstallIntent {
                         && authority.intent.zygisk_module == self.authority.intent.zygisk_module
                         && journal.get(authority.operation).is_some_and(|entry| {
                             entry.native_intent.as_ref() == Some(&authority.intent)
-                                && entry.candidate.as_ref() == Some(config)
+                                && entry.candidate() == Some(config)
                                 && entry.record.settled == Some(PhaseOutcome::Confirmed)
                                 && !entry.superseded_phases.contains(&ConfigPhase::Native)
                                 && entry.record.phases.iter().any(|p| {
@@ -351,12 +351,7 @@ pub(crate) fn prepare_owned(
         )?,
         manager: Manager::discover_owned(&paths.root, uid)?.identity,
     };
-    if !intent.valid()
-        || !intent.accepts(
-            journal,
-            intent.native.candidate.as_ref().ok_or_else(invalid)?,
-        )
-    {
+    if !intent.valid() || !intent.accepts(journal, intent.native.candidate().ok_or_else(invalid)?) {
         return Err(invalid());
     }
     let target =
@@ -695,7 +690,7 @@ pub(crate) fn valid_receipt(entry: &crate::journal::JournalEntry) -> bool {
         && intent_sha256
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        && entry.edit == vpnhide_core_rpc::ConfigEdit::RepairActivation
+        && entry.edit.exact() == Some(&vpnhide_core_rpc::ConfigEdit::RepairActivation)
         && entry.admission.as_ref().is_some_and(|a| {
             a.from_revision == entry.base.revision
                 && a.commit_revision == entry.base.revision
@@ -773,7 +768,7 @@ fn unused_root_owned(paths: &ProjectionPaths, journal: &Journal) -> io::Result<b
         .max_by_key(|entry| entry.record.op.0);
     let confirmed = latest.is_some_and(|entry| {
         entry.record.settled == Some(PhaseOutcome::Confirmed)
-            && entry.candidate == config
+            && entry.matches_candidate(config.as_ref())
             && entry.record.phases.iter().any(|phase| {
                 phase.phase == ConfigPhase::Native && phase.outcome == PhaseOutcome::Confirmed
             })

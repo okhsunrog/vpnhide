@@ -14,8 +14,10 @@ The current host series removes the former operation-ID field edit endpoint.
 Ordinary Repair, managed target preparation and delivery to an already
 running kernel recipient use direct reconciliation. Keep source-bound import,
 grant and interrupted activation recovery until replacements have passed
-their crash tests. The private journal still reads historical commands. The sketches below illustrate ownership. Reuse
-the wire types where practical.
+their crash tests. The private journal still reads historical commands.
+Schema 22 retains compact comparison evidence for finished requests outside
+Zygisk delivery. The sketches below illustrate ownership. Reuse the wire
+types where practical.
 
 ## Why this boundary
 

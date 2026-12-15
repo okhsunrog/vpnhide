@@ -28,7 +28,7 @@ impl BootstrapResolution {
                 Some(readback) => readback.valid(self, journal),
                 None => journal.get(self.operation).is_some_and(|entry| {
                     entry.command == Some(crate::journal::CommandIntent::Edit)
-                        && entry.edit == ConfigEdit::RepairActivation
+                        && entry.edit.exact() == Some(&ConfigEdit::RepairActivation)
                         && entry
                             .record
                             .phases

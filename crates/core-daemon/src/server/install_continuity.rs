@@ -163,7 +163,7 @@ impl CoreState {
                 base: BaseRef {
                     revision: store.config_revision,
                 },
-                edit: ConfigEdit::RepairActivation,
+                edit: ConfigEdit::RepairActivation.into(),
                 candidate: None,
                 native_intent: None,
                 record: OperationRecord {

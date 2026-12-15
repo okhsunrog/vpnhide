@@ -106,7 +106,7 @@ impl CoreState {
             return Ok(());
         }
         if !store.journal.operations.iter().any(|entry| {
-            entry.candidate.as_ref() == Some(&config)
+            entry.candidate() == Some(&config)
                 && entry.native_intent.as_ref() == Some(&authority.intent)
                 && entry.record.phases.iter().any(|phase| {
                     phase.phase == ConfigPhase::Native && phase.outcome == PhaseOutcome::Confirmed
@@ -243,7 +243,7 @@ impl CoreState {
             superseded_phases: vec![],
             finalized_unknown: false,
             base,
-            edit: ConfigEdit::RepairActivation,
+            edit: ConfigEdit::RepairActivation.into(),
             candidate: None,
             native_intent: None,
             record: OperationRecord {

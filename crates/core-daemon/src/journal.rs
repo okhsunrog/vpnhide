@@ -28,9 +28,11 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use vpnhide_core_rpc::PhaseRecord;
 use vpnhide_core_rpc::{
     BaseRef, CanonicalConfig, ConfigEdit, ConfigPhase, NativeBackend, OperationId, OperationRecord,
-    PhaseOutcome, PhaseRecord,
+    PhaseOutcome,
 };
 
 /// Production path of the private journal (root-owned, not LSPosed-readable by design).
@@ -42,6 +44,8 @@ pub const JOURNAL_PATH_ENV: &str = "VPNHIDE_JOURNAL_PATH";
 pub mod backend_choice;
 pub mod preflight;
 pub mod projection_bootstrap;
+mod receipt;
+pub use receipt::ReceiptValue;
 pub mod revocation;
 #[cfg(test)]
 pub(crate) mod selection_evidence_tests;
@@ -93,11 +97,11 @@ pub struct JournalEntry {
     #[serde(default)]
     pub finalized_unknown: bool,
     pub base: BaseRef,
-    pub edit: ConfigEdit,
-    /// Intended config after this edit — required for Persist/Native evidence readback.
-    /// Absent only on journals written before this field existed; those stay Unknown.
+    pub edit: ReceiptValue<ConfigEdit>,
+    /// Full while needed for recovery or a grant. A terminal fingerprint
+    /// permits comparison only. Missing evidence cannot confirm a write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub candidate: Option<CanonicalConfig>,
+    pub candidate: Option<ReceiptValue<CanonicalConfig>>,
     /// Exact delivery intent, synced before Native dispatch. Older entries have no
     /// trustworthy Native evidence and remain Unknown after an interrupted write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,7 +112,7 @@ pub struct JournalEntry {
 impl JournalEntry {
     pub(crate) fn is_revocation_only_repair(&self) -> bool {
         self.command == Some(CommandIntent::Edit)
-            && self.edit == ConfigEdit::RepairActivation
+            && self.edit.exact() == Some(&ConfigEdit::RepairActivation)
             && self.candidate.is_none()
             && self.native_intent.is_none()
             && self.record.phases.len() == 1
@@ -992,6 +996,11 @@ impl Journal {
 
     /// Drop old settled/superseded receipts and retire their operation identities.
     pub fn prune(&mut self) {
+        if self.version >= 22 {
+            for entry in &mut self.operations {
+                entry.compact_inputs();
+            }
+        }
         let retain = self.retain_settled;
         let replacement_op = self.replacement.as_ref().map(|w| w.status.operation);
         let offer_op = self
@@ -1047,7 +1056,7 @@ impl Journal {
                 if held.contains(&ConfigPhase::Persist) {
                     self.pending_persist = Some(PendingPersist {
                         admission: entry.admission.clone(),
-                        candidate: entry.candidate.clone(),
+                        candidate: entry.candidate().cloned(),
                         reset: entry.command == Some(CommandIntent::FullReset),
                     });
                 }
@@ -1183,6 +1192,16 @@ pub fn read(path: &Path) -> io::Result<Journal> {
                 "journal version {} unsupported (maximum {})",
                 journal.version, JOURNAL_VERSION
             ),
+        ));
+    }
+    if journal
+        .operations
+        .iter()
+        .any(|entry| !entry.valid_inputs(journal.version))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid compact command evidence",
         ));
     }
     if !crate::maintenance::zygisk_projection::history::valid(&journal) {
@@ -1570,7 +1589,7 @@ pub fn write_atomic(path: &Path, journal: &Journal) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let mut text = serde_json::to_string_pretty(journal)
+    let mut text = serde_json::to_string(journal)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     text.push('\n');
 
@@ -1597,32 +1616,32 @@ pub fn write_atomic(path: &Path, journal: &Journal) -> io::Result<()> {
     crate::config_file::sync_after_rename(dir)
 }
 
-/// Record intent for `op` with `phase` marked `Running` (and prior phases as given), sync.
-/// Call **before** dispatching that phase's external effect.
-#[allow(clippy::too_many_arguments)]
-pub fn record_phase_running(
+/// Keep the original admission and its recovery evidence intact throughout
+/// execution. Only mutate the phase that the admitted operation actually owns.
+pub(crate) fn set_phase(
+    journal: &mut Journal,
+    op: OperationId,
+    phase: ConfigPhase,
+    outcome: PhaseOutcome,
+) -> io::Result<()> {
+    let pending = journal
+        .get_mut(op)
+        .filter(|e| e.record.settled.is_none())
+        .and_then(|e| e.record.phases.iter_mut().find(|p| p.phase == phase))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "phase not admitted"))?;
+    pending.outcome = outcome;
+    Ok(())
+}
+
+/// Sync evidence before dispatching an admitted phase.
+pub(crate) fn record_phase_running(
     path: &Path,
     journal: &mut Journal,
     op: OperationId,
-    base: BaseRef,
-    edit: &ConfigEdit,
-    candidate: &CanonicalConfig,
-    plan: &[ConfigPhase],
-    completed: &[(ConfigPhase, PhaseOutcome)],
     running: ConfigPhase,
     native_intent: Option<NativeIntent>,
 ) -> io::Result<()> {
-    let mut phases = Vec::with_capacity(plan.len());
-    for &phase in plan {
-        let outcome = if phase == running {
-            PhaseOutcome::Running
-        } else if let Some((_, o)) = completed.iter().find(|(p, _)| *p == phase) {
-            *o
-        } else {
-            PhaseOutcome::NotAttempted
-        };
-        phases.push(PhaseRecord { phase, outcome });
-    }
+    set_phase(journal, op, running, PhaseOutcome::Running)?;
     let native_intent = native_intent.or_else(|| {
         journal
             .get(op)
@@ -1656,71 +1675,68 @@ pub fn record_phase_running(
             });
         }
     }
-    let prior = journal.get(op).cloned();
+    journal.get_mut(op).expect("admitted phase").native_intent = native_intent;
+    write_atomic(path, journal)
+}
+
+/// Terminal lookup requires only the published result. Retention and
+/// compaction run after the last phase, before the result becomes durable.
+pub(crate) fn record_settled(
+    path: &Path,
+    journal: &mut Journal,
+    record: OperationRecord,
+    config_revision: u64,
+) -> io::Result<()> {
+    if record.settled.is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "missing settlement",
+        ));
+    }
+    let entry = journal
+        .get_mut(record.op)
+        .filter(|entry| entry.record.settled.is_none())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "operation not pending"))?;
+    entry.finalized_unknown = record.settled == Some(PhaseOutcome::Unknown);
+    entry.record = record;
+    journal.config_revision = config_revision;
+    journal.prune();
+    write_atomic(path, journal)
+}
+
+#[cfg(test)]
+pub(crate) fn admit_fixture(
+    journal: &mut Journal,
+    op: OperationId,
+    edit: ConfigEdit,
+    candidate: CanonicalConfig,
+    plan: &[ConfigPhase],
+) {
     journal.upsert(JournalEntry {
-        maintenance: prior.as_ref().and_then(|entry| entry.maintenance.clone()),
-        maintenance_report: prior
-            .as_ref()
-            .and_then(|entry| entry.maintenance_report.clone()),
-        admission: prior.as_ref().and_then(|entry| entry.admission.clone()),
-        command: prior.as_ref().and_then(|entry| entry.command.clone()),
-        superseded_by: prior.and_then(|entry| entry.superseded_by),
-        superseded_phases: journal
-            .get(op)
-            .map(|entry| entry.superseded_phases.clone())
-            .unwrap_or_default(),
+        maintenance: None,
+        maintenance_report: None,
+        admission: None,
+        command: None,
+        superseded_by: None,
+        superseded_phases: vec![],
         finalized_unknown: false,
-        base,
-        edit: edit.clone(),
-        candidate: Some(candidate.clone()),
-        native_intent,
+        base: BaseRef { revision: 0 },
+        edit: edit.into(),
+        candidate: Some(candidate.into()),
+        native_intent: None,
         record: OperationRecord {
             op,
-            phases,
+            phases: plan
+                .iter()
+                .map(|&phase| PhaseRecord {
+                    phase,
+                    outcome: PhaseOutcome::NotAttempted,
+                })
+                .collect(),
             settled: None,
             ports: None,
         },
     });
-    write_atomic(path, journal)
-}
-
-/// Persist the settled operation record (and optional revision bump) after phases finish.
-#[allow(clippy::too_many_arguments)]
-pub fn record_settled(
-    path: &Path,
-    journal: &mut Journal,
-    op: OperationId,
-    base: BaseRef,
-    edit: &ConfigEdit,
-    candidate: &CanonicalConfig,
-    record: OperationRecord,
-    config_revision: u64,
-) -> io::Result<()> {
-    journal.config_revision = config_revision;
-    let native_intent = journal
-        .get(op)
-        .and_then(|entry| entry.native_intent.clone());
-    let prior = journal.get(op).cloned();
-    journal.upsert(JournalEntry {
-        maintenance: prior.as_ref().and_then(|entry| entry.maintenance.clone()),
-        maintenance_report: prior
-            .as_ref()
-            .and_then(|entry| entry.maintenance_report.clone()),
-        admission: prior.as_ref().and_then(|entry| entry.admission.clone()),
-        command: prior.as_ref().and_then(|entry| entry.command.clone()),
-        superseded_by: prior.and_then(|entry| entry.superseded_by),
-        superseded_phases: journal
-            .get(op)
-            .map(|entry| entry.superseded_phases.clone())
-            .unwrap_or_default(),
-        finalized_unknown: record.settled == Some(PhaseOutcome::Unknown),
-        base,
-        edit: edit.clone(),
-        candidate: Some(candidate.clone()),
-        native_intent,
-        record,
-    });
-    write_atomic(path, journal)
 }
 
 #[cfg(test)]
@@ -1875,11 +1891,14 @@ mod tests {
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 0 },
-            edit: edit_debug(true),
-            candidate: Some(CanonicalConfig {
-                debug: true,
-                ..Default::default()
-            }),
+            edit: edit_debug(true).into(),
+            candidate: Some(
+                CanonicalConfig {
+                    debug: true,
+                    ..Default::default()
+                }
+                .into(),
+            ),
             record: OperationRecord {
                 op: OperationId(op),
                 phases: vec![PhaseRecord {
@@ -1908,15 +1927,17 @@ mod tests {
                     directory_identity: (1, 2),
                 }),
             };
+            admit_fixture(
+                &mut journal,
+                OperationId(id),
+                edit_debug(true),
+                CanonicalConfig::default(),
+                &[ConfigPhase::Native],
+            );
             record_phase_running(
                 &path,
                 &mut journal,
                 OperationId(id),
-                BaseRef { revision: 0 },
-                &edit_debug(true),
-                &CanonicalConfig::default(),
-                &[ConfigPhase::Native],
-                &[],
                 ConfigPhase::Native,
                 Some(intent),
             )
@@ -1924,10 +1945,6 @@ mod tests {
             record_settled(
                 &path,
                 &mut journal,
-                OperationId(id),
-                BaseRef { revision: 0 },
-                &edit_debug(true),
-                &CanonicalConfig::default(),
                 OperationRecord {
                     op: OperationId(id),
                     phases: vec![PhaseRecord {
@@ -1966,15 +1983,17 @@ mod tests {
             }),
         };
         let mut journal = Journal::default();
+        admit_fixture(
+            &mut journal,
+            OperationId(7),
+            edit_debug(true),
+            CanonicalConfig::default(),
+            &[ConfigPhase::Native],
+        );
         record_phase_running(
             &path,
             &mut journal,
             OperationId(7),
-            BaseRef { revision: 0 },
-            &edit_debug(true),
-            &CanonicalConfig::default(),
-            &[ConfigPhase::Native],
-            &[],
             ConfigPhase::Native,
             Some(intent.clone()),
         )
@@ -1996,10 +2015,6 @@ mod tests {
         record_settled(
             &path,
             &mut journal,
-            OperationId(7),
-            BaseRef { revision: 0 },
-            &edit_debug(true),
-            &CanonicalConfig::default(),
             OperationRecord {
                 op: OperationId(7),
                 phases: vec![PhaseRecord {
@@ -2080,6 +2095,125 @@ mod tests {
     }
 
     #[test]
+    fn old_completed_imports_shrink_but_requests_and_resulting_settings_still_compare() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("operations.json");
+        let mut requested = CanonicalConfig::default();
+        for index in 0..100 {
+            requested.apps.insert(
+                format!("org.example.app{index}"),
+                vpnhide_core_rpc::AppConfig {
+                    java: true,
+                    ..Default::default()
+                },
+            );
+        }
+        let edit = ConfigEdit::Replace {
+            config: requested.clone(),
+        };
+        // A logging lease can change the candidate without changing the caller's payload.
+        let mut actual = requested.clone();
+        actual.debug = true;
+        let mut old = Journal {
+            version: 21,
+            ..Default::default()
+        };
+        for id in 1..=8 {
+            let mut entry = confirmed(id);
+            entry.command = Some(CommandIntent::Import {
+                cleanup_legacy: false,
+            });
+            entry.edit = edit.clone().into();
+            entry.candidate = Some(actual.clone().into());
+            old.upsert(entry);
+        }
+        let input = serde_json::to_vec(&old).unwrap();
+        assert!(String::from_utf8_lossy(&input).contains("org.example.app99"));
+        fs::write(&path, &input).unwrap();
+        let upgraded = read(&path).unwrap();
+        assert_eq!(upgraded.version, JOURNAL_VERSION);
+        assert_eq!(upgraded.operations.len(), 8);
+        write_atomic(&path, &upgraded).unwrap();
+        let output = fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&output).contains("org.example.app99"));
+        assert!(output.len() < input.len() / 10);
+        let reloaded = read(&path).unwrap();
+        assert_eq!(upgraded, reloaded);
+        for id in 1..=8 {
+            let entry = reloaded.get(OperationId(id)).unwrap();
+            assert!(entry.edit.matches(&edit));
+            assert!(!entry.edit.matches(&ConfigEdit::Replace {
+                config: actual.clone()
+            }));
+            assert_eq!(entry.candidate(), None);
+            assert!(entry.matches_candidate(Some(&actual)));
+            assert!(!entry.matches_candidate(Some(&requested)));
+            assert!(!entry.matches_candidate(None));
+            assert_eq!(entry.record, old.get(OperationId(id)).unwrap().record);
+        }
+    }
+
+    #[test]
+    fn compact_evidence_cannot_be_substituted_for_pending_input_or_an_authorization() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("operations.json");
+        let mut j = Journal::default();
+        j.upsert(confirmed(1));
+        assert!(matches!(
+            j.operations[0].candidate,
+            Some(ReceiptValue::Fingerprint(_))
+        ));
+        for variant in 0..6 {
+            let mut invalid = j.clone();
+            let entry = &mut invalid.operations[0];
+            match variant {
+                0 => invalid.version = 21,
+                1 => entry.record.settled = None,
+                2 => entry.record.settled = Some(PhaseOutcome::Unknown),
+                3 => entry.record.phases[0].outcome = PhaseOutcome::Running,
+                4 => entry.record.phases[0].outcome = PhaseOutcome::Unknown,
+                _ => {
+                    entry.native_intent = Some(NativeIntent {
+                        backend: NativeBackend::Zygisk,
+                        wire: String::new(),
+                        zygisk_module: None,
+                        zygisk_authorization: None,
+                    })
+                }
+            }
+            write_atomic(&path, &invalid).unwrap();
+            assert_eq!(read(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
+        assert!(
+            set_phase(
+                &mut j,
+                OperationId(1),
+                ConfigPhase::Persist,
+                PhaseOutcome::Running
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn settled_repair_without_a_native_wire_does_not_become_a_revocation() {
+        let mut j = Journal::default();
+        let mut e = confirmed(1);
+        e.command = Some(CommandIntent::Edit);
+        e.edit = ConfigEdit::RepairActivation.into();
+        e.record.phases[0].phase = ConfigPhase::Native;
+        e.admission = Some(Admission {
+            from_revision: 3,
+            commit_revision: 3,
+            writes: vec![],
+        });
+        j.upsert(e);
+        assert!(!j.operations[0].is_revocation_only_repair());
+        j.operations[0].candidate = None;
+        assert!(j.operations[0].is_revocation_only_repair());
+    }
+
+    #[test]
     fn write_then_read_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("operations.json");
@@ -2115,11 +2249,14 @@ mod tests {
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 1 },
-            edit: edit_debug(true),
-            candidate: Some(CanonicalConfig {
-                debug: true,
-                ..Default::default()
-            }),
+            edit: edit_debug(true).into(),
+            candidate: Some(
+                CanonicalConfig {
+                    debug: true,
+                    ..Default::default()
+                }
+                .into(),
+            ),
             record: OperationRecord {
                 op: OperationId(7),
                 phases: vec![
@@ -2140,7 +2277,7 @@ mod tests {
         let e = j.get(OperationId(7)).unwrap();
         assert_eq!(e.record.phases[1].outcome, PhaseOutcome::Unknown);
         assert_eq!(e.record.settled, Some(PhaseOutcome::Unknown));
-        assert_eq!(e.edit, edit_debug(true));
+        assert_eq!(e.edit.exact(), Some(&edit_debug(true)));
     }
 
     #[test]
@@ -2169,8 +2306,9 @@ mod tests {
             base: BaseRef { revision: 0 },
             edit: ConfigEdit::Replace {
                 config: CanonicalConfig::default(),
-            },
-            candidate: Some(CanonicalConfig::default()),
+            }
+            .into(),
+            candidate: Some(CanonicalConfig::default().into()),
             record: OperationRecord {
                 op: OperationId(99),
                 phases: vec![PhaseRecord {
@@ -2198,25 +2336,20 @@ mod tests {
             debug: true,
             ..Default::default()
         };
-        record_phase_running(
-            &path,
+        admit_fixture(
             &mut j,
             OperationId(1),
-            BaseRef { revision: 0 },
-            &edit_debug(true),
-            &candidate,
+            edit_debug(true),
+            candidate.clone(),
             &[ConfigPhase::Persist, ConfigPhase::Native],
-            &[],
-            ConfigPhase::Persist,
-            None,
-        )
-        .unwrap();
+        );
+        record_phase_running(&path, &mut j, OperationId(1), ConfigPhase::Persist, None).unwrap();
         // Simulate kill before Persist completes: reload + fence.
         let mut reloaded = read(&path).unwrap();
         reloaded.fence_unresolved();
         let e = reloaded.get(OperationId(1)).unwrap();
         assert_eq!(e.record.settled, Some(PhaseOutcome::Unknown));
-        assert_eq!(e.edit, edit_debug(true));
+        assert_eq!(e.edit.exact(), Some(&edit_debug(true)));
         assert!(
             e.record
                 .phases
@@ -2239,51 +2372,37 @@ mod tests {
             zygisk_module: Some(dir.path().join("zygisk")),
         };
         let plan = [ConfigPhase::Native, ConfigPhase::Ports];
+        admit_fixture(&mut journal, OperationId(1), edit, candidate.clone(), &plan);
         record_phase_running(
             &path,
             &mut journal,
             OperationId(1),
-            BaseRef { revision: 0 },
-            &edit,
-            &candidate,
-            &plan,
-            &[],
             ConfigPhase::Native,
             Some(intent.clone()),
         )
         .unwrap();
+        set_phase(
+            &mut journal,
+            OperationId(1),
+            ConfigPhase::Native,
+            PhaseOutcome::Confirmed,
+        )
+        .unwrap();
         record_phase_running(
             &path,
             &mut journal,
             OperationId(1),
-            BaseRef { revision: 0 },
-            &edit,
-            &candidate,
-            &plan,
-            &[(ConfigPhase::Native, PhaseOutcome::Confirmed)],
             ConfigPhase::Ports,
             None,
         )
         .unwrap();
-        let record = journal.get(OperationId(1)).unwrap().record.clone();
-        record_settled(
-            &path,
-            &mut journal,
-            OperationId(1),
-            BaseRef { revision: 0 },
-            &edit,
-            &candidate,
-            record,
-            0,
-        )
-        .unwrap();
-        assert_eq!(
-            read(&path)
-                .unwrap()
-                .get(OperationId(1))
-                .unwrap()
-                .native_intent,
-            Some(intent)
-        );
+        let mut record = journal.get(OperationId(1)).unwrap().record.clone();
+        record.phases[1].outcome = PhaseOutcome::Confirmed;
+        record.settled = Some(PhaseOutcome::Confirmed);
+        record_settled(&path, &mut journal, record, 0).unwrap();
+        let recovered = read(&path).unwrap();
+        let entry = recovered.get(OperationId(1)).unwrap();
+        assert_eq!(entry.native_intent, Some(intent));
+        assert_eq!(entry.candidate(), Some(&candidate));
     }
 }

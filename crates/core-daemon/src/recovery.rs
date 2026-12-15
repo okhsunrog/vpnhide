@@ -46,7 +46,11 @@ pub fn reconcile_entry(entry: &mut JournalEntry, sources: &EvidenceSources<'_>) 
     {
         return false;
     }
-    let Some(candidate) = entry.candidate.as_ref() else {
+    let Some(candidate) = entry
+        .candidate
+        .as_ref()
+        .and_then(crate::journal::ReceiptValue::exact)
+    else {
         // Without a stored candidate we cannot prove Persist intent; leave as-is.
         return false;
     };
@@ -207,7 +211,7 @@ pub fn persist_commit_observed(entry: &JournalEntry, durable: &Option<CanonicalC
                     && if entry.command == Some(crate::journal::CommandIntent::FullReset) {
                         durable.is_none()
                     } else {
-                        entry.candidate.is_some() && entry.candidate == *durable
+                        entry.candidate().is_some() && entry.candidate() == durable.as_ref()
                     }))
     })
 }
@@ -316,8 +320,9 @@ mod tests {
             edit: ConfigEdit::Toggle {
                 field: ConfigToggle::Debug,
                 enabled: true,
-            },
-            candidate: Some(candidate.clone()),
+            }
+            .into(),
+            candidate: Some(candidate.clone().into()),
             record: OperationRecord {
                 op: OperationId(1),
                 phases,

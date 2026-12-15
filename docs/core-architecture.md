@@ -67,13 +67,36 @@ Transport and command size limits are documented in [limits](limits.md).
 
 ## Durability and recovery
 
-[Journal](../crates/core-daemon/src/journal.rs) syncs specialized intent before effects,
-retains candidates and terminal records, and tracks separate startup,
-maintenance, grant and recovery state. [Recovery](../crates/core-daemon/src/recovery.rs)
-can compare the actual config to the intended candidate after a crash. A prior
-receipt or presence of a firewall chain alone cannot prove current delivery.
-Unsupported or corrupt files are distinct from absence. Startup can publish a
-degraded read-only state. Do not delete the journal as a recovery procedure.
+The [journal](../crates/core-daemon/src/journal.rs) syncs the identity and
+input of specialized operations before effects. The writer updates phases
+on the admitted record. It does not reconstruct the request at each boundary.
+Startup ownership, maintenance, grants and logging recovery have separate
+evidence. [Recovery](../crates/core-daemon/src/recovery.rs) can compare the
+actual configuration to an interrupted write. A prior receipt or presence
+of a firewall chain alone cannot prove current delivery.
+
+[Schema 22](../crates/core-daemon/src/journal/receipt.rs) stores a SHA-256
+fingerprint in place of a finished batch or replacement request and its
+resulting configuration. The request and result can differ under a logging
+lease. A retry must match the request, while a later installer comparison
+uses the resulting settings. Small edit tags remain explicit. A fingerprint
+can establish equality only. Running, unknown and Zygisk delivery records
+retain their original input for recovery or install handoff. Their readers
+reject a substituted fingerprint. The journal never stores a credential or a
+credential verifier.
+
+Existing supported schemas are read and eligible entries compacted before
+the next write. The older writer cannot read the new shape. This storage
+boundary is independent of APK RPC. The original signed state and outstanding
+effects remain binding. Unsupported or corrupt files are distinct from
+absence. Startup can publish a degraded read-only state. Do not delete the
+journal as a recovery procedure.
+
+For 64 completed imports of 500 Java-only packages each, a synthetic host
+fixture shrank from 11,062,097 to 39,345 bytes using compact JSON on both
+sides. All 64 outcomes and the ID floor survived a second read. This is a
+storage comparison for imports without grants or uncertainty. Ordinary Saves
+create no entry.
 
 ## Current delivery and remaining dependencies
 

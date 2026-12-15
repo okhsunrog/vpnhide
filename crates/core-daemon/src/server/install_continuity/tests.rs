@@ -138,8 +138,8 @@ fn install_boot_refuses_changed_user_state_foreign_grant_and_wrong_running_inode
                 let mut config = before
                     .get(OperationId(8))
                     .unwrap()
-                    .candidate
-                    .clone()
+                    .candidate()
+                    .cloned()
                     .unwrap();
                 config.apps.clear();
                 crate::config_file::write_atomic(

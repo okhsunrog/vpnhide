@@ -106,7 +106,7 @@ impl CoreState {
                 .max_by_key(|entry| entry.record.op.0);
             let missing = latest.is_some_and(|entry| {
                 entry.record.settled == Some(PhaseOutcome::Confirmed)
-                    && entry.candidate.as_ref().is_some_and(
+                    && entry.candidate().is_some_and(
                         crate::maintenance::zygisk_projection::install::has_user_native,
                     )
                     && entry.native_intent.as_ref().is_some_and(|intent| {

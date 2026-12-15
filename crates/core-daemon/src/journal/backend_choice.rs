@@ -49,7 +49,7 @@ pub(crate) fn validate_entries(journal: &super::Journal) -> bool {
                     || a.commit_revision != entry.base.revision
                     || !a.writes.is_empty()
             })
-            || entry.edit != ConfigEdit::RepairActivation
+            || entry.edit.exact() != Some(&ConfigEdit::RepairActivation)
             || entry.candidate.is_some()
             || entry.native_intent.is_some()
             || entry.maintenance.is_some()
@@ -192,7 +192,7 @@ pub fn record_projection(
         superseded_phases: vec![],
         finalized_unknown: work.outcome == PhaseOutcome::Unknown,
         base,
-        edit: ConfigEdit::RepairActivation,
+        edit: ConfigEdit::RepairActivation.into(),
         candidate: None,
         native_intent: None,
         record: OperationRecord {
@@ -294,7 +294,7 @@ pub fn record_withdrawal(
         superseded_phases: vec![],
         finalized_unknown: work.outcome == PhaseOutcome::Unknown,
         base,
-        edit: ConfigEdit::RepairActivation,
+        edit: ConfigEdit::RepairActivation.into(),
         candidate: None,
         native_intent: None,
         record: OperationRecord {
@@ -390,7 +390,7 @@ mod tests {
                 superseded_phases: vec![],
                 finalized_unknown: false,
                 base: BaseRef { revision: 0 },
-                edit: ConfigEdit::RepairActivation,
+                edit: ConfigEdit::RepairActivation.into(),
                 candidate: None,
                 native_intent: None,
                 record: OperationRecord {

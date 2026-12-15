@@ -73,7 +73,7 @@ today's code does not establish a permanent durability requirement.
 
 | Adapter | Exit condition |
 |---|---|
-| Full candidate copies in settled commands | Identify every restart, authority, deduplication and migration reader. Retain only the facts required for those readers. |
+| Exact Zygisk inputs in historical receipts | The legacy installation handoff and missing-grant check still need original roles and exact source identity. Retire only after a scoped replacement passes migration and crash tests. |
 | Separate backend fields, Native view and delivery evidence | Move runtime ownership into a single typed Native model. Derive wire and UI views from that model, including failures and restart scope. |
 | Transitional phase maps and terminal lookup | Limit legacy phase feedback to specialized operations. Keep missing responses distinct from confirmed failure. |
 
@@ -97,7 +97,7 @@ step. For each slice retire the old producers and their consumers together.
 | Native at boot | Removed automatic operation allocation, phase execution and terminal lookup for an already selected kernel backend. Startup still records ownership and load attempts. Only grant publication and pending authentication request a dedicated Native operation. | Check two worker epochs, identical delivery, changed control owner, retained and expired holds, no updates to startup evidence during policy delivery. |
 | APK reconciliation | Removed ordinary `Repair` and `PrepareSelfTargets` operation allocation, receipt queries, and the unused Kotlin operation observer. Use the same writer for direct replies. Explicit recovery and legacy import retain operation IDs. | Direct repair twice, over-capacity policy, unchanged journal, startup, lost reply, stale epoch, actual legacy input and held activation. |
 | Specialized execution | Removed `CommandSpec`, `SubmitOptions`, `PlanKind`, caller-supplied phase lists, the effect vector and `execute_edit_opts`. Only [durable actions](crates/core-daemon/src/server/durable.rs) select phases. | Assert exact phase order for capture, cleanup, reset, credentials, explicit recovery and Native authorization. |
-| Remaining journal consumers | Remove terminal lookup dependencies and retained candidate copies after migrating the specific recovery readers. | Keep explicit recovery for ownership, install, grants, credentials, cleanup, leases, reset and migration. Fault-test each replacement before deletion. |
+| Compact specialized receipts | Schema 22 removes retained copies of completed batch and replacement inputs and their candidate settings outside grant recovery. Phase updates no longer reconstruct the request. | Read prior schemas, reject compacted unfinished work, deduplicate after restart, preserve a lost Persist, retain Zygisk handoff evidence. See [measurements](docs/core-architecture.md#durability-and-recovery). |
 
 ## Diagnostic self-test simplification
 

@@ -37,8 +37,9 @@ async fn completed_failure_with_skipped_ports_does_not_block_after_restart() {
         base: BaseRef { revision: 0 },
         edit: ConfigEdit::Replace {
             config: config.clone(),
-        },
-        candidate: Some(config),
+        }
+        .into(),
+        candidate: Some(config.into()),
         native_intent: None,
         record: vpnhide_core_rpc::OperationRecord {
             op: OperationId(1),

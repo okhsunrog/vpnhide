@@ -662,15 +662,17 @@ fn explicit_bootstrap_readback_keeps_unknown_and_exposure_and_requires_exact_cur
         observed,
         withdrawal: None,
     });
+    journal::admit_fixture(
+        &mut saved,
+        OperationId(10),
+        vpnhide_core_rpc::ConfigEdit::RepairActivation,
+        CanonicalConfig::default(),
+        &[vpnhide_core_rpc::ConfigPhase::Native],
+    );
     journal::record_phase_running(
         &path,
         &mut saved,
         OperationId(10),
-        BaseRef { revision: 0 },
-        &vpnhide_core_rpc::ConfigEdit::RepairActivation,
-        &CanonicalConfig::default(),
-        &[vpnhide_core_rpc::ConfigPhase::Native],
-        &[],
         vpnhide_core_rpc::ConfigPhase::Native,
         None,
     )

@@ -506,22 +506,24 @@ mod tests {
     }
     #[test]
     fn failed_newer_admissions_preserve_the_exact_old_published_grant_for_revocation() {
-        use vpnhide_core_rpc::{BaseRef, CanonicalConfig, ConfigEdit};
+        use vpnhide_core_rpc::{CanonicalConfig, ConfigEdit};
         let root = tempfile::tempdir().unwrap();
         let (mut journal, old, _) = setup(root.path());
         let path = root.path().join("journal");
         for id in 44..80 {
             let mut newer = old.intent.clone();
             newer.zygisk_authorization.as_mut().unwrap().generation = id;
+            journal::admit_fixture(
+                &mut journal,
+                OperationId(id),
+                ConfigEdit::RepairActivation,
+                CanonicalConfig::default(),
+                &[ConfigPhase::Native],
+            );
             journal::record_phase_running(
                 &path,
                 &mut journal,
                 OperationId(id),
-                BaseRef { revision: 0 },
-                &ConfigEdit::RepairActivation,
-                &CanonicalConfig::default(),
-                &[ConfigPhase::Native],
-                &[],
                 ConfigPhase::Native,
                 Some(newer),
             )

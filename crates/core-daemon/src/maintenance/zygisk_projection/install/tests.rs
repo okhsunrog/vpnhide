@@ -93,8 +93,8 @@ pub(crate) fn fixture() -> (tempfile::TempDir, ProjectionPaths, Journal, PathBuf
         superseded_phases: vec![],
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::RepairActivation,
-        candidate: Some(config.clone()),
+        edit: ConfigEdit::RepairActivation.into(),
+        candidate: Some(config.clone().into()),
         native_intent: Some(authority.intent),
         record: OperationRecord {
             op: OperationId(8),
@@ -202,17 +202,10 @@ fn install_preserves_old_runtime_and_journal_then_accepts_only_real_new_boot_cod
     let readback = InstallReadback::prepare_owned(&paths, &running, unsafe { libc::geteuid() })
         .unwrap()
         .unwrap();
-    assert!(
-        readback.origin.intent.accepts(
-            &journal,
-            journal
-                .get(OperationId(8))
-                .unwrap()
-                .candidate
-                .as_ref()
-                .unwrap()
-        )
-    );
+    assert!(readback.origin.intent.accepts(
+        &journal,
+        journal.get(OperationId(8)).unwrap().candidate().unwrap()
+    ));
     fs::write(paths.active().join("zygisk/arm64-v8a.so"), b"replaced").unwrap();
     assert!(
         readback
@@ -301,8 +294,8 @@ fn changed_grant_user_intent_namespace_or_destination_never_publish() {
                 let mut config = journal
                     .get(OperationId(8))
                     .unwrap()
-                    .candidate
-                    .clone()
+                    .candidate()
+                    .cloned()
                     .unwrap();
                 config.apps.clear();
                 crate::config_file::write_atomic(
