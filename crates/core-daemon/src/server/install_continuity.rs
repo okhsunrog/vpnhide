@@ -24,7 +24,8 @@ impl CoreState {
         uid: u32,
     ) -> Result<(), String> {
         let before = self.engine.store.lock().expect("config mutex").clone();
-        if before.journal.zygisk_projection.is_some() {
+        let projection = before.journal.zygisk_projection.as_ref();
+        if projection.is_some_and(|work| work.outcome != PhaseOutcome::Unknown) {
             return Ok(());
         }
         // Ordinary startup has no installer evidence and needs no installer
@@ -35,8 +36,9 @@ impl CoreState {
             .as_deref()
             .and_then(std::path::Path::parent)
             .ok_or("install handoff journal unavailable")?;
-        if std::fs::symlink_metadata(persistent.join("install-handoff"))
-            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        if projection.is_none()
+            && std::fs::symlink_metadata(persistent.join("install-handoff"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
         {
             return Ok(());
         }
@@ -53,13 +55,47 @@ impl CoreState {
         }
         let paths = ProjectionPaths {
             root,
-            persistent: self
-                .journal_path
-                .as_deref()
-                .and_then(std::path::Path::parent)
-                .ok_or("install handoff journal unavailable")?
-                .to_path_buf(),
+            persistent: persistent.into(),
         };
+        if let Some(work) = projection {
+            let op = work.operation;
+            return self
+                .call_writer(move |state| -> Result<(), String> {
+                    if state.epoch.load(Ordering::SeqCst) != epoch {
+                        return Err("stale projection recovery".into());
+                    }
+                    let path = state
+                        .journal_path
+                        .as_ref()
+                        .ok_or("projection journal unavailable")?;
+                    let mut journal = state
+                        .engine
+                        .store
+                        .lock()
+                        .expect("config mutex")
+                        .journal
+                        .clone();
+                    if journal
+                        .zygisk_projection
+                        .as_ref()
+                        .is_some_and(|w| w.operation == op && w.absent_after_reboot(&paths))
+                    {
+                        // Preserve the returned Unknown and its original request.
+                        // Only the maintenance hold is obsolete. No manager replay.
+                        journal
+                            .get_mut(op)
+                            .ok_or("missing projection receipt")?
+                            .superseded_phases
+                            .push(ConfigPhase::Maintenance);
+                        journal.zygisk_projection = None;
+                        state
+                            .persist_transition_journal(path, &journal, op)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    Ok(())
+                })
+                .map_err(|e| format!("projection writer unavailable: {e:?}"))?;
+        }
         let running = running
             .map_or_else(|| File::open("/proc/self/exe"), Ok)
             .map_err(|e| e.to_string())?;

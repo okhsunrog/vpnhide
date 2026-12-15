@@ -345,6 +345,12 @@ writer. For an already selected kernel recipient it uses the same policy
 comparison and dispatch as Save. It checks startup holds before making any
 changes. It neither allocates an operation nor reads a terminal receipt.
 Zygisk authorization and pending KPM authentication keep specialized recovery.
+For an unconfirmed first managed Zygisk installation, the boot writer checks
+both manager destinations after a different boot. If the two parent directories
+are accessible and both entries are absent, it releases the maintenance hold
+and keeps the original Unknown receipt. Same-boot failures, partial installs,
+legacy transfers and withdrawals stay held. This readback never calls the
+manager or changes the user's backend choice.
 The diagnostic startup file stays unchanged across ordinary policy deliveries.
 
 The two Ports passes also run on the writer without creating operations or

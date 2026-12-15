@@ -134,8 +134,8 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 
 [0007](docs/rfcs/0007-native-lifecycle.md) governs new changes. Existing journal
 and manager safeguards remain necessary until their replacements are verified.
-Reproduce the Pixel 7 Pro failure after Zygisk staging. The recorded outcome was
-`ManagerOutcomeUnknown` followed by `Busy` on restart. The underlying manager
+Reproduced `ManagerOutcomeUnknown` followed by `Busy` on the test Pixel.
+The boot writer now handles an absent first installation after reboot. The underlying manager
 failure is unresolved. Capture a bounded non-secret cause, reconcile actual
 installation state and check that advertised recovery actions work. This is
 separate from the Magisk provider experiment.

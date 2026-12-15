@@ -155,6 +155,22 @@ impl ProjectionWork {
         }
     }
 
+    /// A failed first installation cannot publish anything across a reboot
+    /// if both manager destinations are absent. A missing namespace, a partial
+    /// installation or a pending legacy transfer is not evidence of absence.
+    pub(crate) fn absent_after_reboot(&self, paths: &ProjectionPaths) -> bool {
+        self.outcome == PhaseOutcome::Unknown
+            && self.dispatch_intent
+            && self.staging.is_none()
+            && self.previous_withdrawal.is_none()
+            && self.install_continuity.is_none()
+            && self.legacy_adoption.is_none()
+            && paths.boot().is_ok_and(|boot| boot != self.boot_id)
+            && [paths.active(), paths.staged()].iter().all(|path| {
+                directory(path.parent().expect("module directory")).is_ok() && absent(path).is_ok()
+            })
+    }
+
     pub fn retained(&self) -> bool {
         self.outcome != PhaseOutcome::FailedKnown
     }

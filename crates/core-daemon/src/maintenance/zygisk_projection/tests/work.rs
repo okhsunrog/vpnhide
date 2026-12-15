@@ -228,6 +228,29 @@ fn pre_spawn_source_and_boot_changes_are_proven_no_effect_without_erasing_intent
 }
 
 #[test]
+fn failed_first_install_needs_a_new_boot_and_both_empty_destinations() {
+    let (root, prepared) = fixture();
+    fs::write(root.path().join("data/adb/mode"), "fail").unwrap();
+    let mut owner = Owner::new(&prepared);
+    let work = prepared
+        .dispatch(prepared.work(request()).unwrap(), |w| owner.persist(w))
+        .unwrap();
+    let paths = &prepared.paths;
+    fs::create_dir_all(paths.staged().parent().unwrap()).unwrap();
+    assert!(!work.absent_after_reboot(paths));
+    fs::write(root.path().join("proc/sys/kernel/random/boot_id"), BOOT_B).unwrap();
+    assert!(work.absent_after_reboot(paths));
+    for path in [paths.active(), paths.staged()] {
+        fs::create_dir(&path).unwrap();
+        assert!(!work.absent_after_reboot(paths));
+        fs::remove_dir(path).unwrap();
+    }
+    fs::remove_dir(paths.staged().parent().unwrap()).unwrap();
+    assert!(!work.absent_after_reboot(paths));
+    assert_eq!(dispatched(root.path()), 1);
+}
+
+#[test]
 fn exit_zero_partial_output_and_failed_child_keep_a_durable_unknown_without_authority() {
     for mode in ["none", "projection-missing-abi", "projection-extra", "fail"] {
         let (root, prepared) = fixture();
@@ -702,7 +725,30 @@ fn recovery_admission_matches_unresolved_manager_after_restart() {
         assert!(snapshot.held_resources.contains(&ConfigPhase::Maintenance));
         assert_eq!(snapshot.runtime.native.applied(), None);
         assert_eq!(dispatched(root.path()), 1);
-        assert_eq!(owner.restart().zygisk_projection, Some(work));
+        assert_eq!(owner.restart().zygisk_projection.as_ref(), Some(&work));
+        let mut env =
+            crate::native_boot::NativeEnv::from_env(Some(root.path().join("ctl"))).unwrap();
+        env.modules = Some(root.path().join("data/adb/modules"));
+        state.defer_native_boot(env.clone(), 1);
+        fs::create_dir_all(prepared.paths.staged().parent().unwrap()).unwrap();
+        state.adopt_install_handoff(&env, 1).unwrap();
+        assert!(owner.restart().has_unknown());
+        fs::write(root.path().join("proc/sys/kernel/random/boot_id"), BOOT_B).unwrap();
+        state.adopt_install_handoff(&env, 1).unwrap();
+        let recovered = owner.restart();
+        assert!(!recovered.has_unknown());
+        assert!(recovered.backend_choice.is_none());
+        assert_eq!(
+            recovered.get(work.operation).unwrap().record.settled,
+            Some(PhaseOutcome::Unknown)
+        );
+        assert!(
+            !state
+                .snapshot()
+                .held_resources
+                .contains(&ConfigPhase::Maintenance)
+        );
+        assert_eq!(dispatched(root.path()), 1);
         state.shutdown();
     }
 }
