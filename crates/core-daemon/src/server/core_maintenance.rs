@@ -613,23 +613,17 @@ mod tests {
             .unwrap();
         assert_eq!(state.snapshot().maintenance.unwrap().stage, Stage::Unknown);
         assert!(state.snapshot().mutation_held);
-        for edit in [
-            ConfigEdit::RepairActivation,
-            ConfigEdit::Replace {
+        let base = BaseRef { revision: 0 };
+        for command in [
+            CoreCommand::Repair { base },
+            CoreCommand::Import {
+                base,
                 config: CanonicalConfig::default(),
+                cleanup_legacy: false,
             },
         ] {
             let next = state.issue_operation_id().unwrap();
-            assert!(matches!(
-                state.submit_command(
-                    next,
-                    CoreCommand::Edit {
-                        base: BaseRef { revision: 0 },
-                        edit
-                    }
-                ),
-                Err(SubmitError::Busy)
-            ));
+            assert_eq!(state.submit_command(next, command), Err(SubmitError::Busy));
         }
         let path = root.path().join("persistent/operations.json");
         let mut durable = journal::read(&path).unwrap();

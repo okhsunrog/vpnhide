@@ -21,15 +21,16 @@ Versions here identify the baseline, not a compatibility rule for future release
 ### Where to resume
 
 The [review cases](docs/archive/2026-12-15-architecture-review.md) for stale
-delivery on restart and false Repair availability have host regressions. RPC49
-uses a direct [Save](crates/core-daemon/src/server/save.rs) from the APK.
-An isolated ARM64 test on the Android slot passed three worker epochs with
+delivery on restart and false Repair availability have host regressions. RPC50
+accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
+An isolated ARM64 test of RPC49 on the Android slot passed three worker epochs with
 25 field Saves each, rejected stale epochs and a failed write in each epoch.
 A separate Ports test used a synthetic package inventory and firewall doubles.
 It exercised changed UIDs and a missing inventory on the phone. These tests
 did not install the new pair or change the system firewall.
 
-Verify the matching APK and Core together on the Android test slot, including
+Keep intermediate architecture work on the host. After the cutover,
+verify the matching APK and Core together on the Android test slot, including
 a lost connection, managed Native hold and independent Ports. Do not clear the
 journal or install over an unknown owner to obtain a passing run.
 
@@ -37,8 +38,8 @@ journal or install over an unknown owner to obtain a passing run.
 family. Qualify observed recipient changes, UID replacement and rule loss on a
 real Android setup. Measure the two bounded filter listings per observation
 with Ports targets and the cost of resolving UIDs at Save. Check whether
-device events can replace those reads. Finish retiring the old field-command
-endpoint and retained candidate consumers after qualifying their specialized replacements. Preserve current
+device events can replace those reads. Finish retiring retained candidate
+consumers after qualifying their specialized replacements. Preserve current
 manager, grant, credential, logging and cleanup safeguards.
 
 Work on one end-to-end change at a time. Update the implementation reference
@@ -60,7 +61,7 @@ or E is settled. Keep the 32-bit device experiment deferred.
 
 ## Core state cutover and deletions
 
-[0006](docs/rfcs/0006-core-state.md) remains the target. RPC49 is an intermediate
+[0006](docs/rfcs/0006-core-state.md) remains the target. RPC50 is an intermediate
 step. For each slice retire the old producers and their consumers together.
 
 | Slice | Remove or replace | Verification |
@@ -70,7 +71,8 @@ step. For each slice retire the old producers and their consumers together.
 | Recovery actions | Removed unconditional Apply again from failure notices and unconditional retry advice from translations. | Denied Repair with editable or paused settings, grant withdrawn while the notice is visible, allowed Repair. |
 | Runtime and reconciliation | Removed `PolicyChanges::between`, revision forwarding, `ApplyEvidence`, `CoreApplyIdentity`, revision joins in `CoreDashboardData` and receipt-based diagnostic joins. Retire the remaining raw Native delivery view after moving statistics and debug consumers. | Change resolved UID with identical JSON, lose one receiver, restart a worker, replace external rules, preserve an unrelated applied policy. |
 | Typed results through the APK | Removed `ApplyResult::phase`, delivery phase translation in `CoreSaveReply` and Kotlin phase inference for direct delivery. Retire generic feedback as localized recovery actions replace it. | Carry typed reasons, restart scope and family outcomes through Rust, RPC, UniFFI, UI, bridge and export. |
-| Retire universal command execution | Remove ordinary edit acceptance from `submit_command`, obsolete journaled phase plans, duplicate field guards and terminal lookup consumers after migrating internal callers. | Keep explicit recovery for ownership, install, grants, credentials, cleanup, leases, reset and migration. Fault-test each replacement before deletion. |
+| Field command retirement | Removed `CoreCommand::Edit`, client and FFI `submit_edit`, arbitrary boot edits, the Kotlin command wrapper and mock Save receipts. Keep the preview-only `CoreEdit` and the old disk reader. | Reject old Edit messages, exercise Save over a real socket, check explicit Import and Repair recovery. |
+| Retire universal command execution | Remove obsolete journaled phase plans, duplicate field guards and terminal lookup consumers after migrating internal callers. | Keep explicit recovery for ownership, install, grants, credentials, cleanup, leases, reset and migration. Fault-test each replacement before deletion. |
 
 ## Diagnostic self-test simplification
 

@@ -58,3 +58,31 @@ pub fn link_host_tool(directory: &std::path::Path, name: &str) {
         .unwrap_or_else(|| panic!("host tool {name} is required by this fixture"));
     symlink(executable, directory.join(name)).expect("fixture host-tool link");
 }
+
+/// A socket pathname can exist between bind and listen. Wait for a compatible
+/// RPC connection before the first command. Never retry an allocation or write.
+#[allow(dead_code)]
+pub async fn connect_ready(
+    socket: &std::path::Path,
+    child: &mut std::process::Child,
+) -> std::sync::Arc<vpnhide_core_client::CoreClient> {
+    use std::time::Duration;
+    use vpnhide_core_client::{ClientError, CoreClient};
+    let client = CoreClient::connect(socket);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!("fixture Core exited before hello: {status}");
+            }
+            match client.hello().await {
+                Ok(_) => return client,
+                Err(ClientError::Unavailable { .. }) => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                Err(error) => panic!("fixture handshake failed: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("fixture Core did not answer hello")
+}

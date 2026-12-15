@@ -1,6 +1,6 @@
 # App configuration intents
 
-> RPC49 splits direct field Saves from the durable commands described in [0006](rfcs/0006-core-state.md).
+> RPC50 splits direct field Saves from the durable commands described in [0006](rfcs/0006-core-state.md).
 
 Current 2.0 contract. [Core architecture](core-architecture.md) describes the
 privileged owner; this document covers app-local intent, drafts and feedback.

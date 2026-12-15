@@ -2,8 +2,8 @@
 use std::{fs, path::Path, sync::Arc};
 use vpnhide_core_daemon::{CoreState, Publisher, config_file, effects::EffectPaths, journal};
 use vpnhide_core_rpc::{
-    AppConfig, BaseRef, CanonicalConfig, ConfigEdit, ConfigPhase, CoreCommand, PhaseOutcome,
-    StateSnapshot, SubmitError,
+    AppConfig, BaseRef, CanonicalConfig, ConfigPhase, CoreCommand, PhaseOutcome, StateSnapshot,
+    SubmitError,
 };
 use vpnhide_migration_policy::APP_PACKAGE;
 
@@ -78,11 +78,12 @@ fn configured_apps_need_no_legacy_reader_and_keep_user_intent() {
     };
     let op = state.issue_operation_id().unwrap();
     state
-        .submit_edit_public(
+        .submit_command(
             op,
-            BaseRef { revision: 0 },
-            &ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: original.clone(),
+                cleanup_legacy: false,
             },
         )
         .unwrap();

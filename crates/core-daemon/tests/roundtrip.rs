@@ -9,9 +9,8 @@ use std::time::Duration;
 
 use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::{CoreState, Publisher, ServerHandle, serve};
-use vpnhide_core_rpc::{
-    BaseRef, CanonicalConfig, ConfigEdit, OperationId, PhaseOutcome, StateSnapshot,
-};
+use vpnhide_core_rpc::CoreCommand;
+use vpnhide_core_rpc::{BaseRef, CanonicalConfig, OperationId, PhaseOutcome, StateSnapshot};
 
 fn spawn_core(path: &std::path::Path, epoch: u64) -> (Arc<CoreState>, ServerHandle) {
     let state = CoreState::new(Publisher::new(epoch, StateSnapshot::default()));
@@ -34,14 +33,15 @@ async fn handshake_submit_get_and_state_since() {
     // A submitted edit is accepted and becomes a queryable settled operation. The config is
     // empty, so a Replace against revision 0 bootstraps it.
     let accepted = client
-        .submit_edit(
+        .submit_command(
             OperationId(1),
-            BaseRef { revision: 0 },
-            ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: CanonicalConfig {
                     debug: true,
                     ..Default::default()
                 },
+                cleanup_legacy: false,
             },
         )
         .await

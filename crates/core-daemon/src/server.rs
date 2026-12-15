@@ -484,7 +484,9 @@ impl CoreState {
             CoreCommand::PrepareSelfTargets { base } => {
                 return self.execute_self_targets(op, base, maintenance, false, admitted);
             }
-            CoreCommand::Edit { base, edit } => (base, edit, CommandSpec::default()),
+            CoreCommand::Repair { base } => {
+                (base, ConfigEdit::RepairActivation, CommandSpec::default())
+            }
             CoreCommand::SetSuperkey {
                 base,
                 remember,
@@ -1461,25 +1463,25 @@ impl CoreState {
         store.journal.has_unknown()
     }
 
-    /// Admit an edit from boot / internal callers (same path as RPC).
-    pub fn submit_edit_public(
+    /// Boot can request a bounded repair plan, never an arbitrary config edit.
+    pub(crate) fn repair_at_boot(
         &self,
         op: OperationId,
         base: BaseRef,
-        edit: &ConfigEdit,
-    ) -> Result<Accepted, SubmitError> {
-        self.submit_edit(op, base, edit)
-    }
-
-    /// Admit an internal edit with an explicit plan / Ports source (boot passes).
-    pub fn submit_edit_with(
-        &self,
-        op: OperationId,
-        base: BaseRef,
-        edit: &ConfigEdit,
         options: SubmitOptions,
     ) -> Result<Accepted, SubmitError> {
-        self.submit_edit_opts(op, base, edit, options)
+        self.call_writer(move |state| {
+            state.execute_edit_opts(
+                op,
+                base,
+                &ConfigEdit::RepairActivation,
+                SubmitOptions {
+                    automatic_repair: true,
+                    ..options
+                },
+                CommandSpec::default(),
+            )
+        })?
     }
 
     /// Publish a no-effect startup wait while PackageManager is unavailable.
@@ -2036,40 +2038,8 @@ impl CoreState {
         Some(entry.record.clone())
     }
 
-    /// Admit a typed edit against current field history and run its phase plan.
-    /// Unrelated stale fields merge; overlapping writes reject the whole edit.
-    ///
-    /// Admission failures (conflict, no config to edit, a reused id) are `Err(SubmitError)`.
-    /// An **admitted** edit returns `Ok(Accepted)` and its execution outcome — including a
-    /// phase failure — lives in the queryable [`OperationRecord`] (settled), the way the app
-    /// accepts an operation and then reports how it settled. `Persist` is the durable commit,
-    /// so only a confirmed `Persist` publishes the new config into the replica.
-    ///
-    /// When a journal is configured, intent is synced before each dispatched effect and the
-    /// settled record (plus revision) is synced afterward. Restart recovery fences unresolved
-    /// work; it does not replay effects.
-    fn submit_edit(
-        &self,
-        op: OperationId,
-        base: BaseRef,
-        edit: &ConfigEdit,
-    ) -> Result<Accepted, SubmitError> {
-        self.submit_edit_opts(op, base, edit, SubmitOptions::default())
-    }
-
-    fn submit_edit_opts(
-        &self,
-        op: OperationId,
-        base: BaseRef,
-        edit: &ConfigEdit,
-        options: SubmitOptions,
-    ) -> Result<Accepted, SubmitError> {
-        let edit = edit.clone();
-        self.call_writer(move |state| {
-            state.execute_edit_opts(op, base, &edit, options, CommandSpec::default())
-        })?
-    }
-
+    /// Execute a specialized command's private persistence and delivery plan.
+    /// Ordinary field Saves never enter this path.
     fn execute_edit_opts(
         &self,
         op: OperationId,
@@ -3324,10 +3294,8 @@ impl VpnhideCore for CoreServer {
     ) -> Result<Accepted, SubmitError> {
         let recovery = matches!(
             &command,
-            CoreCommand::Edit {
-                edit: ConfigEdit::RepairActivation,
-                ..
-            } | CoreCommand::SetSuperkey { .. }
+            CoreCommand::Repair { .. }
+                | CoreCommand::SetSuperkey { .. }
                 | CoreCommand::ClearSuperkey { .. }
                 | CoreCommand::CleanupLegacy
                 | CoreCommand::FullReset
@@ -3709,6 +3677,18 @@ mod tests {
             op: OperationId,
             command: CoreCommand,
         ) -> Result<Accepted, SubmitError> {
+            while self
+                .state
+                .engine
+                .store
+                .lock()
+                .unwrap()
+                .journal
+                .issued_through
+                < op.0
+            {
+                self.clone().allocate_operation_id(ctx).await?;
+            }
             let state = self.state.clone();
             let accepted = self.submit_command(ctx, op, command).await?;
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -3725,29 +3705,6 @@ mod tests {
             .await
             .expect("terminal receipt");
             Ok(accepted)
-        }
-
-        async fn submit_test_edit(
-            self,
-            ctx: Context,
-            op: OperationId,
-            base: BaseRef,
-            edit: ConfigEdit,
-        ) -> Result<Accepted, SubmitError> {
-            while self
-                .state
-                .engine
-                .store
-                .lock()
-                .unwrap()
-                .journal
-                .issued_through
-                < op.0
-            {
-                self.clone().allocate_operation_id(ctx).await?;
-            }
-            self.submit_test_command(ctx, op, CoreCommand::Edit { base, edit })
-                .await
         }
     }
 
@@ -3784,7 +3741,15 @@ mod tests {
     async fn submit_bootstraps_applies_conflicts_and_reports_unavailable() {
         // Submits read the Ports env; keep env-mutating tests out.
         let _env = crate::ports::test_env_lock();
-        let server = server();
+        let root = tempfile::tempdir().unwrap();
+        let server = CoreServer::new(
+            CoreState::load(
+                Publisher::new(1, Default::default()),
+                root.path().join("config.json"),
+                None,
+            )
+            .unwrap(),
+        );
         let ctx = tarpc::context::current;
         let toggle = |f| ConfigEdit::Toggle {
             field: f,
@@ -3794,23 +3759,32 @@ mod tests {
         // No config yet: a non-Replace edit is Unavailable.
         let unavailable = server
             .clone()
-            .submit_test_edit(
+            .save(
                 ctx(),
-                OperationId(1),
-                BaseRef { revision: 0 },
-                toggle(ConfigToggle::Debug),
+                vpnhide_core_rpc::SaveRequest {
+                    epoch: 1,
+                    base: BaseRef { revision: 0 },
+                    edit: toggle(ConfigToggle::Debug),
+                },
             )
             .await;
-        assert!(matches!(unavailable, Err(SubmitError::Unavailable)));
+        assert!(matches!(
+            unavailable,
+            Err(vpnhide_core_rpc::SaveError::Refused(
+                SubmitError::Unavailable
+            ))
+        ));
 
         // Replace bootstraps the config against revision 0, and is a queryable settled op.
-        let bootstrap = ConfigEdit::Replace {
+        let bootstrap = CoreCommand::Import {
+            base: BaseRef { revision: 0 },
+            cleanup_legacy: false,
             config: CanonicalConfig::default(),
         };
         assert_eq!(
             server
                 .clone()
-                .submit_test_edit(ctx(), OperationId(2), BaseRef { revision: 0 }, bootstrap)
+                .submit_test_command(ctx(), OperationId(2), bootstrap)
                 .await
                 .expect("accepted")
                 .op,
@@ -3827,11 +3801,13 @@ mod tests {
         assert!(
             server
                 .clone()
-                .submit_test_edit(
+                .save(
                     ctx(),
-                    OperationId(3),
-                    BaseRef { revision: 1 },
-                    toggle(ConfigToggle::Debug)
+                    vpnhide_core_rpc::SaveRequest {
+                        epoch: 1,
+                        base: BaseRef { revision: 1 },
+                        edit: toggle(ConfigToggle::Debug)
+                    }
                 )
                 .await
                 .is_ok()
@@ -3840,14 +3816,21 @@ mod tests {
         // A base from before the Replace conflicts on the broad settings domain.
         let stale = server
             .clone()
-            .submit_test_edit(
+            .save(
                 ctx(),
-                OperationId(4),
-                BaseRef { revision: 0 },
-                toggle(ConfigToggle::AutoHideName),
+                vpnhide_core_rpc::SaveRequest {
+                    epoch: 1,
+                    base: BaseRef { revision: 0 },
+                    edit: toggle(ConfigToggle::AutoHideName),
+                },
             )
             .await;
-        assert!(matches!(stale, Err(SubmitError::Conflict { .. })));
+        assert!(matches!(
+            stale,
+            Err(vpnhide_core_rpc::SaveError::Refused(
+                SubmitError::Conflict { .. }
+            ))
+        ));
     }
 
     #[tokio::test]
@@ -3855,16 +3838,25 @@ mod tests {
     async fn field_level_allows_unrelated_edits_and_rejects_same_field() {
         // Submits read the Ports env; keep env-mutating tests out.
         let _env = crate::ports::test_env_lock();
-        let server = server();
+        let root = tempfile::tempdir().unwrap();
+        let server = CoreServer::new(
+            CoreState::load(
+                Publisher::new(1, Default::default()),
+                root.path().join("config.json"),
+                None,
+            )
+            .unwrap(),
+        );
         let ctx = tarpc::context::current;
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(1),
-                BaseRef { revision: 0 },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef { revision: 0 },
                     config: CanonicalConfig::default(),
+                    cleanup_legacy: false,
                 },
             )
             .await
@@ -3872,13 +3864,15 @@ mod tests {
         // Two clients both at revision 1: unrelated fields merge.
         server
             .clone()
-            .submit_test_edit(
+            .save(
                 ctx(),
-                OperationId(2),
-                BaseRef { revision: 1 },
-                ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: true,
+                vpnhide_core_rpc::SaveRequest {
+                    epoch: 1,
+                    base: BaseRef { revision: 1 },
+                    edit: ConfigEdit::Toggle {
+                        field: ConfigToggle::Debug,
+                        enabled: true,
+                    },
                 },
             )
             .await
@@ -3886,14 +3880,16 @@ mod tests {
         assert!(
             server
                 .clone()
-                .submit_test_edit(
+                .save(
                     ctx(),
-                    OperationId(3),
-                    BaseRef { revision: 1 },
-                    ConfigEdit::Toggle {
-                        field: ConfigToggle::AutoHideName,
-                        enabled: true,
-                    },
+                    vpnhide_core_rpc::SaveRequest {
+                        epoch: 1,
+                        base: BaseRef { revision: 1 },
+                        edit: ConfigEdit::Toggle {
+                            field: ConfigToggle::AutoHideName,
+                            enabled: true,
+                        }
+                    }
                 )
                 .await
                 .is_ok(),
@@ -3902,28 +3898,31 @@ mod tests {
         // Same field with a stale base conflicts.
         let conflict = server
             .clone()
-            .submit_test_edit(
+            .save(
                 ctx(),
-                OperationId(4),
-                BaseRef { revision: 1 },
-                ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: false,
+                vpnhide_core_rpc::SaveRequest {
+                    epoch: 1,
+                    base: BaseRef { revision: 1 },
+                    edit: ConfigEdit::Toggle {
+                        field: ConfigToggle::Debug,
+                        enabled: false,
+                    },
                 },
             )
             .await;
         assert!(matches!(
             conflict,
-            Err(SubmitError::Conflict { field }) if field == "debug"
+            Err(vpnhide_core_rpc::SaveError::Refused(SubmitError::Conflict { field })) if field == "debug"
         ));
         // Replace against a stale base conflicts broadly.
         let replace_conflict = server
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(5),
-                BaseRef { revision: 1 },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef { revision: 1 },
                     config: CanonicalConfig::default(),
+                    cleanup_legacy: false,
                 },
             )
             .await;
@@ -3970,12 +3969,13 @@ mod tests {
         let ctx = tarpc::context::current;
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(1),
-                BaseRef { revision: 0 },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef { revision: 0 },
                     config: CanonicalConfig::default(),
+                    cleanup_legacy: false,
                 },
             )
             .await
@@ -4016,14 +4016,15 @@ mod tests {
         // A Replace against the new revision bootstraps again.
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(4),
-                BaseRef {
-                    revision: before + 1,
-                },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef {
+                        revision: before + 1,
+                    },
                     config: CanonicalConfig::default(),
+                    cleanup_legacy: false,
                 },
             )
             .await
@@ -4084,12 +4085,13 @@ mod tests {
         };
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(1),
-                BaseRef { revision: 0 },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef { revision: 0 },
                     config: cfg.clone(),
+                    cleanup_legacy: false,
                 },
             )
             .await
@@ -4099,11 +4101,12 @@ mod tests {
         let rev = published.snapshot.config_revision;
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(2),
-                BaseRef { revision: rev },
-                ConfigEdit::RepairActivation,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: rev },
+                },
             )
             .await
             .unwrap();
@@ -4196,11 +4199,14 @@ esac
         );
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(1),
-                BaseRef { revision: 0 },
-                ConfigEdit::Replace { config: cfg },
+                CoreCommand::Import {
+                    base: BaseRef { revision: 0 },
+                    config: cfg,
+                    cleanup_legacy: false,
+                },
             )
             .await
             .unwrap();
@@ -4311,15 +4317,16 @@ esac
         let ctx = tarpc::context::current;
         let result = server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(1),
-                BaseRef { revision: 0 },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef { revision: 0 },
                     config: CanonicalConfig {
                         debug: true,
                         ..Default::default()
                     },
+                    cleanup_legacy: false,
                 },
             )
             .await;
@@ -4364,12 +4371,14 @@ esac
             debug: true,
             ..Default::default()
         };
-        let replace = ConfigEdit::Replace {
+        let replace = CoreCommand::Import {
+            base: BaseRef { revision: 0 },
+            cleanup_legacy: false,
             config: cfg.clone(),
         };
         server
             .clone()
-            .submit_test_edit(ctx(), OperationId(1), BaseRef { revision: 0 }, replace)
+            .submit_test_command(ctx(), OperationId(1), replace)
             .await
             .expect("accepted");
         assert!(
@@ -4394,13 +4403,15 @@ esac
         assert!(
             server2
                 .clone()
-                .submit_test_edit(
+                .save(
                     ctx(),
-                    OperationId(2),
-                    BaseRef { revision: 1 },
-                    ConfigEdit::Toggle {
-                        field: ConfigToggle::AutoHideName,
-                        enabled: true
+                    vpnhide_core_rpc::SaveRequest {
+                        epoch: 2,
+                        base: BaseRef { revision: 1 },
+                        edit: ConfigEdit::Toggle {
+                            field: ConfigToggle::AutoHideName,
+                            enabled: true
+                        }
                     }
                 )
                 .await
@@ -4426,7 +4437,9 @@ esac
         )
         .unwrap();
         let server = CoreServer::new(state);
-        let replace = ConfigEdit::Replace {
+        let replace = CoreCommand::Import {
+            base: BaseRef { revision: 0 },
+            cleanup_legacy: false,
             config: CanonicalConfig {
                 debug: true,
                 ..Default::default()
@@ -4434,12 +4447,7 @@ esac
         };
         server
             .clone()
-            .submit_test_edit(
-                ctx(),
-                OperationId(10),
-                BaseRef { revision: 0 },
-                replace.clone(),
-            )
+            .submit_test_command(ctx(), OperationId(10), replace.clone())
             .await
             .expect("accepted");
         assert!(journal_path.exists());
@@ -4466,7 +4474,7 @@ esac
         assert_eq!(
             server2
                 .clone()
-                .submit_test_edit(ctx(), OperationId(10), BaseRef { revision: 0 }, replace)
+                .submit_test_command(ctx(), OperationId(10), replace)
                 .await
                 .expect("deduped")
                 .op,
@@ -4474,13 +4482,11 @@ esac
         );
         // Same id + different content → rejected.
         let reused = server2
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(10),
-                BaseRef { revision: 1 },
-                ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: false,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: 1 },
                 },
             )
             .await;
@@ -4567,19 +4573,21 @@ esac
             PhaseOutcome::Unknown,
             "Running Native must become Unknown, not Confirmed"
         );
-        // New edits are blocked while uncertainty remains.
-        let blocked = server
-            .submit_test_edit(
+        // Independent fields can be saved without replaying Native.
+        let saved = server
+            .save(
                 ctx(),
-                OperationId(43),
-                BaseRef { revision: 1 },
-                ConfigEdit::Toggle {
-                    field: ConfigToggle::AutoHideName,
-                    enabled: true,
+                vpnhide_core_rpc::SaveRequest {
+                    epoch: 9,
+                    base: BaseRef { revision: 1 },
+                    edit: ConfigEdit::Toggle {
+                        field: ConfigToggle::AutoHideName,
+                        enabled: true,
+                    },
                 },
             )
             .await;
-        assert!(matches!(blocked, Err(SubmitError::Unavailable)));
+        assert!(saved.is_ok(), "{saved:?}");
         // Journal on disk should no longer say Running after fencing write-back.
         let on_disk = journal::read(&journal_path).unwrap();
         assert_eq!(
@@ -4590,7 +4598,7 @@ esac
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
-    async fn journal_revision_continues_across_restarts() {
+    async fn field_save_survives_restart_without_its_revision_becoming_a_durable_id() {
         // Submits read the Ports env; keep env-mutating tests out.
         let _env = crate::ports::test_env_lock();
         let dir = tempfile::tempdir().unwrap();
@@ -4608,31 +4616,35 @@ esac
         let server = CoreServer::new(state);
         server
             .clone()
-            .submit_test_edit(
+            .submit_test_command(
                 ctx(),
                 OperationId(1),
-                BaseRef { revision: 0 },
-                ConfigEdit::Replace {
+                CoreCommand::Import {
+                    base: BaseRef { revision: 0 },
                     config: CanonicalConfig::default(),
+                    cleanup_legacy: false,
                 },
             )
             .await
             .unwrap();
         server
             .clone()
-            .submit_test_edit(
+            .save(
                 ctx(),
-                OperationId(2),
-                BaseRef { revision: 1 },
-                ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: true,
+                vpnhide_core_rpc::SaveRequest {
+                    epoch: 1,
+                    base: BaseRef { revision: 1 },
+                    edit: ConfigEdit::Toggle {
+                        field: ConfigToggle::Debug,
+                        enabled: true,
+                    },
                 },
             )
             .await
             .unwrap();
 
-        // Without a journal, load would reconstruct revision=1; with a journal it continues at 2.
+        assert_eq!(server.state.config_revision(), 2);
+        // A field revision is scoped to the old epoch. The file remains authoritative.
         let restarted = CoreState::load_with_journal(
             Publisher::new(2, StateSnapshot::default()),
             config_path,
@@ -4641,6 +4653,8 @@ esac
         )
         .unwrap();
         let published = CoreServer::new(restarted).state_since(ctx(), 0, 0).await;
-        assert_eq!(published.snapshot.config_revision, 2);
+        assert_eq!(published.snapshot.config_revision, 1);
+        assert!(published.snapshot.config.unwrap().debug);
+        assert_eq!(published.snapshot.operations.len(), 1);
     }
 }

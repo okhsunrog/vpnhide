@@ -11,9 +11,10 @@ use std::time::Duration;
 
 use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::config_file;
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
-    BaseRef, CanonicalConfig, ConfigEdit, ConfigPhase, NativeBackend, NativeBootOutcome,
-    OperationId, PhaseOutcome, SelectionMode,
+    BaseRef, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome, OperationId,
+    PhaseOutcome, SelectionMode,
 };
 
 struct CoreProcess(Child);
@@ -103,17 +104,7 @@ printf '%s\n' "$VPNHIDE_TEST_KPM"
             .spawn()
             .unwrap(),
     );
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() {
-            assert!(
-                child.0.try_wait().unwrap().is_none(),
-                "core exited before binding"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("core bound its socket");
+    let client = common::connect_ready(&socket, &mut child.0).await;
     // Selection and loading happened at startup, before any edit.
     if case.expect_insmod {
         let args = fs::read_to_string(&args_path).unwrap();
@@ -128,17 +119,16 @@ printf '%s\n' "$VPNHIDE_TEST_KPM"
     } else {
         assert!(!args_path.exists(), "core must not insmod");
     }
-    let client = CoreClient::connect(&socket);
     common::reserve_operation_ids(&client, 1).await;
-    client.hello().await.unwrap();
     let mut candidate = initial.clone();
     candidate.debug = true;
     let admission = client
-        .submit_edit(
+        .submit_command(
             OperationId(1),
-            BaseRef { revision: 1 },
-            ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 1 },
                 config: candidate.clone(),
+                cleanup_legacy: false,
             },
         )
         .await

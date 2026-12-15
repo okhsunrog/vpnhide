@@ -128,7 +128,7 @@ pub const ROOT_SNAPSHOT_MAX_RUNTIME: Duration = Duration::from_secs(35);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OperationId(pub u64);
 
-/// Core owns composition, ordering and durable receipts for every privileged command.
+/// Only commands requiring dedicated recovery enter the durable command lane.
 /// Secret values exist only in the submitted request and the command worker's memory.
 /// A submitted SetSuperkey is recovered with get_operation; resubmission refuses
 /// IdReused because durable storage intentionally has no secret payload verifier.
@@ -148,9 +148,9 @@ pub enum CoreCommand {
         base: BaseRef,
         request: CoreReplacementRequest,
     },
-    Edit {
+    /// Explicit repair has no configuration payload. Field edits use SaveRequest.
+    Repair {
         base: BaseRef,
-        edit: ConfigEdit,
     },
     SetSuperkey {
         base: BaseRef,
@@ -1205,7 +1205,7 @@ mod tests {
         }
 
         #[test]
-        fn submit_edit_arguments_and_result() {
+        fn config_edit_and_durable_admission_types() {
             let edits = [
                 ConfigEdit::Batch {
                     edits: vec![ConfigEdit::Toggle {
@@ -1324,13 +1324,19 @@ mod tests {
         }
 
         #[test]
+        fn field_edits_cannot_enter_the_durable_command_lane() {
+            let legacy = serde_json::json!({
+                "kind":"edit", "base":{"revision":1},
+                "edit":{"toggle":{"field":"debug","enabled":true}}
+            });
+            assert!(serde_json::from_value::<CoreCommand>(legacy).is_err());
+        }
+
+        #[test]
         fn command_and_lease_arguments_and_results() {
             let base = BaseRef { revision: 7 };
             for command in [
-                CoreCommand::Edit {
-                    base,
-                    edit: ConfigEdit::RepairActivation,
-                },
+                CoreCommand::Repair { base },
                 CoreCommand::SetSuperkey {
                     base,
                     remember: false,

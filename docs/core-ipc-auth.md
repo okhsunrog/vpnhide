@@ -100,7 +100,7 @@ reports or native-step requests inconsistent with the issued assignment.
   single reducer owns current/last-good publication, fencing generations, request
   success/failure order, epochs and revisions.
   Disconnect withdraws current evidence; reconnection retries reads, not writes.
-- RPC49 sends ordinary field batches through `save` with an epoch and base
+- RPC50 sends ordinary field batches through `save` with an epoch and base
   revision. No durable ID is allocated for Save. A lost response uses a
   writer barrier and current-state read, without resubmitting the edit.
 - Explicit repair, import, bootstrap, credentials, cleanup, reset and other
@@ -131,7 +131,7 @@ same peercred-authenticated socket:
   `vpnhide-core probe …` child; no shell); there is no way to pass a command. The kernel log is cleared (`klogctl`) only when `clear_dmesg` is set. Output up to 64 KiB is inline;
   larger output and artifacts are written to `<app data dir>/vpnhide-core-export/`, owned
   by the app uid (0600/0700) with the dir's SELinux label, and the report carries paths.
-- `submit_command(op, CoreCommand)` admits edits, `SetSuperkey`, `ClearSuperkey`,
+- `submit_command(op, CoreCommand)` admits `Repair`, `SetSuperkey`, `ClearSuperkey`,
   import with optional legacy cleanup, cleanup and FullReset. Privileged effect
   phases require the service's `VPNHIDE_ROOT_EFFECTS=1`. Credentials are never
   journaled; the journal stores non-secret metadata and phase outcomes.

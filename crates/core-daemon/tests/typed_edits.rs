@@ -2,6 +2,7 @@
 //! unrelated canonical domains. Test admission, persistence and restart together.
 
 use vpnhide_core_daemon::{CoreState, Publisher};
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
     BaseRef, CanonicalConfig, ConfigEdit, ConfigToggle, OperationId, PhaseOutcome, StateSnapshot,
     SubmitError,
@@ -26,26 +27,25 @@ fn a_batch_commits_once_merges_unrelated_edits_and_survives_restart() {
         .unwrap()
     };
     let state = load(1);
-    for _ in 0..4 {
-        state.issue_operation_id().unwrap();
-    }
+    let id = state.issue_operation_id().unwrap();
     state
-        .submit_edit_public(
-            OperationId(1),
-            BaseRef { revision: 0 },
-            &ConfigEdit::Replace {
+        .submit_command(
+            id,
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: CanonicalConfig::default(),
+                cleanup_legacy: false,
             },
         )
         .unwrap();
     let base = BaseRef { revision: 1 };
-    // Another client changes a field the editor has not touched.
+    let request = |edit| vpnhide_core_rpc::SaveRequest {
+        epoch: 1,
+        base,
+        edit,
+    };
     state
-        .submit_edit_public(
-            OperationId(2),
-            base,
-            &toggle(ConfigToggle::AutoHideName, true),
-        )
+        .save(request(toggle(ConfigToggle::AutoHideName, true)))
         .unwrap();
     let edit = ConfigEdit::Batch {
         edits: vec![
@@ -53,9 +53,7 @@ fn a_batch_commits_once_merges_unrelated_edits_and_survives_restart() {
             toggle(ConfigToggle::RememberSuperkey, true),
         ],
     };
-    state
-        .submit_edit_public(OperationId(3), base, &edit)
-        .unwrap();
+    state.save(request(edit.clone())).unwrap();
     assert_eq!(
         state.config_revision(),
         3,
@@ -66,33 +64,31 @@ fn a_batch_commits_once_merges_unrelated_edits_and_survives_restart() {
     assert!(value.debug && value.settings.remember_superkey && value.settings.auto_hide_vpn_name);
     assert!(current.operations_in_flight.is_empty());
     assert!(!current.mutation_held);
-    drop(state);
-
+    assert_eq!(current.operations.len(), 1);
+    assert!(matches!(
+        state.save(request(ConfigEdit::Batch {
+            edits: vec![
+                toggle(ConfigToggle::Debug, false),
+                toggle(ConfigToggle::AutoHideServices, false)
+            ]
+        })),
+        Err(vpnhide_core_rpc::SaveError::Refused(
+            SubmitError::Conflict { .. }
+        ))
+    ));
+    state.shutdown();
     let restarted = load(2);
-    restarted
-        .submit_edit_public(OperationId(3), base, &edit)
-        .expect("same original request queries the durable receipt");
-    assert_eq!(restarted.config_revision(), 3);
+    assert!(matches!(
+        restarted.save(request(edit)),
+        Err(vpnhide_core_rpc::SaveError::Refused(
+            SubmitError::Conflict { .. }
+        ))
+    ));
+    assert_eq!(restarted.snapshot().operations.len(), 1);
     assert_eq!(
-        restarted
-            .get_operation_record(OperationId(3))
-            .unwrap()
-            .settled,
+        restarted.get_operation_record(id).unwrap().settled,
         Some(PhaseOutcome::Confirmed)
     );
-    assert!(matches!(
-        restarted.submit_edit_public(
-            OperationId(4),
-            base,
-            &ConfigEdit::Batch {
-                edits: vec![
-                    toggle(ConfigToggle::Debug, false),
-                    toggle(ConfigToggle::AutoHideServices, false),
-                ],
-            }
-        ),
-        Err(SubmitError::Conflict { .. })
-    ));
     let after = restarted.publisher.current().snapshot.config.unwrap();
     assert!(
         after.debug && after.settings.auto_hide_vpn_services,
@@ -111,13 +107,27 @@ fn a_batch_cannot_hide_import_repair_or_nested_batches() {
         ConfigEdit::Batch { edits: Vec::new() },
     ];
     for edit in broad {
+        if !matches!(edit, ConfigEdit::Batch { .. }) {
+            assert!(matches!(
+                state.save(vpnhide_core_rpc::SaveRequest {
+                    epoch: 1,
+                    base: BaseRef { revision: 0 },
+                    edit: edit.clone(),
+                }),
+                Err(vpnhide_core_rpc::SaveError::Refused(
+                    SubmitError::Rejected { .. }
+                ))
+            ));
+        }
         assert!(matches!(
-            state.submit_edit_public(
-                state.issue_operation_id().unwrap(),
-                BaseRef { revision: 0 },
-                &ConfigEdit::Batch { edits: vec![edit] },
-            ),
-            Err(SubmitError::Rejected { .. })
+            state.save(vpnhide_core_rpc::SaveRequest {
+                epoch: 1,
+                base: BaseRef { revision: 0 },
+                edit: ConfigEdit::Batch { edits: vec![edit] }
+            }),
+            Err(vpnhide_core_rpc::SaveError::Refused(
+                SubmitError::Rejected { .. }
+            ))
         ));
     }
     assert_eq!(state.config_revision(), 0);
@@ -131,14 +141,15 @@ fn direct_rpc_import_cannot_bypass_canonical_schema_validation() {
         state.issue_operation_id().unwrap();
     }
     assert!(matches!(
-        state.submit_edit_public(
+        state.submit_command(
             OperationId(1),
-            BaseRef { revision: 0 },
-            &ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: CanonicalConfig {
                     version: 2,
                     ..CanonicalConfig::default()
                 },
+                cleanup_legacy: false
             }
         ),
         Err(SubmitError::Rejected { .. })
@@ -173,10 +184,13 @@ fn oversized_normalized_config_is_rejected_before_persist_and_on_load() {
     .unwrap();
     let id = state.issue_operation_id().unwrap();
     assert!(matches!(
-        state.submit_edit_public(
+        state.submit_command(
             id,
-            BaseRef { revision: 0 },
-            &ConfigEdit::Replace { config: candidate }
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
+                config: candidate,
+                cleanup_legacy: false
+            }
         ),
         Err(SubmitError::Rejected { .. })
     ));

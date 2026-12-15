@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use vpnhide_core_daemon::diagnostics::{EXPORT_DIR_NAME, ProbeEnv};
 use vpnhide_core_daemon::logcat_session::{EXPORT_PREFIX, RecorderConfig};
 use vpnhide_core_daemon::{CoreState, Publisher};
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
     BaseRef, CanonicalConfig, ConfigEdit, ConfigToggle, LogcatAutoStopReason, LogcatDebugRestore,
     LogcatRecordingError, LogcatSessionId, LogcatSessionState, LogcatSessionStatus, StateSnapshot,
@@ -95,9 +96,29 @@ fn edit(state: &CoreState, edit: ConfigEdit) {
     let base = BaseRef {
         revision: state.config_revision(),
     };
-    state
-        .submit_edit_public(state.issue_operation_id().unwrap(), base, &edit)
-        .unwrap();
+    match edit {
+        ConfigEdit::Replace { config } => {
+            state
+                .submit_command(
+                    state.issue_operation_id().unwrap(),
+                    CoreCommand::Import {
+                        base,
+                        config,
+                        cleanup_legacy: false,
+                    },
+                )
+                .unwrap();
+        }
+        _ => {
+            state
+                .save(vpnhide_core_rpc::SaveRequest {
+                    epoch: state.publisher.epoch(),
+                    base,
+                    edit,
+                })
+                .unwrap();
+        }
+    }
 }
 
 fn bootstrap(state: &CoreState, debug: bool, debug_switch: bool) {

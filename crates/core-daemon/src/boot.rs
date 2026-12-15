@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use vpnhide_core_rpc::{BaseRef, ConfigEdit, OperationId, PhaseOutcome, PortsSource, SubmitError};
+use vpnhide_core_rpc::{BaseRef, OperationId, PhaseOutcome, PortsSource, SubmitError};
 
 use crate::operation::PlanKind;
 use crate::server::{CoreState, SubmitOptions};
@@ -278,15 +278,7 @@ pub fn reapply_with(state: &CoreState, options: SubmitOptions) -> BootApplyRepor
             };
         }
     };
-    match state.submit_edit_with(
-        op,
-        BaseRef { revision },
-        &ConfigEdit::RepairActivation,
-        SubmitOptions {
-            automatic_repair: true,
-            ..options
-        },
-    ) {
+    match state.repair_at_boot(op, BaseRef { revision }, options) {
         Ok(_) => {
             let record = state.get_operation_record(op);
             let settled = record

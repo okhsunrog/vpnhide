@@ -176,11 +176,10 @@ fn cancellation_after_writer_start_cannot_revoke_admission() {
         .engine
         .submit(
             id,
-            CoreCommand::Edit {
+            CoreCommand::Import {
                 base: BaseRef { revision: 0 },
-                edit: ConfigEdit::Replace {
-                    config: CanonicalConfig::default(),
-                },
+                config: CanonicalConfig::default(),
+                cleanup_legacy: false,
             },
             ticket.clone(),
             None,
@@ -245,11 +244,10 @@ fn preparation_time_does_not_consume_queue_budget_and_cancellation_still_fences_
     assert_eq!(
         state.engine.submit(
             id,
-            CoreCommand::Edit {
+            CoreCommand::Import {
                 base: BaseRef { revision: 0 },
-                edit: ConfigEdit::Replace {
-                    config: CanonicalConfig::default()
-                }
+                config: CanonicalConfig::default(),
+                cleanup_legacy: false
             },
             ticket,
             None,
@@ -275,14 +273,15 @@ fn preparation_time_does_not_consume_queue_budget_and_cancellation_still_fences_
         assert_eq!(
             state.engine.submit(
                 id,
-                CoreCommand::Edit {
+                CoreCommand::Import {
                     base: BaseRef {
                         revision: state.config_revision()
                     },
-                    edit: ConfigEdit::Toggle {
-                        field: vpnhide_core_rpc::ConfigToggle::DebugSwitch,
-                        enabled: true
-                    }
+                    config: CanonicalConfig {
+                        debug_switch: true,
+                        ..Default::default()
+                    },
+                    cleanup_legacy: false
                 },
                 ticket,
                 None,

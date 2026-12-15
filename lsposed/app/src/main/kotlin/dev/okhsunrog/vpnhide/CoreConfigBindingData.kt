@@ -74,7 +74,7 @@ internal fun coreEdit(edits: List<CanonicalEdit>): CoreEdit {
     return CoreEdit.Batch(edits.map(::coreFieldEdit))
 }
 
-private fun coreFieldEdit(edit: CanonicalEdit): CoreFieldEdit =
+internal fun coreFieldEdit(edit: CanonicalEdit): CoreFieldEdit =
     when (edit) {
         is CanonicalEdit.Toggle -> CoreFieldEdit.Toggle(edit.field.toCore(), edit.enabled)
         is CanonicalEdit.SettingSet -> CoreFieldEdit.SettingSet(edit.field.toCore(), edit.values.sorted())

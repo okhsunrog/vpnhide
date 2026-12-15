@@ -720,7 +720,7 @@ fn explicit_bootstrap_readback_keeps_unknown_and_exposure_and_requires_exact_cur
 
 #[test]
 fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
-    use vpnhide_core_rpc::{ConfigEdit, CoreCommand};
+    use vpnhide_core_rpc::CoreCommand;
     let (root, state, _env, _paths) = ready_bootstrap();
     bootstrap(&state, &_env).unwrap();
     state
@@ -733,9 +733,8 @@ fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
         .as_mut()
         .unwrap()
         .outcome = PhaseOutcome::Unknown;
-    let command = CoreCommand::Edit {
+    let command = CoreCommand::Repair {
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::RepairActivation,
     };
     for operation in [OperationId(0), OperationId(1000)] {
         assert_eq!(
@@ -746,9 +745,8 @@ fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
         );
     }
     let operation = state.issue_operation_id().unwrap();
-    let future = CoreCommand::Edit {
+    let future = CoreCommand::Repair {
         base: BaseRef { revision: u64::MAX },
-        edit: ConfigEdit::RepairActivation,
     };
     assert!(matches!(
         state.prepare_bootstrap_recovery(operation, &future),

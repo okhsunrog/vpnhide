@@ -20,7 +20,7 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC49, journal21 with older readers. New releases will follow
+  RPC50, journal21 with older readers. New releases will follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica
@@ -115,9 +115,10 @@ authorize an empty replacement. See [observation inputs](../crates/core-daemon/s
   [Boot](../crates/core-daemon/src/boot.rs) allows persistence-only self-target
   preparation and independent Ports under a managed Native hold. Other failed
   prerequisites can still stop startup.
-- The older command endpoint still accepts journaled edits for internal and
-  compatibility callers. Its retirement must preserve reset, startup, logging
-  restoration, migration, update and Zygisk evidence.
+- RPC50 removes the durable `Edit` command. `Repair` takes a base revision
+  without any editable payload. `Import` is the explicit broad replacement.
+  The old journal entry format stays readable for recovery. The internal phase
+  executor still serves specialized commands and startup.
 
 ### Save write cost
 

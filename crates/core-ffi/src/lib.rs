@@ -111,21 +111,6 @@ impl CoreSession {
                 reason: error.into(),
             })
     }
-    pub async fn submit_edit(
-        &self,
-        op: u64,
-        base_revision: u64,
-        edit: CoreEdit,
-    ) -> Result<SubmitReply, CoreError> {
-        self.submit_command(
-            op,
-            CoreCommand::Edit {
-                base_revision,
-                edit,
-            },
-        )
-        .await
-    }
     pub async fn submit_command(
         &self,
         op: u64,

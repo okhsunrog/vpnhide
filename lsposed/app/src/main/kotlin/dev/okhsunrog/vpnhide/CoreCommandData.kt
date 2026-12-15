@@ -2,9 +2,8 @@ package dev.okhsunrog.vpnhide
 
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
 import uniffi.vpnhide_core_ffi.CoreCommand
-import uniffi.vpnhide_core_ffi.CoreEdit
 
-/** Resolve app intent to one durable command; composition and recovery stay in core. */
+/** Select a specialized command. Without one, the coordinator saves the field batch directly. */
 internal fun coreCommand(
     base: Long,
     mutation: CanonicalMutation,
@@ -54,8 +53,7 @@ internal fun coreCommand(
         null -> {
             when {
                 intent.edits.any { it is CanonicalEdit.Replace } -> CoreCommand.Import(revision, intent.candidate.toCore(), false)
-                intent.edits.isNotEmpty() -> CoreCommand.Edit(revision, coreEdit(intent.edits))
-                mutation.forceActivation -> CoreCommand.Edit(revision, CoreEdit.RepairActivation)
+                intent.edits.isEmpty() && mutation.forceActivation -> CoreCommand.Repair(revision)
                 else -> null
             }
         }

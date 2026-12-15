@@ -653,13 +653,7 @@ fn recovery_admission_matches_unresolved_manager_after_restart() {
             revision: snapshot.config_revision,
         };
         for (action, command) in [
-            (
-                RecoveryAction::Repair,
-                CoreCommand::Edit {
-                    base,
-                    edit: ConfigEdit::RepairActivation,
-                },
-            ),
+            (RecoveryAction::Repair, CoreCommand::Repair { base }),
             (RecoveryAction::FullReset, CoreCommand::FullReset),
             (RecoveryAction::Cleanup, CoreCommand::CleanupLegacy),
             (

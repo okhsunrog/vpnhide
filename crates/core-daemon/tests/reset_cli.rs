@@ -2,6 +2,7 @@
 mod common;
 use std::{fs, path::Path, time::Duration};
 use vpnhide_core_daemon::{CoreState, Publisher, auth, effects::EffectPaths, serve_with_allowlist};
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{CanonicalConfig, StateSnapshot};
 use vpnhide_maintenance_model::{ResetReply, ResetStatus};
 fn cli(action: &str, op: Option<u64>, socket: &Path) -> ResetReply {
@@ -105,13 +106,14 @@ async fn reset_cli_uses_existing_writer_and_preserves_journal_and_module_install
     let client = vpnhide_core_client::CoreClient::connect(&socket);
     let edit = client.allocate_operation_id().await.unwrap().unwrap();
     client
-        .submit_edit(
+        .submit_command(
             edit,
-            vpnhide_core_rpc::BaseRef {
-                revision: state.config_revision(),
-            },
-            vpnhide_core_rpc::ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: vpnhide_core_rpc::BaseRef {
+                    revision: state.config_revision(),
+                },
                 config: CanonicalConfig::default(),
+                cleanup_legacy: false,
             },
         )
         .await

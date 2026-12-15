@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::config_file;
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
-    AppConfig, BaseRef, CanonicalConfig, ConfigEdit, ConfigPhase, NativeBackend, NativeBootOutcome,
-    NativeRole, OperationId, PhaseOutcome, SubmitError,
+    AppConfig, BaseRef, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome, NativeRole,
+    OperationId, PhaseOutcome, SubmitError,
 };
 
 const CAPACITY: usize = 160;
@@ -135,20 +136,8 @@ async fn start_with_preference(
             .spawn()
             .unwrap(),
     );
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() {
-            assert!(
-                child.0.try_wait().unwrap().is_none(),
-                "core exited before binding"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("core bound its socket");
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 2).await;
-    client.hello().await.unwrap();
     Harness {
         _dir: dir,
         _child: child,
@@ -163,21 +152,27 @@ async fn an_over_capacity_save_is_refused_and_writes_nothing() {
     let installed = CAPACITY + 10;
     let h = start(&CanonicalConfig::default(), installed).await;
 
-    // A config that fits is applied normally.
+    use vpnhide_core_rpc::{
+        ApplyState, ConfigEdit, SaveError, SaveRequest, config_edit::diff_fields,
+    };
+    let epoch = h.client.hello().await.unwrap();
     let fits = config_with(5);
-    h.client
-        .submit_edit(
-            OperationId(1),
-            BaseRef { revision: 1 },
-            ConfigEdit::Replace {
-                config: fits.clone(),
+    let saved = h
+        .client
+        .save(SaveRequest {
+            epoch,
+            base: BaseRef { revision: 1 },
+            edit: ConfigEdit::Batch {
+                edits: diff_fields(&CanonicalConfig::default(), &fits),
             },
-        )
+        })
         .await
         .unwrap()
         .unwrap();
-    let record = common::settled(&h.client, OperationId(1)).await;
-    assert_eq!(record.settled, Some(PhaseOutcome::Confirmed));
+    assert!(
+        matches!(saved.native,Some(ApplyState::Applied(id)) if id.backend==NativeBackend::Builtin)
+    );
+    assert_eq!(saved.revision, 2);
     let applied_wire = fs::read_to_string(&h.ctl).unwrap();
     assert!(
         applied_wire.starts_with("vpnhide 2 config\n"),
@@ -188,16 +183,16 @@ async fn an_over_capacity_save_is_refused_and_writes_nothing() {
     // One that does not fit is refused at Save, typed, with what to deselect.
     let refused = h
         .client
-        .submit_edit(
-            OperationId(2),
-            BaseRef { revision },
-            ConfigEdit::Replace {
-                config: config_with(installed),
+        .save(SaveRequest {
+            epoch,
+            base: BaseRef { revision },
+            edit: ConfigEdit::Batch {
+                edits: diff_fields(&fits, &config_with(installed)),
             },
-        )
+        })
         .await
         .unwrap();
-    let Err(SubmitError::NativeCapacityExceeded(report)) = refused else {
+    let Err(SaveError::Refused(SubmitError::NativeCapacityExceeded(report))) = refused else {
         panic!("expected a capacity refusal, got {refused:?}");
     };
     assert_eq!(report.capacity as usize, CAPACITY);
@@ -216,6 +211,7 @@ async fn an_over_capacity_save_is_refused_and_writes_nothing() {
     let published = h.client.current().await.unwrap();
     assert_eq!(published.snapshot.config_revision, revision);
     assert_eq!(published.snapshot.config, Some(fits));
+    assert!(published.snapshot.operations.is_empty());
     assert_eq!(h.client.get_operation(OperationId(2)).await.unwrap(), None);
 }
 
@@ -227,10 +223,11 @@ async fn repair_of_an_over_capacity_config_reports_it_and_writes_nothing() {
     let revision = h.client.current().await.unwrap().snapshot.config_revision;
 
     h.client
-        .submit_edit(
+        .submit_command(
             OperationId(1),
-            BaseRef { revision },
-            ConfigEdit::RepairActivation,
+            CoreCommand::Repair {
+                base: BaseRef { revision },
+            },
         )
         .await
         .unwrap()
@@ -324,12 +321,15 @@ async fn save_cannot_overflow_retained_desired_family_even_when_current_wire_fit
     assert!(wire.len() > vpnhide_activator::NativeHookFamily::Kpm.limits().wire_bytes);
     let refusal = h
         .client
-        .submit_edit(
+        .submit_command(
             OperationId(2),
-            BaseRef {
-                revision: before.config_revision,
+            CoreCommand::Import {
+                base: BaseRef {
+                    revision: before.config_revision,
+                },
+                config: candidate,
+                cleanup_legacy: false,
             },
-            ConfigEdit::Replace { config: candidate },
         )
         .await
         .unwrap();

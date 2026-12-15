@@ -8,8 +8,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreApplyState
-import uniffi.vpnhide_core_ffi.CoreCommand
-import uniffi.vpnhide_core_ffi.CoreEdit
 import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
@@ -286,10 +284,11 @@ internal class ConfigCoordinator(
         intent: PreparedConfigIntent,
     ): ConfigIntentOutcome {
         val session = requireNotNull(client)
-        val command = coreCommand(state.configRevision, request.mutation, intent) ?: return ConfigIntentOutcome()
-        if (command is CoreCommand.Edit && command.edit is CoreEdit.Batch) {
+        val command = coreCommand(state.configRevision, request.mutation, intent)
+        if (command == null) {
+            if (intent.edits.isEmpty()) return ConfigIntentOutcome()
             observer.dispatched(request.id, ConfigPhase.Persist)
-            return saveFields(session, state, command.edit)
+            return saveFields(session, state, intent)
         }
         // Only specialized commands have durable identities.
         val operation =
@@ -304,11 +303,11 @@ internal class ConfigCoordinator(
     private suspend fun saveFields(
         session: CoreSessionClient,
         state: CoreStateView,
-        batch: CoreEdit.Batch,
+        intent: PreparedConfigIntent,
     ): ConfigIntentOutcome {
         val reply =
             try {
-                session.save(state, batch.edits)
+                session.save(state, intent.edits.map(::coreFieldEdit))
             } catch (_: CoreException) {
                 // No operation ID exists. The next read must go through the writer.
                 return ConfigIntentOutcome(failure = TransitionFailure.ApplicationUnknown)

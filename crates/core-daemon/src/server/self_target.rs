@@ -183,12 +183,11 @@ mod tests {
         let prepared = state
             .prepare_maintenance(op, &CoreCommand::PrepareSelfTargets { base })
             .unwrap();
-        let edit = state.issue_operation_id().unwrap();
         state
-            .submit_edit_public(
-                edit,
+            .save(vpnhide_core_rpc::SaveRequest {
+                epoch: state.publisher.epoch(),
                 base,
-                &ConfigEdit::App {
+                edit: ConfigEdit::App {
                     pkg: "com.fresh.app".into(),
                     field: vpnhide_core_rpc::ConfigAppField::Java,
                     value: vpnhide_core_rpc::AppConfig {
@@ -196,7 +195,7 @@ mod tests {
                         ..Default::default()
                     },
                 },
-            )
+            })
             .unwrap();
         state
             .call_writer(move |s| s.execute_self_targets(op, base, prepared, true, None))

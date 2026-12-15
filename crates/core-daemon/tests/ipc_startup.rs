@@ -6,7 +6,8 @@ use std::{
     time::Duration,
 };
 use vpnhide_core_client::CoreClient;
-use vpnhide_core_rpc::{BaseRef, CanonicalConfig, ConfigEdit};
+use vpnhide_core_rpc::CoreCommand;
+use vpnhide_core_rpc::{BaseRef, CanonicalConfig};
 
 #[test]
 fn invalid_ipc_configuration_refuses_before_touching_durable_paths() {
@@ -95,11 +96,12 @@ async fn fixture_child() {
     .unwrap();
     let id = client.allocate_operation_id().await.unwrap().unwrap();
     client
-        .submit_edit(
+        .submit_command(
             id,
-            BaseRef { revision: 0 },
-            ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: CanonicalConfig::default(),
+                cleanup_legacy: false,
             },
         )
         .await

@@ -42,14 +42,8 @@ fn accepted(reply: SubmitReply) -> (u64, Option<CoreOperationRecord>, Option<Sta
 fn default_config() -> CoreCanonicalConfig {
     vpnhide_core_rpc::CanonicalConfig::default().into()
 }
-fn toggle(field: CoreConfigToggle, enabled: bool) -> CoreEdit {
-    CoreEdit::Batch {
-        edits: vec![CoreFieldEdit::Toggle { field, enabled }],
-    }
-}
-
 #[test]
-fn typed_replace_batch_conflict_deduplication_and_receipts() {
+fn typed_import_keeps_a_receipt_while_field_batches_merge_or_conflict_directly() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("core.sock");
@@ -61,96 +55,67 @@ fn typed_replace_batch_conflict_deduplication_and_receipts() {
         assert!(initial.state.config.is_none());
         assert_eq!(initial.connection_generation, 1);
         let op = session.allocate_operation_id().await.unwrap();
-        let (accepted_op, _, _) = accepted(
-            session
-                .submit_edit(
-                    op,
-                    0,
-                    CoreEdit::Replace {
-                        config: default_config(),
-                    },
-                )
-                .await
-                .unwrap(),
-        );
+        let import = CoreCommand::Import {
+            base_revision: 0,
+            config: default_config(),
+            cleanup_legacy: false,
+        };
+        let (accepted_op, _, _) =
+            accepted(session.submit_command(op, import.clone()).await.unwrap());
         assert_eq!(accepted_op, op);
         let (record, state) = common::settled(&session, op).await;
         assert_eq!(record.settled, Some(CorePhaseOutcome::Confirmed));
         assert_eq!(state.state.config_revision, 1);
-        let batch = CoreEdit::Batch {
-            edits: vec![
-                CoreFieldEdit::Toggle {
-                    field: CoreConfigToggle::DebugSwitch,
-                    enabled: true,
-                },
-                CoreFieldEdit::Toggle {
-                    field: CoreConfigToggle::RememberSuperkey,
-                    enabled: true,
-                },
-            ],
-        };
-        let id = session.allocate_operation_id().await.unwrap();
-        accepted(session.submit_edit(id, 1, batch.clone()).await.unwrap());
-        let (batch_record, _) = common::settled(&session, id).await;
-        assert_eq!(batch_record.settled, Some(CorePhaseOutcome::Confirmed));
-        // An unrelated stale edit still merges.
-        let other = session.allocate_operation_id().await.unwrap();
-        accepted(
-            session
-                .submit_edit(other, 1, toggle(CoreConfigToggle::AutoHideName, true))
-                .await
-                .unwrap(),
-        );
-        let (other_record, _) = common::settled(&session, other).await;
-        assert_eq!(other_record.settled, Some(CorePhaseOutcome::Confirmed));
-        let conflicting = session.allocate_operation_id().await.unwrap();
+        let toggle = |field, enabled| CoreFieldEdit::Toggle { field, enabled };
+        for (edits, expected) in [
+            (
+                vec![
+                    toggle(CoreConfigToggle::DebugSwitch, true),
+                    toggle(CoreConfigToggle::RememberSuperkey, true),
+                ],
+                2,
+            ),
+            (vec![toggle(CoreConfigToggle::AutoHideName, true)], 3),
+        ] {
+            let saved = session.save_fields(77, 1, edits).await.unwrap();
+            assert!(matches!(saved,CoreSaveReply::Saved{revision,..} if revision==expected));
+        }
         let refused = session
-            .submit_edit(
-                conflicting,
+            .save_fields(
+                77,
                 1,
-                CoreEdit::Batch {
-                    edits: vec![
-                        CoreFieldEdit::Toggle {
-                            field: CoreConfigToggle::DebugSwitch,
-                            enabled: false,
-                        },
-                        CoreFieldEdit::Toggle {
-                            field: CoreConfigToggle::AutoHideServices,
-                            enabled: false,
-                        },
-                    ],
-                },
+                vec![
+                    toggle(CoreConfigToggle::DebugSwitch, false),
+                    toggle(CoreConfigToggle::AutoHideServices, false),
+                ],
             )
             .await
             .unwrap();
         assert!(matches!(
             refused,
-            SubmitReply::Refused {
+            CoreSaveReply::Refused {
                 reason: CoreSubmitRefusal::Conflict { .. }
             }
         ));
-        let current = session.read_state().await.unwrap();
-        let config = current.state.config.unwrap();
-        assert!(config.debug_switch);
-        assert!(config.settings.auto_hide_vpn_services);
-        assert!(config.settings.auto_hide_vpn_name);
-        assert_eq!(current.state.config_revision, 3);
-        accepted(session.submit_edit(id, 1, batch).await.unwrap());
+        let current = session.read_settled_state().await.unwrap().state;
+        let config = current.config.unwrap();
+        assert!(config.debug_switch && config.settings.remember_superkey);
+        assert!(config.settings.auto_hide_vpn_services && config.settings.auto_hide_vpn_name);
+        assert_eq!(current.config_revision, 3);
+        assert_eq!(current.operations, vec![record.clone()]);
+        accepted(session.submit_command(op, import).await.unwrap());
+        let repair = CoreCommand::Repair { base_revision: 3 };
         assert!(matches!(
-            session
-                .submit_edit(id, 1, toggle(CoreConfigToggle::AutoHideName, false))
-                .await
-                .unwrap(),
+            session.submit_command(op, repair.clone()).await.unwrap(),
             SubmitReply::Refused {
                 reason: CoreSubmitRefusal::IdReused
             }
         ));
-        let receipt = session.operation(id).await.unwrap();
-        assert_eq!(receipt.record.unwrap(), batch_record);
+        assert_eq!(session.operation(op).await.unwrap().record.unwrap(), record);
         assert_eq!(session.read_state().await.unwrap().state.config_revision, 3);
         assert!(session.operation(u64::MAX).await.unwrap().record.is_none());
         assert!(matches!(
-            session.submit_edit(0, 3, CoreEdit::RepairActivation).await,
+            session.submit_command(0, repair).await,
             Err(CoreError::InvalidInput { .. })
         ));
     });
@@ -176,10 +141,11 @@ fn long_poll_and_command_share_the_production_connection() {
         tokio::task::yield_now().await;
         accepted(
             session
-                .submit_edit(
+                .submit_command(
                     id,
-                    0,
-                    CoreEdit::Replace {
+                    CoreCommand::Import {
+                        base_revision: 0,
+                        cleanup_legacy: false,
                         config: default_config(),
                     },
                 )
@@ -272,10 +238,11 @@ fn imported_port_rules_replace_through_real_writer_without_losing_protocol_range
         let op = session.allocate_operation_id().await.unwrap();
         accepted(
             session
-                .submit_edit(
+                .submit_command(
                     op,
-                    initial.state.config_revision,
-                    CoreEdit::Replace {
+                    CoreCommand::Import {
+                        base_revision: initial.state.config_revision,
+                        cleanup_legacy: false,
                         config: imported.clone(),
                     },
                 )
@@ -350,10 +317,11 @@ fn agent_port_intent_persists_through_the_writer_and_forged_invalid_ranges_are_r
         let op = session.allocate_operation_id().await.unwrap();
         accepted(
             session
-                .submit_edit(
+                .submit_command(
                     op,
-                    0,
-                    CoreEdit::Replace {
+                    CoreCommand::Import {
+                        base_revision: 0,
+                        cleanup_legacy: false,
                         config: config.clone(),
                     },
                 )
@@ -381,10 +349,13 @@ fn agent_port_intent_persists_through_the_writer_and_forged_invalid_ranges_are_r
         let second = session.allocate_operation_id().await.unwrap();
         assert!(matches!(
             session
-                .submit_edit(
+                .submit_command(
                     second,
-                    state.state.config_revision,
-                    CoreEdit::Replace { config: forged }
+                    CoreCommand::Import {
+                        base_revision: state.state.config_revision,
+                        cleanup_legacy: false,
+                        config: forged
+                    }
                 )
                 .await
                 .unwrap(),

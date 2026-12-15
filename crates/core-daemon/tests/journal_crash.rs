@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::{config_file, journal};
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
     BaseRef, CanonicalConfig, ConfigEdit, ConfigPhase, ConfigToggle, OperationId, PhaseOutcome,
     SubmitError,
@@ -61,18 +62,18 @@ async fn completed_failure_with_skipped_ports_does_not_block_after_restart() {
     });
     journal::write_atomic(&config_path.with_file_name("core_operations.json"), &stored).unwrap();
     let mut child = spawn_core(&socket, &config_path, None, None);
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let failed = client.get_operation(OperationId(1)).await.unwrap().unwrap();
     assert_eq!(failed.settled, Some(PhaseOutcome::FailedKnown));
     assert!(
         client
-            .submit_edit(
+            .submit_command(
                 OperationId(2),
-                BaseRef { revision: 1 },
-                ConfigEdit::RepairActivation,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: 1 }
+                }
             )
             .await
             .unwrap()
@@ -122,20 +123,6 @@ fn spawn_core(
     CoreProcess(cmd.spawn().unwrap())
 }
 
-async fn wait_bound(socket: &std::path::Path, child: &mut CoreProcess) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() {
-            assert!(
-                child.0.try_wait().unwrap().is_none(),
-                "core exited before binding"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("core bound its socket");
-}
-
 async fn wait_revocation_crash(child: &mut CoreProcess) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -160,17 +147,19 @@ async fn crash_after_persist_intent_reconciles_to_failed_without_replay() {
     config_file::write_atomic(&config_path, &stale).unwrap();
 
     let mut child = spawn_core(&socket, &config_path, Some("persist-intent"), None);
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let submit = client
-        .submit_edit(
+        .submit_command(
             OperationId(1),
-            BaseRef { revision: 1 },
-            ConfigEdit::Toggle {
-                field: ConfigToggle::Debug,
-                enabled: true,
+            CoreCommand::Import {
+                base: BaseRef { revision: 1 },
+                config: CanonicalConfig {
+                    debug: true,
+                    ..Default::default()
+                },
+                cleanup_legacy: false,
             },
         )
         .await;
@@ -198,8 +187,7 @@ async fn crash_after_persist_intent_reconciles_to_failed_without_replay() {
     // Restart without crash injection: fence + reconcile against stale file.
     let _ = fs::remove_file(&socket);
     let mut child = spawn_core(&socket, &config_path, None, None);
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let record = client
@@ -216,19 +204,18 @@ async fn crash_after_persist_intent_reconciles_to_failed_without_replay() {
     // Hold released — a new edit against the still-stale revision may proceed.
     assert!(
         client
-            .submit_edit(
-                OperationId(2),
-                BaseRef { revision: 1 },
-                ConfigEdit::Toggle {
+            .save(vpnhide_core_rpc::SaveRequest {
+                epoch: client.hello().await.unwrap(),
+                base: BaseRef { revision: 1 },
+                edit: ConfigEdit::Toggle {
                     field: ConfigToggle::Debug,
                     enabled: true,
-                },
-            )
+                }
+            })
             .await
             .unwrap()
             .is_ok()
     );
-    common::settled(&client, OperationId(2)).await;
     // Config only matches the successful second edit.
     let loaded = config_file::read(&config_path).unwrap().unwrap();
     assert!(loaded.debug);
@@ -249,8 +236,7 @@ async fn crash_after_persist_reconciles_confirmed_and_holds_unfinished_native() 
     let ctl_before = fs::read_to_string(&ctl).unwrap();
 
     let mut child = spawn_core(&socket, &config_path, Some("persist"), Some(&ctl));
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let candidate = CanonicalConfig {
@@ -258,11 +244,12 @@ async fn crash_after_persist_reconciles_confirmed_and_holds_unfinished_native() 
         ..Default::default()
     };
     let submit = client
-        .submit_edit(
+        .submit_command(
             OperationId(7),
-            BaseRef { revision: 0 },
-            ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: candidate.clone(),
+                cleanup_legacy: false,
             },
         )
         .await;
@@ -282,8 +269,7 @@ async fn crash_after_persist_reconciles_confirmed_and_holds_unfinished_native() 
 
     let _ = fs::remove_file(&socket);
     let mut child = spawn_core(&socket, &config_path, None, Some(&ctl));
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let record = client
@@ -303,18 +289,25 @@ async fn crash_after_persist_reconciles_confirmed_and_holds_unfinished_native() 
     );
     // Native was NotAttempted or Unknown — either way settled stays Unknown (Held).
     assert_eq!(record.settled, Some(PhaseOutcome::Unknown));
-    let blocked = client
-        .submit_edit(
-            OperationId(8),
-            BaseRef { revision: 1 },
-            ConfigEdit::Toggle {
+    let independent = client
+        .save(vpnhide_core_rpc::SaveRequest {
+            epoch: client.hello().await.unwrap(),
+            base: BaseRef { revision: 1 },
+            edit: ConfigEdit::Toggle {
                 field: ConfigToggle::AutoHideName,
                 enabled: true,
             },
-        )
+        })
         .await
         .unwrap();
-    assert!(matches!(blocked, Err(SubmitError::Unavailable)));
+    independent.expect("unrelated settings must be editable with a Native hold");
+    let after = client.current().await.unwrap().snapshot;
+    assert!(after.config.unwrap().settings.auto_hide_vpn_name);
+    assert!(after.held_resources.contains(&ConfigPhase::Native));
+    assert_eq!(
+        client.get_operation(OperationId(7)).await.unwrap(),
+        Some(record)
+    );
     // Still no Native replay on the second boot.
     assert_eq!(fs::read_to_string(&ctl).unwrap(), ctl_before);
 }
@@ -333,19 +326,19 @@ async fn crash_after_native_intent_keeps_unknown_without_replay() {
     let ctl_before = fs::read_to_string(&ctl).unwrap();
 
     let mut child = spawn_core(&socket, &config_path, Some("native-intent"), Some(&ctl));
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let submit = client
-        .submit_edit(
+        .submit_command(
             OperationId(3),
-            BaseRef { revision: 0 },
-            ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: CanonicalConfig {
                     debug: true,
                     ..Default::default()
                 },
+                cleanup_legacy: false,
             },
         )
         .await;
@@ -355,8 +348,7 @@ async fn crash_after_native_intent_keeps_unknown_without_replay() {
 
     let _ = fs::remove_file(&socket);
     let mut child = spawn_core(&socket, &config_path, None, Some(&ctl));
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     common::reserve_operation_ids(&client, 8).await;
     client.hello().await.unwrap();
     let record = client.get_operation(OperationId(3)).await.unwrap().unwrap();
@@ -403,10 +395,11 @@ async fn durable_admission_precedes_slow_effect_and_survives_disconnect() {
             .spawn()
             .unwrap(),
     );
-    wait_bound(&socket, &mut child).await;
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut child.0).await;
     let op = client.allocate_operation_id().await.unwrap().unwrap();
-    let edit = ConfigEdit::Replace {
+    let edit = CoreCommand::Import {
+        base: BaseRef { revision: 0 },
+        cleanup_legacy: false,
         config: CanonicalConfig {
             debug: true,
             ..Default::default()
@@ -414,7 +407,7 @@ async fn durable_admission_precedes_slow_effect_and_survives_disconnect() {
     };
     let accepted = tokio::time::timeout(
         Duration::from_secs(1),
-        client.submit_edit(op, BaseRef { revision: 0 }, edit.clone()),
+        client.submit_command(op, edit.clone()),
     )
     .await
     .expect("Accepted must not wait for the two-second external effect")
@@ -437,11 +430,7 @@ async fn durable_admission_precedes_slow_effect_and_survives_disconnect() {
     let reconnected = CoreClient::connect(&socket);
     let record = common::settled(&reconnected, op).await;
     assert_eq!(record.settled, Some(PhaseOutcome::Confirmed));
-    reconnected
-        .submit_edit(op, BaseRef { revision: 0 }, edit)
-        .await
-        .unwrap()
-        .unwrap();
+    reconnected.submit_command(op, edit).await.unwrap().unwrap();
     assert_eq!(reconnected.get_operation(op).await.unwrap(), Some(record));
     assert_eq!(
         reconnected
@@ -530,8 +519,7 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
         // Replacing a source never alters the interrupted intent or authorizes replay.
         fs::write(&artifact, b"second payload").unwrap();
         let mut restarted = spawn(None);
-        wait_bound(&socket, &mut restarted).await;
-        let client = CoreClient::connect(&socket);
+        let client = common::connect_ready(&socket, &mut restarted.0).await;
         common::reserve_operation_ids(&client, 1).await;
         assert!(
             client
@@ -543,10 +531,11 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
                 .contains(&ConfigPhase::Native)
         );
         client
-            .submit_edit(
+            .submit_command(
                 OperationId(1),
-                BaseRef { revision: 1 },
-                ConfigEdit::RepairActivation,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: 1 },
+                },
             )
             .await
             .unwrap()
@@ -598,15 +587,15 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
             journal::write_atomic(&journal_path, &rebooted).unwrap();
             let _ = fs::remove_file(&socket);
             let mut restarted = spawn(None);
-            wait_bound(&socket, &mut restarted).await;
-            let client = CoreClient::connect(&socket);
+            let client = common::connect_ready(&socket, &mut restarted.0).await;
             common::reserve_operation_ids(&client, 2).await;
             assert!(!root.join("loads").exists(), "reboot alone must not retry");
             client
-                .submit_edit(
+                .submit_command(
                     OperationId(2),
-                    BaseRef { revision: 1 },
-                    ConfigEdit::RepairActivation,
+                    CoreCommand::Repair {
+                        base: BaseRef { revision: 1 },
+                    },
                 )
                 .await
                 .unwrap()
@@ -714,13 +703,17 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         let journal_path = dir.path().join("core_operations.json");
         journal::write_atomic(&journal_path, &stored).unwrap();
         let mut child = spawn_core(&socket, &config, Some(point), None);
-        wait_bound(&socket, &mut child).await;
-        let client = CoreClient::connect(&socket);
+        let client = common::connect_ready(&socket, &mut child.0).await;
         client.hello().await.unwrap();
         let op = client.allocate_operation_id().await.unwrap().unwrap();
         assert_eq!(op, OperationId(43));
         let _uncertain_reply = client
-            .submit_edit(op, BaseRef { revision: 9 }, ConfigEdit::RepairActivation)
+            .submit_command(
+                op,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: 9 },
+                },
+            )
             .await;
         wait_revocation_crash(&mut child).await;
         assert_eq!(
@@ -730,8 +723,7 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         fs::remove_file(&socket).ok();
         let retry_crash = (point != "revocation-completion").then_some("revocation-completion");
         let mut restarted = spawn_core(&socket, &config, retry_crash, None);
-        wait_bound(&socket, &mut restarted).await;
-        let client = CoreClient::connect(&socket);
+        let client = common::connect_ready(&socket, &mut restarted.0).await;
         client.hello().await.unwrap();
         let receipt = client.get_operation(op).await.unwrap().unwrap();
         let (client, _final_process) = if point == "revocation-completion" {
@@ -741,17 +733,17 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
             assert_eq!(receipt.settled, Some(PhaseOutcome::Unknown));
             let repair = client.allocate_operation_id().await.unwrap().unwrap();
             let _uncertain_retry = client
-                .submit_edit(
+                .submit_command(
                     repair,
-                    BaseRef { revision: 9 },
-                    ConfigEdit::RepairActivation,
+                    CoreCommand::Repair {
+                        base: BaseRef { revision: 9 },
+                    },
                 )
                 .await;
             wait_revocation_crash(&mut restarted).await;
             fs::remove_file(&socket).ok();
             let mut final_process = spawn_core(&socket, &config, None, None);
-            wait_bound(&socket, &mut final_process).await;
-            let replacement = CoreClient::connect(&socket);
+            let replacement = common::connect_ready(&socket, &mut final_process.0).await;
             replacement.hello().await.unwrap();
             assert_eq!(
                 replacement
@@ -812,8 +804,7 @@ async fn save_crash_reads_current_intent_without_replaying_or_allocating() {
         let config = dir.path().join("config.json");
         config_file::write_atomic(&config, &CanonicalConfig::default()).unwrap();
         let mut child = spawn_core(&socket, &config, Some(point), None);
-        wait_bound(&socket, &mut child).await;
-        let client = CoreClient::connect(&socket);
+        let client = common::connect_ready(&socket, &mut child.0).await;
         let request = SaveRequest {
             epoch: client.hello().await.unwrap(),
             base: BaseRef { revision: 1 },
@@ -826,8 +817,7 @@ async fn save_crash_reads_current_intent_without_replaying_or_allocating() {
         wait_revocation_crash(&mut child).await;
         fs::remove_file(&socket).ok();
         let mut child = spawn_core(&socket, &config, None, None);
-        wait_bound(&socket, &mut child).await;
-        let client = CoreClient::connect(&socket);
+        let client = common::connect_ready(&socket, &mut child.0).await;
         client.writer_barrier().await.unwrap().unwrap();
         let state = client.current().await.unwrap();
         assert_eq!(
@@ -864,8 +854,7 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
             .spawn()
             .unwrap(),
     );
-    wait_bound(&socket, &mut process).await;
-    let reader = CoreClient::connect(&socket);
+    let reader = common::connect_ready(&socket, &mut process.0).await;
     let client = CoreClient::connect(&socket);
     let initial = client.current().await.unwrap();
     let request = vpnhide_core_rpc::SaveRequest {

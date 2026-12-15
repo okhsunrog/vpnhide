@@ -659,7 +659,7 @@ mod tests {
     fn core_startup_debug_capture_and_explicit_repair_respect_preflight_hold() {
         use crate::{CoreState, Publisher};
         use vpnhide_core_rpc::{
-            BaseRef, CanonicalConfig, ConfigEdit, CoreCommand, DebugLeaseId, DebugLeaseOwner,
+            BaseRef, CanonicalConfig, CoreCommand, DebugLeaseId, DebugLeaseOwner,
             NativeBootOutcome, StateSnapshot,
         };
         let root = tempfile::tempdir().unwrap();
@@ -710,11 +710,10 @@ mod tests {
         let operation = state.issue_operation_id().unwrap();
         let submitted = state.submit_command(
             operation,
-            CoreCommand::Edit {
+            CoreCommand::Repair {
                 base: BaseRef {
                     revision: state.config_revision(),
                 },
-                edit: ConfigEdit::RepairActivation,
             },
         );
         if submitted.is_ok() {

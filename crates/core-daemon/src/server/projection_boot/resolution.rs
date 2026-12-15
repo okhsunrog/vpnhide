@@ -93,15 +93,9 @@ impl crate::server::CoreState {
         command: &vpnhide_core_rpc::CoreCommand,
     ) -> Result<(), vpnhide_core_rpc::SubmitError> {
         use vpnhide_core_rpc::{CoreCommand, SubmitError};
-        if !matches!(
-            command,
-            CoreCommand::Edit {
-                edit: ConfigEdit::RepairActivation,
-                ..
-            }
-        ) {
+        let CoreCommand::Repair { base } = command else {
             return Ok(());
-        }
+        };
         let journal = {
             let store = self.engine.store.lock().expect("config mutex");
             if store.journal.get(op).is_some()
@@ -126,9 +120,7 @@ impl crate::server::CoreState {
                     reason: "operation_not_allocated".into(),
                 });
             }
-            if let CoreCommand::Edit { base, .. } = command
-                && base.revision > store.config_revision
-            {
+            if base.revision > store.config_revision {
                 return Err(SubmitError::Conflict {
                     field: "bootstrap_recovery_base".into(),
                 });

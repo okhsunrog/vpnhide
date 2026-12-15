@@ -8,11 +8,11 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::Duration;
 
-use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::config_file;
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
-    AppConfig, BaseRef, CanonicalConfig, ConfigEdit, NativeBackend, NativeBootOutcome, NativeRole,
-    OperationId, PhaseOutcome, SelectionMode, ZygiskTargets,
+    AppConfig, BaseRef, CanonicalConfig, NativeBackend, NativeBootOutcome, NativeRole, OperationId,
+    PhaseOutcome, SelectionMode, ZygiskTargets,
 };
 
 const OLD: &str = "untouched policy";
@@ -170,20 +170,8 @@ async fn exercise(case: &str) {
         command.env("VPNHIDE_TEST_CRASH_AFTER", "native");
     }
     let mut process = Process(command.spawn().unwrap());
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() {
-            assert!(
-                process.0.try_wait().unwrap().is_none(),
-                "{case}: core exited"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("core bound its socket");
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut process.0).await;
     common::reserve_operation_ids(&client, 2).await;
-    client.hello().await.unwrap();
     let mut candidate = CanonicalConfig::default();
     candidate.apps.insert(
         "com.example".into(),
@@ -197,11 +185,12 @@ async fn exercise(case: &str) {
         },
     );
     let submitted = client
-        .submit_edit(
+        .submit_command(
             OperationId(1),
-            BaseRef { revision: 0 },
-            ConfigEdit::Replace {
+            CoreCommand::Import {
+                base: BaseRef { revision: 0 },
                 config: candidate.clone(),
+                cleanup_legacy: false,
             },
         )
         .await;
@@ -229,15 +218,7 @@ async fn exercise(case: &str) {
         fs::remove_file(&socket).unwrap();
         command.env_remove("VPNHIDE_TEST_CRASH_AFTER");
         process = Process(command.spawn().unwrap());
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while !socket.exists() {
-                assert!(process.0.try_wait().unwrap().is_none());
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
-        let restarted = CoreClient::connect(&socket);
+        let restarted = common::connect_ready(&socket, &mut process.0).await;
         let record = restarted
             .get_operation(OperationId(1))
             .await
@@ -306,11 +287,12 @@ async fn exercise(case: &str) {
             );
             // Removing the last target must replace the old runtime policy with an empty snapshot.
             client
-                .submit_edit(
+                .submit_command(
                     OperationId(2),
-                    BaseRef { revision: 1 },
-                    ConfigEdit::Replace {
+                    CoreCommand::Import {
+                        base: BaseRef { revision: 1 },
                         config: CanonicalConfig::default(),
+                        cleanup_legacy: false,
                     },
                 )
                 .await
@@ -490,25 +472,15 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
             }
             Process(command.spawn().unwrap())
         };
-        let wait = |mut process: Process| async {
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while !socket.exists() {
-                    assert!(process.0.try_wait().unwrap().is_none());
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .unwrap();
-            process
-        };
-        let first = wait(spawn(None)).await;
-        let client = CoreClient::connect(&socket);
+        let mut first = spawn(None);
+        let client = common::connect_ready(&socket, &mut first.0).await;
         common::reserve_operation_ids(&client, 1).await;
         client
-            .submit_edit(
+            .submit_command(
                 OperationId(1),
-                BaseRef { revision: 1 },
-                ConfigEdit::RepairActivation,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: 1 },
+                },
             )
             .await
             .unwrap()
@@ -528,14 +500,15 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
         drop(client);
         drop(first);
         let _ = fs::remove_file(&socket);
-        let mut failing = wait(spawn(Some(point))).await;
-        let client = CoreClient::connect(&socket);
+        let mut failing = spawn(Some(point));
+        let client = common::connect_ready(&socket, &mut failing.0).await;
         common::reserve_operation_ids(&client, 2).await;
         let _ = client
-            .submit_edit(
+            .submit_command(
                 OperationId(2),
-                BaseRef { revision: 1 },
-                ConfigEdit::RepairActivation,
+                CoreCommand::Repair {
+                    base: BaseRef { revision: 1 },
+                },
             )
             .await;
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -561,8 +534,8 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
         drop(client);
         drop(failing);
         let _ = fs::remove_file(&socket);
-        let _restarted = wait(spawn(None)).await;
-        let client = CoreClient::connect(&socket);
+        let mut restarted = spawn(None);
+        let client = common::connect_ready(&socket, &mut restarted.0).await;
         let expected = if point == "native" {
             PhaseOutcome::Confirmed
         } else {
@@ -584,10 +557,11 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
             );
             common::reserve_operation_ids(&client, 3).await;
             client
-                .submit_edit(
+                .submit_command(
                     OperationId(3),
-                    BaseRef { revision: 1 },
-                    ConfigEdit::RepairActivation,
+                    CoreCommand::Repair {
+                        base: BaseRef { revision: 1 },
+                    },
                 )
                 .await
                 .unwrap()

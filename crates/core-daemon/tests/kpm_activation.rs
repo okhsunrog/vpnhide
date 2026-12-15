@@ -7,13 +7,12 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::time::Duration;
 
-use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::config_file;
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
-    AppConfig, BaseRef, CanonicalConfig, ConfigEdit, ConfigToggle, NativeBackend,
-    NativeBootOutcome, NativeRole, OperationId, PhaseOutcome, SelectionMode, SubmitError,
+    AppConfig, BaseRef, CanonicalConfig, NativeBackend, NativeBootOutcome, NativeRole, OperationId,
+    PhaseOutcome, SelectionMode, SubmitError,
 };
 
 const KPATCH: &str = r#"#!/bin/sh
@@ -194,20 +193,8 @@ async fn exercise(case: &str) {
             .spawn()
             .unwrap(),
     );
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() {
-            assert!(
-                process.0.try_wait().unwrap().is_none(),
-                "{case}: core exited"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("core bound its socket");
-    let client = CoreClient::connect(&socket);
+    let client = common::connect_ready(&socket, &mut process.0).await;
     common::reserve_operation_ids(&client, 2).await;
-    client.hello().await.unwrap();
     let mut candidate = CanonicalConfig::default();
     if case != "load-default" {
         candidate
@@ -226,11 +213,13 @@ async fn exercise(case: &str) {
             ..Default::default()
         },
     );
-    let edit = ConfigEdit::Replace {
+    let edit = |revision| CoreCommand::Import {
+        base: BaseRef { revision },
         config: candidate.clone(),
+        cleanup_legacy: false,
     };
     let admission = client
-        .submit_edit(OperationId(1), BaseRef { revision: 1 }, edit.clone())
+        .submit_command(OperationId(1), edit(1))
         .await
         .unwrap();
     if matches!(case, "load-fails" | "load-no-identity" | "wrong-load") {
@@ -295,7 +284,7 @@ async fn exercise(case: &str) {
     );
     assert_eq!(
         config_file::read(&canonical).unwrap(),
-        Some(candidate),
+        Some(candidate.clone()),
         "{case}: saved intent"
     );
     let published = client.current().await.unwrap();
@@ -423,25 +412,28 @@ async fn exercise(case: &str) {
     );
     if case == "lost-reply" {
         client
-            .submit_edit(OperationId(1), BaseRef { revision: 1 }, edit.clone())
+            .submit_command(OperationId(1), edit(1))
             .await
             .unwrap()
             .unwrap();
         assert!(matches!(
             client
-                .submit_edit(OperationId(1), BaseRef { revision: 2 }, edit.clone())
+                .submit_command(OperationId(1), edit(2))
                 .await
                 .unwrap(),
             Err(SubmitError::IdReused)
         ));
         assert!(matches!(
             client
-                .submit_edit(
+                .submit_command(
                     OperationId(1),
-                    BaseRef { revision: 1 },
-                    ConfigEdit::Toggle {
-                        field: ConfigToggle::Debug,
-                        enabled: true
+                    CoreCommand::Import {
+                        base: BaseRef { revision: 1 },
+                        config: CanonicalConfig {
+                            debug: true,
+                            ..candidate.clone()
+                        },
+                        cleanup_legacy: false
                     }
                 )
                 .await
@@ -450,12 +442,15 @@ async fn exercise(case: &str) {
         ));
         assert!(matches!(
             client
-                .submit_edit(
+                .submit_command(
                     OperationId(2),
-                    BaseRef { revision: 2 },
-                    ConfigEdit::Toggle {
-                        field: ConfigToggle::Debug,
-                        enabled: true
+                    CoreCommand::Import {
+                        base: BaseRef { revision: 2 },
+                        config: CanonicalConfig {
+                            debug: true,
+                            ..candidate.clone()
+                        },
+                        cleanup_legacy: false
                     }
                 )
                 .await

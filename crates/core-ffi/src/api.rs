@@ -151,7 +151,6 @@ pub enum CoreFieldEdit {
 pub enum CoreEdit {
     Batch { edits: Vec<CoreFieldEdit> },
     Replace { config: CoreCanonicalConfig },
-    RepairActivation,
 }
 impl From<CoreFieldEdit> for rpc::ConfigEdit {
     fn from(value: CoreFieldEdit) -> Self {
@@ -182,7 +181,6 @@ impl From<CoreEdit> for rpc::ConfigEdit {
             CoreEdit::Replace { config } => Self::Replace {
                 config: config.into(),
             },
-            CoreEdit::RepairActivation => Self::RepairActivation,
         }
     }
 }
@@ -201,9 +199,8 @@ pub enum CoreCommand {
         base_revision: u64,
         request: crate::CoreReplacementRequest,
     },
-    Edit {
+    Repair {
         base_revision: u64,
-        edit: CoreEdit,
     },
     SetSuperkey {
         base_revision: u64,
@@ -276,14 +273,10 @@ impl From<CoreCommand> for rpc::CoreCommand {
                 },
                 request: request.into(),
             },
-            CoreCommand::Edit {
-                base_revision,
-                edit,
-            } => Self::Edit {
+            CoreCommand::Repair { base_revision } => Self::Repair {
                 base: rpc::BaseRef {
                     revision: base_revision,
                 },
-                edit: edit.into(),
             },
             CoreCommand::SetSuperkey {
                 base_revision,

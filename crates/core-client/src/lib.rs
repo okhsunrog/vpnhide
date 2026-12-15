@@ -139,16 +139,6 @@ impl CoreClient {
         }
     }
 
-    /// Compatibility convenience; operation IDs must still be explicitly allocated.
-    pub async fn submit_edit(
-        &self,
-        op: OperationId,
-        base: BaseRef,
-        edit: ConfigEdit,
-    ) -> Result<Result<Accepted, SubmitError>, ClientError> {
-        self.submit_command(op, CoreCommand::Edit { base, edit })
-            .await
-    }
     call!(
         get_operation(op: OperationId) -> Option<OperationRecord>,
         CALL_DEADLINE

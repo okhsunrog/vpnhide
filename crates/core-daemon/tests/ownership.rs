@@ -7,6 +7,7 @@ use std::process::{Child, Stdio};
 use std::time::Duration;
 
 use vpnhide_core_client::CoreClient;
+use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
     BaseRef, CanonicalConfig, ConfigEdit, ConfigToggle, OperationId, PhaseOutcome, SubmitError,
 };
@@ -54,24 +55,13 @@ fn spawn(
     CoreProcess(cmd.spawn().unwrap())
 }
 
-async fn wait_bound(socket: &std::path::Path, child: &mut CoreProcess) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() {
-            assert!(child.0.try_wait().unwrap().is_none());
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("bound");
-}
-
 #[tokio::test]
 async fn accepted_edit_survives_client_disconnect() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("core.sock");
     let config = dir.path().join("config.json");
     let mut child = spawn(&socket, &config, None, Some("persist"));
-    wait_bound(&socket, &mut child).await;
+    common::connect_ready(&socket, &mut child.0).await;
 
     // Submit then abort the waiter while the core is delayed in Persist —
     // simulates client cancel / socket loss after acceptance.
@@ -82,14 +72,15 @@ async fn accepted_edit_survives_client_disconnect() {
             common::reserve_operation_ids(&client, 4).await;
             client.hello().await.unwrap();
             client
-                .submit_edit(
+                .submit_command(
                     OperationId(1),
-                    BaseRef { revision: 0 },
-                    ConfigEdit::Replace {
+                    CoreCommand::Import {
+                        base: BaseRef { revision: 0 },
                         config: CanonicalConfig {
                             debug: true,
                             ..Default::default()
                         },
+                        cleanup_legacy: false,
                     },
                 )
                 .await
@@ -120,61 +111,62 @@ async fn two_clients_merge_unrelated_fields_and_conflict_on_same_field() {
     let socket = dir.path().join("core.sock");
     let config = dir.path().join("config.json");
     let mut child = spawn(&socket, &config, None, None);
-    wait_bound(&socket, &mut child).await;
-
-    let a = CoreClient::connect(&socket);
-    common::reserve_operation_ids(&a, 4).await;
+    let a = common::connect_ready(&socket, &mut child.0).await;
+    common::reserve_operation_ids(&a, 1).await;
     let b = CoreClient::connect(&socket);
-    a.hello().await.unwrap();
-    b.hello().await.unwrap();
+    let epoch = a.hello().await.unwrap();
+    assert_eq!(b.hello().await.unwrap(), epoch);
 
-    a.submit_edit(
+    a.submit_command(
         OperationId(1),
-        BaseRef { revision: 0 },
-        ConfigEdit::Replace {
+        CoreCommand::Import {
+            base: BaseRef { revision: 0 },
             config: CanonicalConfig::default(),
+            cleanup_legacy: false,
         },
     )
     .await
     .unwrap()
     .unwrap();
 
-    a.submit_edit(
-        OperationId(2),
-        BaseRef { revision: 1 },
-        ConfigEdit::Toggle {
+    a.save(vpnhide_core_rpc::SaveRequest {
+        epoch,
+        base: BaseRef { revision: 1 },
+        edit: ConfigEdit::Toggle {
             field: ConfigToggle::Debug,
             enabled: true,
         },
-    )
+    })
     .await
     .unwrap()
     .unwrap();
 
     // Client B still at revision 1 — unrelated AutoHideName merges.
-    b.submit_edit(
-        OperationId(3),
-        BaseRef { revision: 1 },
-        ConfigEdit::Toggle {
+    b.save(vpnhide_core_rpc::SaveRequest {
+        epoch,
+        base: BaseRef { revision: 1 },
+        edit: ConfigEdit::Toggle {
             field: ConfigToggle::AutoHideName,
             enabled: true,
         },
-    )
+    })
     .await
     .unwrap()
     .unwrap();
 
     // Same field with stale base conflicts.
     let conflict = b
-        .submit_edit(
-            OperationId(4),
-            BaseRef { revision: 1 },
-            ConfigEdit::Toggle {
+        .save(vpnhide_core_rpc::SaveRequest {
+            epoch,
+            base: BaseRef { revision: 1 },
+            edit: ConfigEdit::Toggle {
                 field: ConfigToggle::Debug,
                 enabled: false,
             },
-        )
+        })
         .await
         .unwrap();
-    assert!(matches!(conflict, Err(SubmitError::Conflict { field }) if field == "debug"));
+    assert!(
+        matches!(conflict, Err(vpnhide_core_rpc::SaveError::Refused(SubmitError::Conflict { field })) if field == "debug")
+    );
 }

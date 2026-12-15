@@ -39,16 +39,29 @@ fn retained_selection_conflict_and_latest_partial_input_survive_real_state_resta
     }
 }
 
-fn command(state: &CoreState, edit: ConfigEdit) -> OperationId {
+fn repair(state: &CoreState) -> OperationId {
     let op = state.issue_operation_id().unwrap();
+    let base = BaseRef {
+        revision: state.config_revision(),
+    };
+    state
+        .submit_command(op, CoreCommand::Repair { base })
+        .unwrap();
+    op
+}
+
+fn import(state: &CoreState, config: CanonicalConfig) -> OperationId {
+    let op = state.issue_operation_id().unwrap();
+    let base = BaseRef {
+        revision: state.config_revision(),
+    };
     state
         .submit_command(
             op,
-            CoreCommand::Edit {
-                base: BaseRef {
-                    revision: state.config_revision(),
-                },
-                edit,
+            CoreCommand::Import {
+                base,
+                config,
+                cleanup_legacy: false,
             },
         )
         .unwrap();
@@ -56,12 +69,7 @@ fn command(state: &CoreState, edit: ConfigEdit) -> OperationId {
 }
 
 fn bootstrap(state: &CoreState) {
-    command(
-        state,
-        ConfigEdit::Replace {
-            config: CanonicalConfig::default(),
-        },
-    );
+    import(state, CanonicalConfig::default());
 }
 
 fn uncertain(
@@ -210,7 +218,7 @@ fn new_leases_and_credentials_refuse_uncertain_persist_before_capturing_stale_st
         Some(candidate)
     );
     assert!(!root.path().join("root/data/adb/vpnhide/superkey").exists());
-    command(&state, ConfigEdit::RepairActivation);
+    repair(&state);
     state
         .acquire_debug_lease(DebugLeaseId(10), DebugLeaseOwner::Forensic)
         .unwrap();
@@ -288,12 +296,12 @@ fn expired_unknown_receipts_keep_bounded_holds_and_never_prevent_explicit_repair
     )
     .unwrap();
     for _ in 0..70 {
-        command(&state, ConfigEdit::RepairActivation);
+        repair(&state);
     }
     assert!(state.has_unknown_hold());
     assert!(state.snapshot().operations.len() <= 64);
     native_none(&state, root.path());
-    command(&state, ConfigEdit::RepairActivation);
+    repair(&state);
     assert!(!state.has_unknown_hold());
     assert!(state.snapshot().held_resources.is_empty());
     let disk = journal::read(&root.path().join("operations.json")).unwrap();
@@ -302,9 +310,8 @@ fn expired_unknown_receipts_keep_bounded_holds_and_never_prevent_explicit_repair
     assert_eq!(
         state.submit_command(
             OperationId(1),
-            CoreCommand::Edit {
-                base: BaseRef { revision: 1 },
-                edit: ConfigEdit::RepairActivation
+            CoreCommand::Repair {
+                base: BaseRef { revision: 1 }
             }
         ),
         Err(SubmitError::Expired)
@@ -346,24 +353,23 @@ fn expired_persist_proof_keeps_actual_revision_and_conflict_evidence() {
     .unwrap();
     assert_eq!(state.config_revision(), 9);
     native_none(&state, root.path());
-    command(&state, ConfigEdit::RepairActivation);
+    repair(&state);
     assert_eq!(state.config_revision(), 9);
     assert!(!state.has_unknown_hold());
-    let op = state.issue_operation_id().unwrap();
     assert_eq!(
-        state.submit_command(
-            op,
-            CoreCommand::Edit {
-                base: BaseRef { revision: 8 },
-                edit: ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: false
-                }
+        state.save(vpnhide_core_rpc::SaveRequest {
+            epoch: state.publisher.epoch(),
+            base: BaseRef { revision: 8 },
+            edit: ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: false
+            },
+        }),
+        Err(vpnhide_core_rpc::SaveError::Refused(
+            SubmitError::Conflict {
+                field: "debug".into()
             }
-        ),
-        Err(SubmitError::Conflict {
-            field: "debug".into()
-        })
+        ))
     );
 }
 
@@ -390,13 +396,18 @@ fn pruning_known_failed_persist_never_expires_the_current_revision() {
     assert!(journal.conflict_floor <= journal.config_revision);
     journal::write_atomic(&root.path().join("operations.json"), &journal).unwrap();
     let state = load(root.path(), 1);
-    command(
-        &state,
-        ConfigEdit::Toggle {
-            field: ConfigToggle::Debug,
-            enabled: true,
-        },
-    );
+    state
+        .save(vpnhide_core_rpc::SaveRequest {
+            epoch: state.publisher.epoch(),
+            base: BaseRef {
+                revision: state.config_revision(),
+            },
+            edit: ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: true,
+            },
+        })
+        .unwrap();
     assert_eq!(state.config_revision(), 2);
 }
 
@@ -552,21 +563,20 @@ fn persist_crash_restores_actual_admitted_revision_and_overlapping_writes() {
     assert_eq!(state.config_revision(), 9);
     let durable = journal::read(&root.path().join("operations.json")).unwrap();
     assert_eq!(durable.field_revisions.get("debug"), Some(&9));
-    let op = state.issue_operation_id().unwrap();
     assert_eq!(
-        state.submit_command(
-            op,
-            CoreCommand::Edit {
-                base: BaseRef { revision: 8 },
-                edit: ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: false
-                }
+        state.save(vpnhide_core_rpc::SaveRequest {
+            epoch: state.publisher.epoch(),
+            base: BaseRef { revision: 8 },
+            edit: ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: false
+            },
+        }),
+        Err(vpnhide_core_rpc::SaveError::Refused(
+            SubmitError::Conflict {
+                field: "debug".into()
             }
-        ),
-        Err(SubmitError::Conflict {
-            field: "debug".into()
-        })
+        ))
     );
 }
 
@@ -622,7 +632,7 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
         Some(original.clone())
     );
     assert!(state.has_unknown_hold());
-    command(&state, ConfigEdit::RepairActivation);
+    repair(&state);
     assert_eq!(state.config_revision(), 9);
     assert_eq!(state.get_operation_record(OperationId(12)), Some(original));
     assert!(!state.has_unknown_hold());
@@ -642,11 +652,11 @@ fn receipts_and_conflict_history_are_bounded_and_old_ids_never_mutate_again() {
     let state = load(root.path(), 1);
     bootstrap(&state);
     for index in 0..100 {
-        command(
+        import(
             &state,
-            ConfigEdit::Toggle {
-                field: ConfigToggle::Debug,
-                enabled: index % 2 == 0,
+            CanonicalConfig {
+                debug: index % 2 == 0,
+                ..Default::default()
             },
         );
     }
@@ -664,11 +674,10 @@ fn receipts_and_conflict_history_are_bounded_and_old_ids_never_mutate_again() {
     assert_eq!(
         state.submit_command(
             OperationId(1),
-            CoreCommand::Edit {
+            CoreCommand::Import {
                 base: BaseRef { revision: 0 },
-                edit: ConfigEdit::Replace {
-                    config: CanonicalConfig::default()
-                }
+                config: CanonicalConfig::default(),
+                cleanup_legacy: false
             }
         ),
         Err(SubmitError::Expired)
@@ -685,11 +694,10 @@ fn unissued_future_identity_is_rejected_without_effects() {
     assert!(matches!(
         state.submit_command(
             OperationId(900),
-            CoreCommand::Edit {
+            CoreCommand::Import {
                 base: BaseRef { revision: 0 },
-                edit: ConfigEdit::Replace {
-                    config: CanonicalConfig::default()
-                }
+                config: CanonicalConfig::default(),
+                cleanup_legacy: false
             }
         ),
         Err(SubmitError::Rejected { .. })
@@ -721,9 +729,8 @@ fn reader_and_receipts_remain_available_while_the_bounded_writer_is_busy() {
     assert_eq!(
         state.engine.submit(
             OperationId(1),
-            CoreCommand::Edit {
-                base: BaseRef { revision: 0 },
-                edit: ConfigEdit::RepairActivation,
+            CoreCommand::Repair {
+                base: BaseRef { revision: 0 }
             },
             crate::command_engine::AdmissionTicket::new(
                 std::time::Instant::now() + std::time::Duration::from_secs(1)
@@ -755,11 +762,10 @@ fn accepted_work_survives_loss_of_its_result_waiter() {
         .enqueue_test(Box::new(move |state| {
             let receipt = state.execute_command(
                 op,
-                CoreCommand::Edit {
+                CoreCommand::Import {
                     base: BaseRef { revision: 0 },
-                    edit: ConfigEdit::Replace {
-                        config: CanonicalConfig::default(),
-                    },
+                    config: CanonicalConfig::default(),
+                    cleanup_legacy: false,
                 },
             );
             let _ = result.send(receipt);
@@ -805,11 +811,10 @@ fn shutdown_closes_admission_drains_accepted_commands_and_joins_writer() {
             state
                 .execute_command(
                     op,
-                    CoreCommand::Edit {
+                    CoreCommand::Import {
                         base: BaseRef { revision: 0 },
-                        edit: ConfigEdit::Replace {
-                            config: CanonicalConfig::default(),
-                        },
+                        config: CanonicalConfig::default(),
+                        cleanup_legacy: false,
                     },
                 )
                 .unwrap();
@@ -1161,21 +1166,25 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
             obsolete_modules: Vec::new(),
         },
     });
-    let blocked = state.issue_operation_id().unwrap();
+    let result = state
+        .save(vpnhide_core_rpc::SaveRequest {
+            epoch: 2,
+            base: BaseRef { revision: 1 },
+            edit: ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: true,
+            },
+        })
+        .unwrap();
     assert_eq!(
-        state.submit_command(
-            blocked,
-            CoreCommand::Edit {
-                base: BaseRef { revision: 1 },
-                edit: ConfigEdit::Toggle {
-                    field: ConfigToggle::Debug,
-                    enabled: true
-                }
-            }
-        ),
-        Err(SubmitError::Unavailable)
+        result.native,
+        Some(vpnhide_core_rpc::ApplyState::Unavailable(
+            vpnhide_core_rpc::ApplyError::Maintenance
+        ))
     );
-    let repair = command(&state, ConfigEdit::RepairActivation);
+    assert!(state.has_unknown_hold());
+    assert!(state.snapshot().config.unwrap().debug);
+    let repair = repair(&state);
     assert_eq!(
         state.get_operation_record(OperationId(1)),
         Some(unknown.clone())
@@ -1370,14 +1379,15 @@ fn journal_faults_never_publish_a_nondurable_terminal_receipt() {
                     journal::fail_write(write, after_rename);
                     state.execute_command(
                         op,
-                        CoreCommand::Edit {
+                        CoreCommand::Import {
                             base: BaseRef {
                                 revision: state.config_revision(),
                             },
-                            edit: ConfigEdit::Toggle {
-                                field: ConfigToggle::Debug,
-                                enabled: true,
+                            config: CanonicalConfig {
+                                debug: true,
+                                ..Default::default()
                             },
+                            cleanup_legacy: false,
                         },
                     )
                 })
@@ -1777,7 +1787,7 @@ fn explicit_startup_repair_after_reboot_preserves_unknown_history_and_current_co
     .unwrap();
     state.start_native_boot(env, 2);
     assert!(state.has_unknown_hold());
-    let op = command(&state, ConfigEdit::RepairActivation);
+    let op = repair(&state);
     assert_eq!(
         state.get_operation_record(op).unwrap().settled,
         Some(PhaseOutcome::Confirmed)
@@ -1826,12 +1836,7 @@ fn interrupted_startup_without_config_allows_explicit_import_then_repair() {
         debug_switch: true,
         ..CanonicalConfig::default()
     };
-    let import = command(
-        &state,
-        ConfigEdit::Replace {
-            config: config.clone(),
-        },
-    );
+    let import = import(&state, config.clone());
     assert_eq!(
         state.get_operation_record(import).unwrap().phases[0].outcome,
         PhaseOutcome::Confirmed
@@ -1840,7 +1845,7 @@ fn interrupted_startup_without_config_allows_explicit_import_then_repair() {
         state.has_unknown_hold(),
         "import does not invent startup completion"
     );
-    let repair = command(&state, ConfigEdit::RepairActivation);
+    let repair = repair(&state);
     assert_eq!(
         state.get_operation_record(repair).unwrap().settled,
         Some(PhaseOutcome::Confirmed)
@@ -1899,13 +1904,18 @@ fn core_migration_derives_intent_from_sources_and_retained_retry_never_replays()
                 .unwrap()
                 .confirmed()
         );
-        command(
-            &state,
-            ConfigEdit::Toggle {
-                field: ConfigToggle::DebugSwitch,
-                enabled: true,
-            },
-        );
+        state
+            .save(vpnhide_core_rpc::SaveRequest {
+                epoch: state.publisher.epoch(),
+                base: BaseRef {
+                    revision: state.config_revision(),
+                },
+                edit: ConfigEdit::Toggle {
+                    field: ConfigToggle::DebugSwitch,
+                    enabled: true,
+                },
+            })
+            .unwrap();
         std::fs::write(&source, "com.new.user\n").unwrap();
         assert_eq!(
             state.submit_command(op, request.clone()),
@@ -1935,12 +1945,7 @@ fn empty_or_incomplete_replace_does_not_erase_configured_choices() {
                 ..Default::default()
             },
         );
-        command(
-            &state,
-            ConfigEdit::Replace {
-                config: config.clone(),
-            },
-        );
+        import(&state, config.clone());
         let effects = root.path().join("root");
         std::fs::create_dir_all(&effects).unwrap();
         let source = effects.join("data/adb/vpnhide_kmod/targets.txt");
@@ -2003,7 +2008,7 @@ fn missing_config_repair_revokes_only_exact_pending_grant_and_preserves_other_ho
         ),
         None
     );
-    let op = command(&state, ConfigEdit::RepairActivation);
+    let op = repair(&state);
     let receipt = state.get_operation_record(op).unwrap();
     assert_eq!(receipt.settled, Some(PhaseOutcome::Confirmed));
     assert!(state.snapshot().config.is_none());
@@ -2038,9 +2043,8 @@ fn missing_config_repair_revokes_only_exact_pending_grant_and_preserves_other_ho
     state
         .submit_command(
             op,
-            CoreCommand::Edit {
+            CoreCommand::Repair {
                 base: BaseRef { revision: 17 },
-                edit: ConfigEdit::RepairActivation,
             },
         )
         .unwrap();
@@ -2246,7 +2250,7 @@ fn narrow_repair_first_write_and_completion_faults_leave_no_orphan_hold_even_at_
         assert_eq!(target.authorization_absent().unwrap(), fail == 2);
         drop(state);
         let recovered = load(root.path(), 2);
-        let repair = command(&recovered, ConfigEdit::RepairActivation);
+        let repair = repair(&recovered);
         assert_eq!(
             recovered.get_operation_record(repair).unwrap().settled,
             Some(PhaseOutcome::Confirmed)
