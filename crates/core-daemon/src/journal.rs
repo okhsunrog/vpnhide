@@ -21,7 +21,7 @@
 //! avoiding permanent random-ID tombstones. Explicit repair remains admissible
 //! at the retention bound; retained receipts are checked before expiry.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -470,7 +470,7 @@ pub struct Journal {
     /// Never let an older single marker erase a later possible exposure.
     #[serde(default)]
     pub zygisk_exposure_boots: Vec<String>,
-    /// Durable config-revision counter — continues across restarts.
+    /// Last config revision checkpointed by a specialized operation.
     pub config_revision: u64,
     pub retain_settled: usize,
     pub operations: Vec<JournalEntry>,
@@ -480,9 +480,6 @@ pub struct Journal {
     pub issued_through: u64,
     #[serde(default)]
     pub expired_through: u64,
-    /// Older editor bases cannot be conflict-checked after bounded history compaction.
-    #[serde(default)]
-    pub conflict_floor: u64,
     #[serde(default)]
     pub debug_leases: Vec<vpnhide_core_rpc::DebugLease>,
     #[serde(default)]
@@ -494,9 +491,6 @@ pub struct Journal {
     pub expired_holds: Vec<ConfigPhase>,
     #[serde(default)]
     pub pending_persist: Option<PendingPersist>,
-    /// Last config_revision that committed each field path (field-level conflicts).
-    #[serde(default)]
-    pub field_revisions: std::collections::BTreeMap<String, u64>,
 }
 
 impl Default for Journal {
@@ -531,13 +525,11 @@ impl Default for Journal {
             retired_ids: Vec::new(),
             issued_through: 0,
             expired_through: 0,
-            conflict_floor: 0,
             debug_leases: Vec::new(),
             debug_restore: None,
             debug_restore_op: None,
             expired_holds: Vec::new(),
             pending_persist: None,
-            field_revisions: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -998,7 +990,7 @@ impl Journal {
         self.prune();
     }
 
-    /// Drop old settled/superseded receipts and advance bounded identity/conflict floors.
+    /// Drop old settled/superseded receipts and retire their operation identities.
     pub fn prune(&mut self) {
         let retain = self.retain_settled;
         let replacement_op = self.replacement.as_ref().map(|w| w.status.operation);
@@ -1065,18 +1057,11 @@ impl Journal {
                     }
                 }
                 self.expired_through = self.expired_through.max(entry.record.op.0);
-                if let Some(admission) = entry.admission {
-                    self.conflict_floor = self
-                        .conflict_floor
-                        .max(admission.commit_revision.min(self.config_revision));
-                }
             } else {
                 kept.push(entry);
             }
         }
         self.operations = kept;
-        self.field_revisions
-            .retain(|_, revision| *revision > self.conflict_floor);
     }
 
     /// Restart fencing: any in-flight (`Running`) phase becomes durable `Unknown`.
@@ -1172,14 +1157,6 @@ impl Journal {
                 entry.record.settled = Some(PhaseOutcome::Unknown);
             }
         }
-    }
-
-    /// Build the in-memory operation map restored after fencing.
-    pub fn into_store_map(self) -> HashMap<OperationId, (BaseRef, ConfigEdit, OperationRecord)> {
-        self.operations
-            .into_iter()
-            .map(|e| (e.record.op, (e.base, e.edit, e.record)))
-            .collect()
     }
 }
 
@@ -1529,7 +1506,6 @@ pub fn read(path: &Path) -> io::Result<Journal> {
         .len()
         .saturating_sub(MAX_ZYGISK_EXPOSURE_BOOTS);
     journal.zygisk_exposure_boots.drain(..extra);
-    journal.conflict_floor = journal.conflict_floor.min(journal.config_revision);
     journal.version = JOURNAL_VERSION;
     journal.retain_settled = journal.retain_settled.min(DEFAULT_RETAIN_SETTLED);
     journal.expired_through = journal

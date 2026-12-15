@@ -367,7 +367,7 @@ fn expired_persist_proof_keeps_actual_revision_and_conflict_evidence() {
         }),
         Err(vpnhide_core_rpc::SaveError::Refused(
             SubmitError::Conflict {
-                field: "debug".into()
+                field: "config".into()
             }
         ))
     );
@@ -393,7 +393,7 @@ fn pruning_known_failed_persist_never_expires_the_current_revision() {
         entry.record.settled = Some(PhaseOutcome::FailedKnown);
         journal.upsert(entry);
     }
-    assert!(journal.conflict_floor <= journal.config_revision);
+    assert_eq!(journal.config_revision, 1);
     journal::write_atomic(&root.path().join("operations.json"), &journal).unwrap();
     let state = load(root.path(), 1);
     state
@@ -516,7 +516,7 @@ fn superseded_unknown_restore_recomputes_baseline_instead_of_dropping_it() {
 }
 
 #[test]
-fn persist_crash_restores_actual_admitted_revision_and_overlapping_writes() {
+fn persist_crash_recovers_revision_and_fences_every_pre_restart_base() {
     let _env = crate::ports::test_env_lock();
     let root = tempfile::tempdir().unwrap();
     let candidate = CanonicalConfig {
@@ -562,7 +562,7 @@ fn persist_crash_restores_actual_admitted_revision_and_overlapping_writes() {
     let state = load(root.path(), 2);
     assert_eq!(state.config_revision(), 9);
     let durable = journal::read(&root.path().join("operations.json")).unwrap();
-    assert_eq!(durable.field_revisions.get("debug"), Some(&9));
+    assert_eq!(durable.config_revision, 9);
     assert_eq!(
         state.save(vpnhide_core_rpc::SaveRequest {
             epoch: state.publisher.epoch(),
@@ -574,7 +574,7 @@ fn persist_crash_restores_actual_admitted_revision_and_overlapping_writes() {
         }),
         Err(vpnhide_core_rpc::SaveError::Refused(
             SubmitError::Conflict {
-                field: "debug".into()
+                field: "config".into()
             }
         ))
     );
@@ -639,14 +639,13 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
     assert_eq!(
         journal::read(&root.path().join("operations.json"))
             .unwrap()
-            .field_revisions
-            .get("debug"),
-        Some(&9)
+            .config_revision,
+        9
     );
 }
 
 #[test]
-fn receipts_and_conflict_history_are_bounded_and_old_ids_never_mutate_again() {
+fn retired_receipt_ids_cannot_mutate_and_editor_guards_stay_out_of_storage() {
     let _env = crate::ports::test_env_lock();
     let root = tempfile::tempdir().unwrap();
     let state = load(root.path(), 1);
@@ -668,7 +667,9 @@ fn receipts_and_conflict_history_are_bounded_and_old_ids_never_mutate_again() {
         disk.retired_ids.is_empty(),
         "no permanent random-id tombstones"
     );
-    assert!(disk.field_revisions.len() <= 4);
+    let raw = serde_json::to_value(&disk).unwrap();
+    assert!(raw.get("field_revisions").is_none());
+    assert!(raw.get("conflict_floor").is_none());
     assert!(disk.expired_through > 0);
     assert!(state.get_operation_record(OperationId(1)).is_none());
     assert_eq!(
@@ -2512,6 +2513,52 @@ fn save_distinguishes_unavailable_delivery_from_a_failed_write() {
     assert_eq!(
         config_file::read(&root.path().join("config.json")).unwrap(),
         saved.config
+    );
+    state.shutdown();
+}
+
+#[test]
+fn legacy_editor_metadata_is_discarded_without_forgetting_unresolved_work() {
+    let root = tempfile::tempdir().unwrap();
+    let cfg = CanonicalConfig::default();
+    config_file::write_atomic(&root.path().join("config.json"), &cfg).unwrap();
+    let mut legacy = Journal {
+        config_revision: 11,
+        ..Default::default()
+    };
+    legacy.upsert(uncertain(42, ConfigPhase::Native, cfg, 11));
+    let mut raw = serde_json::to_value(&legacy).unwrap();
+    raw["field_revisions"] = serde_json::json!({"debug":11,"apps/org.old":4});
+    raw["conflict_floor"] = serde_json::json!(3);
+    let path = root.path().join("operations.json");
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let state = load(root.path(), 17);
+    assert_eq!(state.snapshot().held_resources, vec![ConfigPhase::Native]);
+    assert_eq!(
+        state.get_operation_record(OperationId(42)).unwrap(),
+        legacy.operations[0].record
+    );
+    let request = |revision| vpnhide_core_rpc::SaveRequest {
+        epoch: 17,
+        base: BaseRef { revision },
+        edit: ConfigEdit::Toggle {
+            field: ConfigToggle::AutoHideName,
+            enabled: true,
+        },
+    };
+    assert!(matches!(
+        state.save(request(10)),
+        Err(vpnhide_core_rpc::SaveError::Refused(
+            SubmitError::Conflict { .. }
+        ))
+    ));
+    state.save(request(11)).unwrap();
+    state.issue_operation_id().unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(raw.get("conflict_floor").is_none() && raw.get("field_revisions").is_none());
+    assert_eq!(
+        journal::read(&path).unwrap().held_resources(),
+        vec![ConfigPhase::Native]
     );
     state.shutdown();
 }

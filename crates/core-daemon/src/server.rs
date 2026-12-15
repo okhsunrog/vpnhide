@@ -53,20 +53,14 @@ pub const CORE_BUILD: &str = env!("CARGO_PKG_VERSION");
 const RPC_REQUESTS_PER_CONNECTION: usize = 16;
 const RPC_FUTURES_PER_CONNECTION: usize = 32;
 
-/// The authoritative config, its revision, and this instance's operation records.
-///
-/// `config_revision` changes only with canonical state. The bounded command writer
-/// owns modifications; short mutex reads expose config and journal progress while
-/// effects run outside the lock.
+/// The writer owns current intent, an epoch-local conflict guard and the
+/// specialized recovery journal. A receipt expiring cannot change edit admission.
 #[derive(Clone, Default)]
 pub(crate) struct ConfigStore {
     config: Option<CanonicalConfig>,
     config_revision: u64,
-    /// Mirror of the on-disk journal when durability is enabled; kept in lockstep with
-    /// `operations` so each phase boundary can sync without rebuilding from the map.
     journal: Journal,
-    /// Conflict guards for this epoch. Ordinary Saves never persist these.
-    field_revisions: std::collections::BTreeMap<String, u64>,
+    edits: config_edit::EditGuard,
 }
 
 fn wall_time_ms() -> u64 {
@@ -1045,16 +1039,9 @@ impl CoreState {
         if let Some(proof) = proof {
             let admission = proof.admission.ok_or(SubmitError::Unavailable)?;
             store.config_revision = store.config_revision.max(admission.commit_revision);
-            config_edit::note_writes(
-                &mut store.field_revisions,
-                &admission.writes,
-                admission.commit_revision,
-            );
-            config_edit::note_writes(
-                &mut store.journal.field_revisions,
-                &admission.writes,
-                admission.commit_revision,
-            );
+            store
+                .edits
+                .record(&admission.writes, admission.commit_revision);
             store.journal.config_revision = store.config_revision;
             store.config = durable;
         } else if durable != store.config {
@@ -1298,7 +1285,7 @@ impl CoreState {
             Some(jp) => journal::read(jp)?,
             None => Journal::default(),
         };
-        let choice_reconciled = journal::backend_choice::reconcile_unfinished(&mut journal);
+        journal::backend_choice::reconcile_unfinished(&mut journal);
         // Fence before exposing operations: Running → Unknown; unfinished ops Held.
         // Effects are never replayed.
         journal.fence_unresolved();
@@ -1311,11 +1298,8 @@ impl CoreState {
         let sources = crate::recovery::EvidenceSources {
             config_path: Some(path.as_path()),
         };
-        let mut journal_dirty = choice_reconciled;
         for entry in &mut journal.operations {
-            if crate::recovery::reconcile_entry(entry, &sources) {
-                journal_dirty = true;
-            }
+            crate::recovery::reconcile_entry(entry, &sources);
             if entry.record.settled == Some(PhaseOutcome::Unknown) {
                 entry.finalized_unknown = true;
             }
@@ -1323,15 +1307,11 @@ impl CoreState {
         // Advance durable revision when Persist evidence proves the write landed.
         let mut config_revision_from_journal = journal.config_revision;
         for entry in &journal.operations {
-            let next = crate::recovery::revision_after_reconcile(
+            config_revision_from_journal = crate::recovery::revision_after_reconcile(
                 entry,
                 config_revision_from_journal,
                 &file_config,
             );
-            if next != config_revision_from_journal {
-                config_revision_from_journal = next;
-                journal_dirty = true;
-            }
         }
         if let Some(proof) = &journal.pending_persist
             && crate::recovery::pending_persist_matches(proof, &file_config)
@@ -1339,28 +1319,11 @@ impl CoreState {
         {
             config_revision_from_journal =
                 config_revision_from_journal.max(admission.commit_revision);
-            config_edit::note_writes(
-                &mut journal.field_revisions,
-                &admission.writes,
-                admission.commit_revision,
-            );
         }
         journal.config_revision = config_revision_from_journal;
-        for entry in &journal.operations {
-            if crate::recovery::persist_commit_observed(entry, &file_config)
-                && let Some(admission) = &entry.admission
-            {
-                config_edit::note_writes(
-                    &mut journal.field_revisions,
-                    &admission.writes,
-                    admission.commit_revision,
-                );
-            }
-        }
 
         if let Some(jp) = &journal_path {
             // Rewrite after fence (and reconcile) so a second boot sees the resolved form.
-            let _ = journal_dirty;
             journal::write_atomic(jp, &journal)?;
         }
 
@@ -1383,7 +1346,6 @@ impl CoreState {
             ),
         };
 
-        let field_revisions = journal.field_revisions.clone();
         let state = Arc::new(CoreState {
             publisher,
             loader: Arc::new(crate::zygisk_loader::LoaderRegistry::default()),
@@ -1392,7 +1354,7 @@ impl CoreState {
                 config: config.clone(),
                 config_revision,
                 journal,
-                field_revisions,
+                edits: config_edit::EditGuard::new(config_revision),
             }),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             shutdown_gate: Mutex::new(()),
@@ -2175,21 +2137,7 @@ impl CoreState {
         {
             return Err(SubmitError::Unavailable);
         }
-        if base.revision < store.journal.conflict_floor && !repair && !spec.lease && !spec.reset {
-            return Err(SubmitError::Conflict {
-                field: "config history expired".into(),
-            });
-        }
-        // Field-level conflict: unrelated edits merge against fresh state; same-field
-        // (or Replace domain) overlap since base → Conflict.
-        if let Some(field) = config_edit::conflict_field(
-            base.revision,
-            store.config_revision,
-            edit,
-            &store.field_revisions,
-        ) {
-            return Err(SubmitError::Conflict { field });
-        }
+        store.edits.check(base, store.config_revision, edit)?;
         // Apply against fresh config. With none yet, only a Replace can bootstrap one.
         // RepairActivation requires an existing config (nothing to re-activate otherwise).
         let current = match &store.config {
@@ -2411,10 +2359,9 @@ impl CoreState {
                 store.journal.backend_choice = None;
             }
             store.config_revision = admission.commit_revision;
-            let rev = store.config_revision;
-            let writes = config_edit::write_set(edit);
-            config_edit::note_writes(&mut store.field_revisions, &writes, rev);
-            config_edit::note_writes(&mut store.journal.field_revisions, &writes, rev);
+            store
+                .edits
+                .record(&admission.writes, admission.commit_revision);
         }
         let ports_report = runner.take_ports_report();
         let record = OperationRecord {
@@ -2508,9 +2455,6 @@ impl CoreState {
             }
         }
         store.journal.prune();
-        store
-            .field_revisions
-            .retain(|_, rev| *rev > store.journal.conflict_floor);
         if let Some(path) = &self.journal_path
             && let Err(error) = journal::write_atomic(path, &store.journal)
         {

@@ -50,6 +50,10 @@ Transport and command size limits are documented in [limits](limits.md).
    A post-rename sync failure requires readback and a successful directory
    sync. Otherwise the worker freezes writes. The file is authoritative at
    restart. A configuration revision is meaningful within its worker epoch.
+   The [edit guard](../crates/core-daemon/src/config_edit.rs) starts at that
+   epoch's recovered revision. Older bases require a fresh read. Later
+   independent field changes merge until the bounded index is compacted.
+   Receipt retention has no effect on editor admission.
 3. The writer publishes the committed settings and invalidates affected
    delivery. Matching delivered policies survive unrelated Java edits. A changed
    Ports policy has independent IPv4 and IPv6 results. A Native change on an

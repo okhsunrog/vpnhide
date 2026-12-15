@@ -60,20 +60,7 @@ impl CoreState {
         }
         let (current, revision) = {
             let store = self.engine.store.lock().expect("config mutex");
-            if base.revision < store.journal.conflict_floor {
-                return Err(SubmitError::Conflict {
-                    field: "config".into(),
-                }
-                .into());
-            }
-            if let Some(field) = config_edit::conflict_field(
-                base.revision,
-                store.config_revision,
-                &edit,
-                &store.field_revisions,
-            ) {
-                return Err(SubmitError::Conflict { field }.into());
-            }
+            store.edits.check(base, store.config_revision, &edit)?;
             (
                 store.config.clone().ok_or(SubmitError::Unavailable)?,
                 store.config_revision,
@@ -280,15 +267,7 @@ impl CoreState {
             store.config = Some(next.clone());
             store.config_revision = revision;
             store.journal.config_revision = revision;
-            config_edit::note_writes(
-                &mut store.field_revisions,
-                &config_edit::write_set(edit),
-                revision,
-            );
-            if store.field_revisions.len() > vpnhide_core_rpc::MAX_BATCH_EDITS {
-                store.journal.conflict_floor = revision;
-                store.field_revisions.clear();
-            }
+            store.edits.record(&config_edit::write_set(edit), revision);
         }
         self.publisher.update(|s| {
             if commit.is_some() {

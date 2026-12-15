@@ -45,6 +45,10 @@ The process-owned `CanonicalConfigRepository` submits field intent to the Core
 writer. Ordinary Save replaces changed JSON atomically with file and directory
 sync. It returns a direct result without a retained operation. An absent file
 requires explicit bootstrap, import or managed self-target preparation.
+The writer keeps conflict paths in memory for the current epoch. Old
+`field_revisions` and `conflict_floor` keys are ignored on read and omitted
+on the next write. Specialized admission records retain their own write sets
+for uncertain persistence readback and ownership validation.
 
 ### Core socket and operation journal
 
