@@ -689,6 +689,36 @@ impl Journal {
                     .filter_map(|work| work.previous_authority.as_ref()),
             )
     }
+    pub(crate) fn maintenance_guard(&self) -> vpnhide_core_rpc::recovery::MaintenanceGuard {
+        use vpnhide_core_rpc::recovery::MaintenanceGuard;
+        if self
+            .replacement
+            .as_ref()
+            .is_some_and(|w| w.blocks_runtime())
+        {
+            MaintenanceGuard::Exclusive
+        } else if self
+            .zygisk_projection
+            .as_ref()
+            .is_some_and(|w| w.blocks_runtime())
+            || self
+                .zygisk_withdrawal
+                .as_ref()
+                .is_some_and(|w| w.blocks_runtime())
+        {
+            MaintenanceGuard::NativeUncertain
+        } else if self.replacement.as_ref().is_some_and(|w| w.retained())
+            || self
+                .zygisk_projection
+                .as_ref()
+                .is_some_and(|w| w.retained())
+        {
+            MaintenanceGuard::Preserve
+        } else {
+            MaintenanceGuard::Clear
+        }
+    }
+
     /// True when any stored operation still carries unresolved uncertainty.
     pub fn has_unknown(&self) -> bool {
         self.zygisk_withdrawal
@@ -948,25 +978,7 @@ impl Journal {
         if self.native_lifecycle_uncertain() || self.bootstrap_uncertain() {
             held.push(ConfigPhase::Native);
         }
-        if self
-            .replacement
-            .as_ref()
-            .is_some_and(|work| work.blocks_runtime())
-        {
-            held.push(ConfigPhase::Maintenance);
-        }
-        if self
-            .zygisk_projection
-            .as_ref()
-            .is_some_and(|work| work.blocks_runtime())
-        {
-            held.push(ConfigPhase::Maintenance);
-        }
-        if self
-            .zygisk_withdrawal
-            .as_ref()
-            .is_some_and(|work| work.blocks_runtime())
-        {
+        if self.maintenance_guard().blocks_runtime() {
             held.push(ConfigPhase::Maintenance);
         }
         held.sort_by_key(|phase| *phase as u8);

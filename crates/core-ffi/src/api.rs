@@ -89,6 +89,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
             operations,
             apply_evidence,
             held_resources,
+            maintenance_guard: _, // Projected through CoreRecoveryAccess above.
         } = snapshot;
         Self {
             connection_generation: reply.generation,

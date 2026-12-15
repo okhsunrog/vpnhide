@@ -251,6 +251,8 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub maintenance: Option<CoreMaintenanceStatus>,
     #[serde(default)]
+    pub maintenance_guard: recovery::MaintenanceGuard,
+    #[serde(default)]
     pub native_view: NativeReadModel,
     #[serde(default)]
     pub zygisk_lifecycle: Option<ZygiskLifecycle>,
@@ -1015,6 +1017,7 @@ mod tests {
                     snapshot: StateSnapshot {
                         backend_choice: None,
                         maintenance: None,
+                        maintenance_guard: crate::recovery::MaintenanceGuard::NativeUncertain,
                         zygisk_lifecycle: None,
                         zygisk_revocation: None,
                         autonomous_diagnostics: None,

@@ -431,6 +431,13 @@ fn retained_projection_is_not_forgotten_by_actual_reset_choice_or_replacement_co
         state.set_effect_paths(Some(crate::effects::EffectPaths {
             root: root.path().into(),
         }));
+        assert_eq!(
+            vpnhide_core_rpc::recovery::refusal(
+                &state.snapshot(),
+                vpnhide_core_rpc::recovery::RecoveryAction::FullReset
+            ),
+            Some("maintenance_active"),
+        );
         let revision = state.snapshot().backend_choice.unwrap().revision;
         for command in [
             CoreCommand::FullReset,
@@ -606,4 +613,69 @@ fn runtime_code_accepts_only_the_exact_retained_authority_not_arbitrary_activati
         )
         .is_err()
     );
+}
+
+#[test]
+fn recovery_admission_matches_unresolved_manager_after_restart() {
+    use crate::{CoreState, Publisher};
+    use vpnhide_core_rpc::{
+        CanonicalConfig, ConfigEdit, CoreCommand, SubmitError,
+        recovery::{RecoveryAction, refusal},
+    };
+    for (mode, failure) in [
+        ("fail", ProjectionFailure::ManagerOutcomeUnknown),
+        ("none", ProjectionFailure::ReadbackUnknown),
+    ] {
+        let (root, prepared) = fixture();
+        fs::write(root.path().join("data/adb/mode"), mode).unwrap();
+        let mut owner = Owner::new(&prepared);
+        let work = prepared
+            .dispatch(prepared.work(request()).unwrap(), |w| owner.persist(w))
+            .unwrap();
+        assert_eq!(work.failure, Some(failure));
+        let path = prepared.paths.persistent.join("config.json");
+        crate::config_file::write_atomic(&path, &CanonicalConfig::default()).unwrap();
+        let state = CoreState::load_with_journal(
+            Publisher::new(1, Default::default()),
+            path,
+            Some(owner.path.clone()),
+            None,
+        )
+        .unwrap();
+        state.set_effect_paths(Some(crate::effects::EffectPaths {
+            root: root.path().into(),
+        }));
+        let snapshot = state.snapshot();
+        let base = BaseRef {
+            revision: snapshot.config_revision,
+        };
+        for (action, command) in [
+            (
+                RecoveryAction::Repair,
+                CoreCommand::Edit {
+                    base,
+                    edit: ConfigEdit::RepairActivation,
+                },
+            ),
+            (RecoveryAction::FullReset, CoreCommand::FullReset),
+            (RecoveryAction::Cleanup, CoreCommand::CleanupLegacy),
+            (
+                RecoveryAction::ClearSuperkey,
+                CoreCommand::ClearSuperkey { base },
+            ),
+        ] {
+            assert_eq!(
+                state.submit_command(state.issue_operation_id().unwrap(), command),
+                Err(SubmitError::Busy)
+            );
+            assert_eq!(
+                refusal(&snapshot, action),
+                Some("maintenance_active"),
+                "{mode} {action:?}"
+            );
+        }
+        assert_eq!(dispatched(root.path()), 1);
+        assert_eq!(owner.restart().zygisk_projection, Some(work));
+        state.shutdown();
+    }
 }

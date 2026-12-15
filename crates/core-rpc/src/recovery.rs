@@ -10,6 +10,34 @@ pub enum RecoveryAction {
     FullReset,
 }
 
+/// Scope of an unfinished manager operation, independent of Save history.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaintenanceGuard {
+    #[default]
+    Clear,
+    /// An installed or staged component still owns data that reset would remove.
+    Preserve,
+    /// The manager may have installed or withdrawn a Native component.
+    NativeUncertain,
+    /// The Core replacement itself is unresolved.
+    Exclusive,
+}
+
+impl MaintenanceGuard {
+    pub fn blocks_runtime(self) -> bool {
+        matches!(self, Self::NativeUncertain | Self::Exclusive)
+    }
+
+    pub fn blocks(self, action: RecoveryAction) -> bool {
+        match self {
+            Self::Clear => false,
+            Self::Preserve => matches!(action, RecoveryAction::FullReset | RecoveryAction::Cleanup),
+            Self::NativeUncertain | Self::Exclusive => true,
+        }
+    }
+}
+
 /// Persist uncertainty must be read back before changing a credential setting.
 /// These are new explicit recovery commands, never replay of an old operation.
 pub fn permits_held(action: RecoveryAction, held: &[ConfigPhase]) -> bool {
@@ -48,24 +76,7 @@ pub fn refusal(state: &StateSnapshot, action: RecoveryAction) -> Option<&'static
     if !state.operations_in_flight.is_empty() {
         return Some("operation_in_flight");
     }
-    if state.maintenance.as_ref().is_some_and(|m| {
-        !matches!(
-            m.stage,
-            crate::CoreMaintenanceStage::PendingRestart
-                | crate::CoreMaintenanceStage::Verified
-                | crate::CoreMaintenanceStage::FailedKnown
-        )
-    }) {
-        return Some("maintenance_active");
-    }
-    if matches!(action, RecoveryAction::FullReset | RecoveryAction::Cleanup)
-        && state.maintenance.as_ref().is_some_and(|m| {
-            !matches!(
-                m.stage,
-                crate::CoreMaintenanceStage::Verified | crate::CoreMaintenanceStage::FailedKnown
-            )
-        })
-    {
+    if state.maintenance_guard.blocks(action) {
         return Some("maintenance_active");
     }
     if !permits_held(action, &state.held_resources) {

@@ -79,7 +79,11 @@ Current coupling to remove under 0006:
   [Ports UI](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreDashboardData.kt)
   matches a receipt to the entire config revision. The writer may reapply both
   channels on changes unrelated to either.
-- A retained uncertain Zygisk install can block ordinary edits and Repair.
+- Core and the app use the same [maintenance guard](../crates/core-rpc/src/recovery.rs)
+  for recovery commands. An unverified managed install or withdrawal blocks
+  Repair, credential changes, Cleanup and FullReset. A retained confirmed
+  installation still prevents Cleanup and FullReset. This guard does not
+  resolve an unknown installer result.
   [Boot](../crates/core-daemon/src/boot.rs) can exit before independent phases
   if self-target preparation or maintenance fails. Verify advertised recovery
   against real command admission, including [maintenance holds](../crates/core-rpc/src/recovery.rs).

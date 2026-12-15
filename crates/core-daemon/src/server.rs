@@ -756,6 +756,7 @@ impl CoreState {
     ) {
         self.publisher.update(|snapshot| {
             snapshot.backend_choice = Some(backend_choice::status(&store.journal));
+            snapshot.maintenance_guard = store.journal.maintenance_guard();
             snapshot.maintenance = store
                 .journal
                 .replacement
@@ -2102,23 +2103,20 @@ impl CoreState {
             });
         }
         config_edit::validate_edit(edit).map_err(|reason| SubmitError::Rejected { reason })?;
-        if store
-            .journal
-            .zygisk_projection
-            .as_ref()
-            .is_some_and(|work| work.blocks_runtime())
-        {
-            return Err(SubmitError::Busy);
-        }
-        if store
-            .journal
-            .replacement
-            .as_ref()
-            .is_some_and(|work| work.blocks_runtime())
-        {
-            return Err(SubmitError::Busy);
-        }
+        use vpnhide_core_rpc::recovery::RecoveryAction;
+        let guard = store.journal.maintenance_guard();
         let repair = matches!(edit, ConfigEdit::RepairActivation);
+        let recovery_action = match spec.intent {
+            journal::CommandIntent::SetSuperkey { .. } => Some(RecoveryAction::SetSuperkey),
+            journal::CommandIntent::ClearSuperkey => Some(RecoveryAction::ClearSuperkey),
+            journal::CommandIntent::FullReset => Some(RecoveryAction::FullReset),
+            journal::CommandIntent::CleanupLegacy => Some(RecoveryAction::Cleanup),
+            _ if repair => Some(RecoveryAction::Repair),
+            _ => None,
+        };
+        if guard.blocks_runtime() || recovery_action.is_some_and(|action| guard.blocks(action)) {
+            return Err(SubmitError::Busy);
+        }
         if repair
             && spec.intent == journal::CommandIntent::Edit
             && !options.automatic_repair
@@ -2127,55 +2125,7 @@ impl CoreState {
         {
             return self.execute_revocation_repair(op, base, spec.admitted.take(), store);
         }
-        if matches!(
-            spec.intent,
-            journal::CommandIntent::FullReset | journal::CommandIntent::CleanupLegacy
-        ) && store
-            .journal
-            .replacement
-            .as_ref()
-            .is_some_and(|work| work.retained())
-        {
-            return Err(SubmitError::Busy);
-        }
-        if matches!(
-            spec.intent,
-            journal::CommandIntent::FullReset | journal::CommandIntent::CleanupLegacy
-        ) && store
-            .journal
-            .zygisk_projection
-            .as_ref()
-            .is_some_and(|work| work.retained())
-        {
-            return Err(SubmitError::Busy);
-        }
-        let held_persist = store.journal.expired_holds.contains(&ConfigPhase::Persist)
-            || store
-                .journal
-                .operations
-                .iter()
-                .any(|entry| entry.held_phases().contains(&ConfigPhase::Persist));
-        let recovery_action = match spec.intent {
-            journal::CommandIntent::SetSuperkey { .. } => {
-                Some(vpnhide_core_rpc::recovery::RecoveryAction::SetSuperkey)
-            }
-            journal::CommandIntent::ClearSuperkey => {
-                Some(vpnhide_core_rpc::recovery::RecoveryAction::ClearSuperkey)
-            }
-            journal::CommandIntent::FullReset => {
-                Some(vpnhide_core_rpc::recovery::RecoveryAction::FullReset)
-            }
-            journal::CommandIntent::CleanupLegacy => {
-                Some(vpnhide_core_rpc::recovery::RecoveryAction::Cleanup)
-            }
-            _ if repair => Some(vpnhide_core_rpc::recovery::RecoveryAction::Repair),
-            _ => None,
-        };
-        let held = if held_persist {
-            vec![ConfigPhase::Persist]
-        } else {
-            Vec::new()
-        };
+        let held = store.journal.held_resources();
         if recovery_action
             .is_some_and(|action| !vpnhide_core_rpc::recovery::permits_held(action, &held))
         {
@@ -2184,7 +2134,6 @@ impl CoreState {
         if options.automatic_repair {
             // This runs inside the writer, against the current journal: a hold
             // created while boot queued cannot slip past a snapshot-only check.
-            let held = store.journal.held_resources();
             let kind =
                 options
                     .plan
