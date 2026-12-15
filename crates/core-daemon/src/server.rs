@@ -211,12 +211,17 @@ impl CoreState {
         self.engine.call(work, internal_release)
     }
 
+    fn storage_unavailable(&self) -> bool {
+        self.publisher
+            .inspect(|s| s.startup_error.is_some() || s.storage_fault.is_some())
+    }
+
     pub fn issue_operation_id(&self) -> Result<OperationId, SubmitError> {
         self.call_writer(|state| state.issue_operation_id_direct())?
     }
 
     fn issue_operation_id_direct(&self) -> Result<OperationId, SubmitError> {
-        if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
+        if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
         let mut store = self.engine.store.lock().expect("config mutex").clone();
@@ -307,8 +312,13 @@ impl CoreState {
             });
         }
         if matches!(command, CoreCommand::ImportLegacyTargets { .. })
-            && self.snapshot().config.as_ref().is_some_and(|c| {
-                vpnhide_migration_policy::has_user_apps(c, vpnhide_migration_policy::APP_PACKAGE)
+            && self.publisher.inspect(|s| {
+                s.config.as_ref().is_some_and(|c| {
+                    vpnhide_migration_policy::has_user_apps(
+                        c,
+                        vpnhide_migration_policy::APP_PACKAGE,
+                    )
+                })
             })
         {
             return Ok(None);
@@ -364,7 +374,7 @@ impl CoreState {
         admitted: Option<crate::command_engine::AdmissionReply>,
         mut maintenance: Option<crate::maintenance::PreparedMaintenance>,
     ) -> Result<Accepted, SubmitError> {
-        if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
+        if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
         if let Some(entry) = self
@@ -1055,7 +1065,7 @@ impl CoreState {
     }
 
     fn persist_store(&self, store: &ConfigStore) -> Result<(), SubmitError> {
-        if self.snapshot().storage_fault.is_some() {
+        if self.publisher.inspect(|s| s.storage_fault.is_some()) {
             return Err(SubmitError::Unavailable);
         }
         if let Some(path) = &self.journal_path
@@ -1433,7 +1443,7 @@ impl CoreState {
         let blocked = |env: &crate::native_boot::NativeEnv, reason: String| {
             self.install_native_boot(NativeBoot::blocked(env.clone(), epoch, reason))
         };
-        if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
+        if self.storage_unavailable() {
             blocked(
                 &env,
                 "native startup refused while durable storage is unavailable".into(),
@@ -1848,7 +1858,7 @@ impl CoreState {
         let lease = matches!(action, DurableAction::Capture { .. });
         let reset = matches!(action, DurableAction::FullReset);
         let automatic = matches!(action, DurableAction::AuthorizeNative);
-        if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
+        if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
         let mut store = self.engine.store.lock().expect("config mutex").clone();
@@ -2784,8 +2794,10 @@ impl VpnhideCore for CoreServer {
             .map_err(|_| vpnhide_core_rpc::DiagnosticError::Busy)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let backend =
-                crate::autonomous::raw_backend(self.state.snapshot().runtime.native.applied());
+            let backend = self
+                .state
+                .publisher
+                .inspect(|s| crate::autonomous::raw_backend(s.runtime.native.applied()));
             self.state.diagnostics.native_step(peer, backend, request)
         })
         .await

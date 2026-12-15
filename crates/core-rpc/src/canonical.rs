@@ -309,11 +309,11 @@ fn to_disk(config: &CanonicalConfig) -> Value {
             apps.insert(pkg.clone(), app_to_disk(app));
         }
     }
-    json!({
+    let mut disk = json!({
         "version": config.version,
         "debug": config.debug,
         "debugSwitch": config.debug_switch,
-        "apps": Value::Object(apps),
+        "apps": {},
         "settings": {
             "rememberSuperkey": config.settings.remember_superkey,
             "optionalFeatures": sorted_array(&config.settings.optional_features),
@@ -322,7 +322,11 @@ fn to_disk(config: &CanonicalConfig) -> Value {
             "autoHideExcludedPackages": sorted_array(&config.settings.auto_hide_excluded_packages),
             "autoHiddenPackages": sorted_array(&config.settings.auto_hidden_packages),
         },
-    })
+    });
+    // The macro serializes interpolated values again. Move the completed
+    // app map directly, preserving its original position in the schema.
+    disk["apps"] = Value::Object(apps);
+    disk
 }
 
 fn app_to_disk(app: &AppConfig) -> Value {

@@ -451,7 +451,7 @@ esac
                 .unwrap();
             let refresh = |changes| {
                 state
-                    .reconcile_observation(state.snapshot(), changes)
+                    .reconcile_observation(state.watch_input().unwrap(), changes)
                     .unwrap()
             };
             let packages = || Changes {
@@ -459,7 +459,7 @@ esac
                 ..Default::default()
             };
             refresh(packages());
-            let first = state.snapshot();
+            let first = state.watch_input().unwrap();
             let content = |name: &str| fs::read_to_string(root.join(name)).unwrap();
             let v4 = content("v4");
             let v6 = content("v6");
@@ -627,7 +627,7 @@ fi
             .update(|s| s.runtime.native.observation = observed);
         let mut watch = RuntimeWatch::default();
         let mut tick = || {
-            let snapshot = state.snapshot();
+            let snapshot = state.watch_input().unwrap();
             let changes = watch.sample_at(&snapshot, &signal);
             state.reconcile_observation(snapshot, changes).unwrap();
         };
@@ -636,7 +636,7 @@ fi
         tick();
         state
             .reconcile_observation(
-                state.snapshot(),
+                state.watch_input().unwrap(),
                 crate::runtime::Changes {
                     packages: true,
                     ..Default::default()

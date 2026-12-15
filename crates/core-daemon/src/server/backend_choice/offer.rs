@@ -86,15 +86,13 @@ impl CoreState {
             .config
             .clone()
             .ok_or("migration offer needs current config")?;
-        let Some(handle) = self.native_context() else {
+        let Some(boot) = self.native_context() else {
             return Ok(());
         };
-        let boot = handle;
         if boot.selected() != Some(NativeBackend::Zygisk) {
             return Ok(());
         }
-        let env = boot.env.clone();
-        drop(boot);
+        let env = boot.env;
         let current_boot = crate::native_boot::read_boot_id(&env.boot_id_path);
         let Some(authority) = &store.journal.zygisk_authority else {
             return Ok(());

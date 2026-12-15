@@ -231,7 +231,7 @@ impl CoreState {
         request.validate().map_err(|reason| SubmitError::Rejected {
             reason: reason.into(),
         })?;
-        if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
+        if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
         if store.journal.is_retired(op) {

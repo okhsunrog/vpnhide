@@ -59,8 +59,9 @@ impl CoreState {
         if snapshot.storage_fault.is_some() || snapshot.startup_error.is_some() {
             return Err(SaveError::StorageUnavailable);
         }
-        let current = snapshot.config.as_ref().cloned().unwrap_or_default();
-        if !has_user_apps(&current, APP_PACKAGE) {
+        let empty = CanonicalConfig::default();
+        let current = snapshot.config.as_ref().unwrap_or(&empty);
+        if !has_user_apps(current, APP_PACKAGE) {
             // A concurrent reset must win over the old preparation.
             if source == TargetSource::Configured || base.revision != snapshot.config_revision {
                 return Err(SubmitError::Conflict {
@@ -76,7 +77,7 @@ impl CoreState {
         if self.debug_lease_held() {
             next.debug = true;
         }
-        if next == current {
+        if next == *current {
             return Ok(Some(SaveResult {
                 revision: snapshot.config_revision,
                 settings_changed: false,
@@ -90,7 +91,7 @@ impl CoreState {
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
         let edit = ConfigEdit::Batch {
-            edits: config_edit::diff_fields(&current, &next),
+            edits: config_edit::diff_fields(current, &next),
         };
         self.engine
             .store
@@ -186,7 +187,10 @@ impl CoreState {
         };
         // The APK may open while boot waits for PM/loader readiness. Preparing
         // its managed role must not start an independent activation path.
-        let persist_only = persist_only || self.snapshot().runtime.native.selected().is_none();
+        let persist_only = persist_only
+            || self
+                .publisher
+                .inspect(|s| s.runtime.native.selected().is_none());
         self.execute_durable(
             op,
             base,

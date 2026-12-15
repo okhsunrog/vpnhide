@@ -235,6 +235,18 @@ The idle writer now made zero requests in the same interval. These are
 cumulative Rust allocations in the isolated process. The fixture did not
 start Android, RPC, background observers or backend delivery.
 
+Save admission and reconciliation borrow the current publication only for
+in-memory checks. The periodic observer takes runtime and revision, leaving
+the application map and diagnostics behind. A long poll clones only its
+reply. The schema-1 encoder moves the completed app map into the disk
+document without a second serialization of each value.
+
+The same fixture toggled AutoHideName ten times per size. Average allocator
+bytes requested per Save, including writer housekeeping, fell from 78,957
+to 52,477 with 10 apps, 830,304 to 489,594 with 100 and 3,905,304 to
+2,238,858 with 500. Both runs produced byte-identical config files at
+each size. This measures neither resident memory nor Android latency.
+
 ### Batch editing cost
 
 The [field reducer](../crates/core-rpc/src/config_edit.rs) copies the original

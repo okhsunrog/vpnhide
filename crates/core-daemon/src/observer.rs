@@ -90,8 +90,7 @@ pub async fn supervise(state: Arc<CoreState>) {
         let refresh = refresh_backend(&state).await;
         let worker = state.clone();
         watch = tokio::task::spawn_blocking(move || {
-            let before = worker.snapshot();
-            if !before.runtime.applying() && before.operations_in_flight.is_empty() {
+            if let Some(before) = worker.watch_input() {
                 let mut next = watch.clone();
                 let changes = next.sample(&before);
                 if worker.reconcile_observation(before, changes).is_ok() {

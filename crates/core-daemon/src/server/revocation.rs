@@ -82,7 +82,7 @@ impl CoreState {
             .record;
         record.phases[0].outcome = outcome;
         record.settled = Some(outcome);
-        if self.snapshot().storage_fault.is_none() {
+        if self.publisher.inspect(|s| s.storage_fault.is_none()) {
             if let Err(error) = journal::write_atomic(path, &store.journal) {
                 let durable = self.engine.store.lock().expect("config mutex").clone();
                 self.freeze_storage_fault(&durable, op, &error);

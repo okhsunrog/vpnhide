@@ -270,7 +270,7 @@ impl CoreState {
         admitted: Option<crate::command_engine::AdmissionReply>,
         prepared: Option<PreparedReplacement>,
     ) -> Result<Accepted, SubmitError> {
-        if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
+        if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
         let mut store = self.engine.store.lock().expect("config mutex").clone();

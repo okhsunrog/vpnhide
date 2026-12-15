@@ -94,26 +94,12 @@ impl Publisher {
     /// [`VpnhideCore`]: vpnhide_core_rpc::VpnhideCore
     pub async fn state_since(&self, epoch: u64, revision: u64) -> Published {
         let mut rx = self.tx.subscribe();
-        let current = rx.borrow_and_update().clone();
-        if current.epoch != epoch || current.revision > revision {
-            return current;
-        }
-        let deadline = tokio::time::sleep(STATE_HOLD);
-        tokio::pin!(deadline);
-        loop {
-            tokio::select! {
-                _ = &mut deadline => return self.tx.borrow().clone(),
-                changed = rx.changed() => {
-                    // Sender dropped (shutting down): answer with the last state we hold.
-                    if changed.is_err() {
-                        return self.tx.borrow().clone();
-                    }
-                    let next = rx.borrow_and_update().clone();
-                    if next.epoch != epoch || next.revision > revision {
-                        return next;
-                    }
-                }
-            }
+        // A held poll does not need its own copy of the old application
+        // list, diagnostics or recovery records. Clone only the response.
+        let changed = rx.wait_for(|p| p.epoch != epoch || p.revision > revision);
+        match tokio::time::timeout(STATE_HOLD, changed).await {
+            Ok(Ok(published)) => published.clone(),
+            _ => self.current(),
         }
     }
 }

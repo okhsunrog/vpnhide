@@ -148,6 +148,32 @@ impl PortsProjection {
     }
 }
 
+/// Facts needed while sampling the filesystem and firewall outside the
+/// writer. Never carry the full application list or diagnostic run through I/O.
+pub(crate) struct WatchInput {
+    pub config_revision: u64,
+    pub runtime: vpnhide_core_rpc::Runtime,
+    watch_ports: bool,
+}
+
+impl crate::CoreState {
+    pub(crate) fn watch_input(&self) -> Option<WatchInput> {
+        self.publisher.inspect(|s| {
+            if s.runtime.applying() || !s.operations_in_flight.is_empty() {
+                return None;
+            }
+            Some(WatchInput {
+                config_revision: s.config_revision,
+                runtime: s.runtime.clone(),
+                watch_ports: s
+                    .config
+                    .as_ref()
+                    .is_some_and(|c| c.apps.values().any(|a| a.ports)),
+            })
+        })
+    }
+}
+
 /// The existing backend observer samples these signals outside the writer.
 /// A sample can invalidate a success, never create one.
 #[derive(Default, Clone)]
@@ -165,15 +191,11 @@ pub(crate) struct Changes {
 }
 
 impl RuntimeWatch {
-    pub fn sample(&mut self, snapshot: &vpnhide_core_rpc::StateSnapshot) -> Changes {
+    pub fn sample(&mut self, snapshot: &WatchInput) -> Changes {
         self.sample_at(snapshot, Path::new("/data/system/packages.list"))
     }
 
-    pub(crate) fn sample_at(
-        &mut self,
-        snapshot: &vpnhide_core_rpc::StateSnapshot,
-        path: &Path,
-    ) -> Changes {
+    pub(crate) fn sample_at(&mut self, snapshot: &WatchInput, path: &Path) -> Changes {
         use vpnhide_activator::PortsFamily;
         let current = fs::metadata(path)
             .ok()
@@ -186,10 +208,7 @@ impl RuntimeWatch {
             packages,
             ..Default::default()
         };
-        let Some(config) = snapshot.config.as_ref() else {
-            return changes;
-        };
-        if config.apps.values().any(|a| a.ports) {
+        if snapshot.watch_ports {
             let netd = netd_identity();
             let runtime = &snapshot.runtime.ports;
             changes.ipv4 = Self::lost(&mut self.v4, runtime.ipv4, netd, || {

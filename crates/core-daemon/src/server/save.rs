@@ -75,20 +75,21 @@ impl CoreState {
             }
             .into());
         }
-        let snapshot = self.snapshot();
-        if snapshot.storage_fault.is_some() || snapshot.startup_error.is_some() {
-            return Err(SaveError::StorageUnavailable);
-        }
-        if !vpnhide_core_rpc::recovery::allows_save(&snapshot) {
-            return Err(SubmitError::Busy.into());
-        }
-        let debug = self.debug_lease_held();
+        self.publisher.inspect(|s| {
+            if s.storage_fault.is_some() || s.startup_error.is_some() {
+                return Err(SaveError::StorageUnavailable);
+            }
+            if !vpnhide_core_rpc::recovery::allows_save(s) {
+                return Err(SubmitError::Busy.into());
+            }
+            Ok(())
+        })?;
         let (next, revision, changed) = {
             let store = self.engine.store.lock().expect("config mutex");
             store.edits.check(base, store.config_revision, &edit)?;
             let current = store.config.as_ref().ok_or(SubmitError::Unavailable)?;
             let mut next = apply_canonical_edit(current, &edit);
-            if debug {
+            if !store.journal.debug_leases.is_empty() {
                 next.debug = true;
             }
             let changed = *current != next;
@@ -101,7 +102,7 @@ impl CoreState {
 
     pub(crate) fn reconcile_observation(
         &self,
-        before: vpnhide_core_rpc::StateSnapshot,
+        before: crate::runtime::WatchInput,
         changes: crate::runtime::Changes,
     ) -> Result<(), SaveError> {
         let observed = &before.runtime.native.observation;
@@ -280,7 +281,7 @@ impl CoreState {
                 None
             };
             Ok(Some(crate::boot::NativePass {
-                policy: state.snapshot().runtime.native.policy(),
+                policy: state.publisher.inspect(|s| s.runtime.native.policy()),
                 op,
             }))
         })?
@@ -370,22 +371,32 @@ impl CoreState {
         mut revision: u64,
         cause: Reconcile<'_>,
     ) -> Result<SaveResult, SaveError> {
-        let snapshot = self.snapshot();
         let commit = match cause {
             Reconcile::Save(edit) => edit,
             Reconcile::PersistOnly(edit) => Some(edit),
             Reconcile::BootNative | Reconcile::Repair | Reconcile::Observed { .. } => None,
         };
         let refresh = matches!(cause, Reconcile::Observed { .. });
-        let old = snapshot.config.as_ref();
         let persist_only = matches!(cause, Reconcile::PersistOnly(_));
         let repair = matches!(cause, Reconcile::Repair);
-        let selected = snapshot.runtime.native.selected();
         // Intent only matters when there is no recipient. A live receiver
         // always compares the actual UID-resolved wire.
         let inventory = Inventory::default();
-        let native_requested = !persist_only
-            && commit.is_some_and(|edit| old.is_none_or(|old| touches_native(edit, old)));
+        // Keep the publication borrowed only for the in-memory comparison.
+        // PackageManager, control-node inspection and firewall work can block.
+        let (native_requested, selected, delivered) = self.publisher.inspect(|s| {
+            let requested = !persist_only
+                && commit.is_some_and(|edit| {
+                    s.config
+                        .as_ref()
+                        .is_none_or(|old| touches_native(edit, old))
+                });
+            (
+                requested,
+                s.runtime.native.selected(),
+                s.runtime.native.policy(),
+            )
+        });
         let native = if !persist_only
             && !matches!(cause, Reconcile::Observed { native: false, .. })
             && self.native_enabled()
@@ -404,18 +415,12 @@ impl CoreState {
             };
             match &plan {
                 NativePlan::Deliver(backend, wire)
-                    if !repair
-                        && snapshot
-                            .runtime
-                            .native
-                            .policy()
-                            .matches(&self.native_identity(*backend, wire)) =>
+                    if !repair && delivered.matches(&self.native_identity(*backend, wire)) =>
                 {
                     None
                 }
                 NativePlan::Unavailable(reason)
-                    if refresh
-                        && snapshot.runtime.native.policy() == ApplyState::Unavailable(*reason) =>
+                    if refresh && delivered == ApplyState::Unavailable(*reason) =>
                 {
                     None
                 }
@@ -426,33 +431,43 @@ impl CoreState {
         };
 
         let wants_ports = next.apps.values().any(|a| a.ports);
-        let had_ports = old.is_some_and(|old| old.apps.values().any(|a| a.ports));
-        // An explicit Repair must also restore rules whose loss was not observed.
-        let prior = if repair {
-            &PortsRuntime::default()
-        } else {
-            &snapshot.runtime.ports
-        };
+        let (had_ports, ports_held, prior) = self.publisher.inspect(|s| {
+            let had_ports = s
+                .config
+                .as_ref()
+                .is_some_and(|old| old.apps.values().any(|a| a.ports));
+            // An explicit Repair must also restore rules whose loss was not observed.
+            let prior = if repair {
+                PortsRuntime::default()
+            } else {
+                s.runtime.ports.clone()
+            };
+            (
+                had_ports,
+                s.held_resources.contains(&ConfigPhase::Ports),
+                prior,
+            )
+        });
         let ports = if persist_only
             || matches!(
                 cause,
                 Reconcile::BootNative | Reconcile::Observed { ports: false, .. }
             ) {
             None
-        } else if snapshot.held_resources.contains(&ConfigPhase::Ports) {
+        } else if ports_held {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
         } else if repair || wants_ports || had_ports {
             match PortsProjection::project(&next, &inventory) {
-                Ok(projection) if projection.matches(prior) => None,
+                Ok(projection) if projection.matches(&prior) => None,
                 Ok(mut projection) => {
-                    projection.previous = prior.clone();
+                    projection.previous = prior;
                     Some(Ok(projection))
                 }
                 Err(error)
                     if refresh
-                        && *prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
+                        && prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
                 {
                     None
                 }
@@ -494,10 +509,10 @@ impl CoreState {
             if let Some(plan) = &ports {
                 s.runtime.ports.last_attempt = None;
                 if let Ok(projection) = plan {
-                    if !prior.ipv4.matches(&projection.ipv4) {
+                    if !projection.previous.ipv4.matches(&projection.ipv4) {
                         s.runtime.ports.ipv4 = ApplyState::Applying;
                     }
-                    if !prior.ipv6.matches(&projection.ipv6) {
+                    if !projection.previous.ipv6.matches(&projection.ipv6) {
                         s.runtime.ports.ipv6 = ApplyState::Applying;
                     }
                 } else {
@@ -563,22 +578,27 @@ impl CoreState {
         ticket: u64,
         revision: u64,
     ) -> ApplyState<NativePolicyId> {
-        let snapshot = self.snapshot();
-        if matches!(
-            snapshot.runtime.native.state(),
-            vpnhide_core_rpc::NativeState::Conflict(_)
-        ) {
-            return ApplyState::Unavailable(ApplyError::NativeConflict);
-        }
-        if snapshot.maintenance_guard.blocks_runtime()
-            || snapshot.held_resources.iter().any(|p| {
-                matches!(
-                    p,
-                    ConfigPhase::Native | ConfigPhase::Secret | ConfigPhase::Maintenance
-                )
-            })
-        {
-            return ApplyState::Unavailable(ApplyError::Maintenance);
+        let blocked = self.publisher.inspect(|s| {
+            if matches!(
+                s.runtime.native.state(),
+                vpnhide_core_rpc::NativeState::Conflict(_)
+            ) {
+                Some(ApplyError::NativeConflict)
+            } else if s.maintenance_guard.blocks_runtime()
+                || s.held_resources.iter().any(|p| {
+                    matches!(
+                        p,
+                        ConfigPhase::Native | ConfigPhase::Secret | ConfigPhase::Maintenance
+                    )
+                })
+            {
+                Some(ApplyError::Maintenance)
+            } else {
+                None
+            }
+        });
+        if let Some(reason) = blocked {
+            return ApplyState::Unavailable(reason);
         }
         if self.dispatch_fence.load(Ordering::SeqCst) != ticket {
             return ApplyState::Unavailable(ApplyError::DispatchCancelled);
@@ -618,7 +638,7 @@ impl CoreState {
             {
                 return ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown);
             }
-            return self.snapshot().runtime.native.policy();
+            return self.publisher.inspect(|s| s.runtime.native.policy());
         }
         let policy = self.native_identity(backend, &wire);
         let outcome = crate::activation::deliver(&mut boot, backend, &wire, None);
@@ -635,6 +655,6 @@ impl CoreState {
                 Some(policy),
             );
         });
-        self.snapshot().runtime.native.policy()
+        self.publisher.inspect(|s| s.runtime.native.policy())
     }
 }

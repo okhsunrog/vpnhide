@@ -69,10 +69,7 @@ impl CoreState {
             return Ok(());
         };
         self.call_writer(move |state| {
-            if state.epoch.load(Ordering::SeqCst) != epoch
-                || state.snapshot().storage_fault.is_some()
-                || state.snapshot().startup_error.is_some()
-            {
+            if state.epoch.load(Ordering::SeqCst) != epoch || state.storage_unavailable() {
                 return Err("install handoff epoch/storage unavailable".into());
             }
             let mut store = state.engine.store.lock().expect("config mutex").clone();

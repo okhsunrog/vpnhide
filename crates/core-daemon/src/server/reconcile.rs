@@ -16,14 +16,12 @@ impl CoreState {
             }
             store.journal.native_startup.is_some()
         };
-        self.native_context().is_some_and(|handle| {
-            let boot = handle;
-            match boot.selected() {
+        self.native_context()
+            .is_some_and(|boot| match boot.selected() {
                 Some(NativeBackend::Zygisk) => true,
                 Some(NativeBackend::Builtin | NativeBackend::Kmod | NativeBackend::Kpm) => false,
                 None => boot.pending_authentication() || startup || boot.env.has_bundled_payloads(),
-            }
-        })
+            })
     }
 
     pub(super) fn reconcile_requested(
