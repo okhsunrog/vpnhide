@@ -158,6 +158,14 @@ exact [UID capacity report](limits.md). A new attempt or a lost recipient
 clears the previous detail. Only the specialized runner records a phase
 outcome. A confirmed journal phase alone cannot create a successful policy.
 
+After an explicit kernel write refusal the observer tracks the recipient of
+that request. A replaced control node, or an observed conflict or loss
+followed by a matching live owner, allows Core to reconcile the current
+settings again. Seeing the same rejected recipient again is insufficient.
+An ambiguous write does not qualify for this retry. Observation cannot
+load a module or issue a Zygisk grant. Filesystem restart advice uses the
+active binding's load parameters and current hook observation.
+
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
 policy and receiver on the writer. Native uses a digest of the projected wire,
 the selected family and, for kernel control nodes, the observed device/inode.

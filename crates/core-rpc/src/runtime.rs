@@ -240,6 +240,22 @@ impl NativeRuntime {
         }
     }
 
+    /// Identify the endpoint whose replacement requires reconciliation.
+    /// A known kernel write refusal belongs to that endpoint as well. A
+    /// missing reply or an unissued request cannot authorize a replay.
+    pub fn watched_request(&self) -> Option<NativePolicyId> {
+        match self.policy() {
+            ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. } => Some(id),
+            ApplyState::Failed(ApplyError::NativeRejected) => self
+                .receiver()?
+                .attempt
+                .as_ref()?
+                .unsuccessful_request
+                .filter(|id| id.backend != crate::NativeBackend::Zygisk),
+            _ => None,
+        }
+    }
+
     /// Losing a recipient withdraws its proof at the same publication
     /// boundary. Rediscovering the same family cannot resurrect that proof.
     pub fn observe(&mut self, observation: crate::NativeObservation) -> bool {
@@ -247,10 +263,7 @@ impl NativeRuntime {
             return false;
         }
         self.observation = observation;
-        if matches!(
-            self.policy(),
-            ApplyState::Applied(_) | ApplyState::RestartRequired { .. }
-        ) {
+        if self.watched_request().is_some() {
             match self.state() {
                 NativeState::Conflict(_) => {
                     self.invalidate(ApplyState::Unavailable(ApplyError::NativeConflict))

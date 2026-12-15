@@ -117,28 +117,23 @@ impl CoreState {
         ) && active.is_some()
             && observed.current() == active;
         let policy = before.runtime.native.policy();
-        let lost = match policy {
-            ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
-                if Some(id.backend) == active =>
-            {
-                let replaced = matches!(id.backend, NativeBackend::Kmod | NativeBackend::Builtin)
-                    && self
-                        .kmod_ctl_path
-                        .as_deref()
-                        .and_then(crate::runtime::identity)
-                        != id.receiver;
-                if replaced {
+        let lost = before
+            .runtime
+            .native
+            .watched_request()
+            .filter(|id| Some(id.backend) == active)
+            .and_then(|id| {
+                let current = crate::runtime::receiver(id.backend, self.kmod_ctl_path.as_deref());
+                if current != id.receiver {
                     Some(ApplyError::ReceiverChanged)
                 } else if changes.packages && !live {
-                    // The one package signal arrived while the recipient was
-                    // unobservable. Retain the need to project when it returns.
+                    // Preserve a package event received while the selected
+                    // recipient is unobservable. Project on its return.
                     Some(ApplyError::NativeUnavailable)
                 } else {
                     None
                 }
-            }
-            _ => None,
-        };
+            });
         let native = live
             && (changes.packages
                 || lost.is_some()

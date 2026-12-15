@@ -1645,7 +1645,15 @@ fn kernel_boot_reconciles_the_current_recipient_without_policy_receipts() {
         fs::write(&env.ctl, status).unwrap();
         assert!(crate::boot::reapply_native(&state).is_applied_ok());
         assert_eq!(fs::read_to_string(&env.ctl).unwrap(), status);
-        let other = status.replace("0x4", "0x1");
+        // The control node recognizes kmod and Builtin only. A KPM ID on
+        // this path is an unreadable identity, not a second known owner.
+        use vpnhide_protocol::hook_ids::Backend;
+        let wrong_id = if epoch == 1 {
+            Backend::Kpm
+        } else {
+            Backend::Kmod
+        };
+        let other = status.replace("0x4", &format!("0x{:x}", wrong_id as u32));
         fs::write(root.join("other"), &other).unwrap();
         fs::rename(root.join("other"), &env.ctl).unwrap();
         let failure = crate::boot::reapply_native(&state);
@@ -1656,6 +1664,84 @@ fn kernel_boot_reconciles_the_current_recipient_without_policy_receipts() {
             state.snapshot().runtime.native.policy(),
             ApplyState::Failed(ApplyError::NativeRejected)
         );
+        let tick = || {
+            let observation = crate::backend::detect(&env.ctl, root);
+            state
+                .publisher
+                .update_if_changed(|s| s.runtime.native.observe(observation));
+            state
+                .reconcile_observation(state.watch_input().unwrap(), Default::default())
+                .unwrap();
+        };
+        // A known refusal is about the endpoint that rejected this policy.
+        // Epoch 1: the replacement happens entirely between observations.
+        // Epoch 2: a competing owner is observed before the original returns.
+        if epoch == 1 {
+            fs::write(root.join("returned"), status).unwrap();
+            fs::rename(root.join("returned"), &env.ctl).unwrap();
+        } else {
+            tick();
+            assert_eq!(fs::read_to_string(&env.ctl).unwrap(), other);
+            assert_eq!(
+                state.snapshot().runtime.native.observation.current(),
+                Some(NativeBackend::Kmod)
+            );
+            assert_eq!(
+                state.snapshot().runtime.native.policy(),
+                ApplyState::Unavailable(ApplyError::NativeConflict)
+            );
+            fs::write(&env.ctl, status).unwrap();
+        }
+        tick();
+        let recovered = state.snapshot();
+        assert_eq!(
+            recovered.runtime.native.applied(),
+            Some(NativeBackend::Builtin),
+            "epoch {epoch}"
+        );
+        assert_eq!(recovered.config_revision, 1);
+        assert!(
+            fs::read_to_string(&env.ctl)
+                .unwrap()
+                .starts_with("vpnhide 2 config\n")
+        );
+        fs::write(&env.ctl, status).unwrap();
+        tick();
+        assert_eq!(
+            fs::read_to_string(&env.ctl).unwrap(),
+            status,
+            "stable recipient was written twice"
+        );
+        let ApplyState::Applied(request) = recovered.runtime.native.policy() else {
+            panic!("expected an applied policy for the new recipient");
+        };
+        // Neither another observation of a rejected recipient nor changing
+        // the inode after an ambiguous dispatch permits an automatic retry.
+        for (result, expected) in [
+            (
+                crate::activation::Delivery::Rejected(request, "same owner".into()),
+                ApplyState::Failed(ApplyError::NativeRejected),
+            ),
+            (
+                crate::activation::Delivery::Uncertain(request, "lost response".into()),
+                ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown),
+            ),
+        ] {
+            state.publisher.update(|s| {
+                result.publish(
+                    &mut s.runtime.native,
+                    vpnhide_core_rpc::DeliveryId::Direct(100),
+                    s.config_revision,
+                )
+            });
+            if matches!(expected, ApplyState::Uncertain(_)) {
+                fs::write(root.join("unknown"), status).unwrap();
+                fs::rename(root.join("unknown"), &env.ctl).unwrap();
+            }
+            tick();
+            assert_eq!(state.snapshot().runtime.native.policy(), expected);
+            assert_eq!(fs::read_to_string(&env.ctl).unwrap(), status);
+        }
         assert!(state.snapshot().operations.is_empty());
         assert_eq!(fs::read(&journal).unwrap(), before);
         assert_eq!(fs::read(&env.state_file).unwrap(), startup_copy);

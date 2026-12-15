@@ -1,8 +1,8 @@
 //! Core-owned native read model. Availability, selection, delivery and observed
 //! hook installation are separate; none constitutes a measured protection PASS.
 use crate::{
-    ApplyState, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome,
-    ObservationFreshness, OperationId, RestartScope, StateSnapshot,
+    ApplyState, CanonicalConfig, ConfigPhase, NativeBackend, ObservationFreshness, OperationId,
+    RestartScope, StateSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use vpnhide_native_policy::{NativeSelection, NativeSelectionDetail};
@@ -278,18 +278,9 @@ fn filesystem(snapshot: &StateSnapshot) -> NativeFilesystemSetup {
         (false, true) => F::PendingDisable,
         (false, false) => F::Disabled,
         (true, false) => {
-            let requested =
-                snapshot
-                    .runtime
-                    .native
-                    .boot
-                    .as_ref()
-                    .and_then(|boot| match boot.outcome {
-                        NativeBootOutcome::Selected {
-                            filesystem_hiding, ..
-                        } => filesystem_hiding,
-                        _ => None,
-                    });
+            let requested = native
+                .receiver()
+                .and_then(|r| r.implementation.filesystem_hiding);
             if backend == NativeBackend::Builtin || requested == Some(true) {
                 F::SetupError
             } else if requested == Some(false) {

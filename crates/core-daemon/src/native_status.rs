@@ -422,6 +422,38 @@ mod tests {
         assert!(!snapshot.native_view().process_coverage_complete);
     }
     #[test]
+    fn restart_scope_uses_the_bound_receiver_even_with_an_older_boot_report() {
+        let mut snapshot = state(NativeBackend::Kmod);
+        let config = snapshot.config.as_mut().unwrap();
+        config
+            .settings
+            .optional_features
+            .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
+        status_mut(&mut snapshot).installed_hooks &= !Hook::FilesystemIfacePaths.bit();
+        for (requested, expected) in [
+            (false, NativeFilesystemSetup::PendingEnable),
+            (true, NativeFilesystemSetup::SetupError),
+        ] {
+            let active = snapshot.runtime.native.receiver_mut().unwrap();
+            active.implementation.filesystem_hiding = Some(requested);
+            snapshot.refresh_restart_scope();
+            assert_eq!(snapshot.native_view().filesystem, expected);
+            let policy = snapshot.runtime.native.policy();
+            if requested {
+                assert!(matches!(policy, ApplyState::Applied(_)));
+            } else {
+                assert!(matches!(
+                    policy,
+                    ApplyState::RestartRequired {
+                        scope: RestartScope::Device,
+                        ..
+                    }
+                ));
+            }
+        }
+    }
+
+    #[test]
     fn failed_same_revision_repair_without_wire_never_revives_an_older_confirmed_delivery() {
         for outcome in [
             ApplyState::Failed(ApplyError::NativeRejected),
