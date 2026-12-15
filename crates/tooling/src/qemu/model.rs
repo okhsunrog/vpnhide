@@ -132,7 +132,8 @@ impl Plan {
         }
         if !matches!(self.mode, Mode::Full | Mode::NativeUnit)
             && self.backend != Backend::Kmod
-            && !(self.mode == Mode::FixtureTwin && self.backend == Backend::Builtin)
+            && !(self.mode == Mode::FixtureTwin
+                && matches!(self.backend, Backend::Builtin | Backend::Kpm))
         {
             return Err(invalid(
                 "fixture/preflight modes require the isolated ko backend",
@@ -184,7 +185,8 @@ impl Plan {
         if matches!(
             self.mode,
             Mode::FixtureRaw | Mode::FixtureProtected | Mode::FixtureTwin
-        ) {
+        ) && self.backend != Backend::Kpm
+        {
             result.insert("native_fixture".into(), false);
             if self.mode != Mode::FixtureRaw && self.probes.preflight.present {
                 result.insert("loader_preflight".into(), false);

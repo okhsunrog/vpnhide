@@ -811,6 +811,21 @@ fn run_kpm(plan: &Plan) -> io::Result<()> {
         fields: Vec::new(),
     };
     let outcome = (|| -> io::Result<()> {
+        if plan.mode == Mode::FixtureTwin {
+            checked("ip", &["link", "set", "lo", "up"])?;
+            checked("ip", &["addr", "replace", "127.0.0.1/8", "dev", "lo"])?;
+            let scope = match plan.kpm_phase {
+                Some(model::Phase::Protected) => "protected",
+                Some(model::Phase::Raw) => "baseline",
+                None => return Err(io::Error::other("missing KPM twin phase")),
+            };
+            let run = execute("/native-fixture-oracle", &["kpm-twin", scope], false)?;
+            io::stdout().write_all(&run.output.stdout)?;
+            io::stderr().write_all(&run.output.stderr)?;
+            if !success(&run) {
+                return Err(io::Error::other("KPM twin verification failed"));
+            }
+        }
         setup()?;
         phase.setup_ok = true;
         phase.loaded =

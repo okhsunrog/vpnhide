@@ -216,8 +216,9 @@ static const struct vpnhide_vfs_offsets vpnhide_vfs_off_6_12 = {
  * GKI 6.1 (android14-6.1, derived from AOSP common source + QEMU-validated).
  * Also covers 6.6 (android15-6.6): every offset here is byte-identical on 6.6,
  * exercised by a separate harness run on a DDK-built 6.6 GKI Image.
- * inet6_ifaddr's prefix up to dad_work is identical to 5.10, so idev@168; the
- * getifaddrs harness confirms that offset for these reference images.
+ * The 6.1 and 6.6 GKI headers place idev at 216 (also verified on Pixel
+ * 6.1 via BTF). Check RTM_GETADDR directly: getifaddrs can omit the
+ * address when the link is hidden even with a wrong idev offset.
  * fib_dump_info uses the fib_rt_info* form (arg 4, like 5.10); fib_info and
  * fib_rule layouts match 5.10; fib6_info has an ANDROID_KABI_RESERVE before
  * fib6_nh[].
@@ -232,7 +233,7 @@ static const struct vpnhide_offsets vpnhide_off_6_1 = {
 	.seqfile_count = 24,
 	.in_ifaddr_ifa_dev = 24,
 	.in_device_dev = 0,
-	.inet6_ifaddr_idev = 168, /* same struct prefix as validated 5.10 */
+	.inet6_ifaddr_idev = 216,
 	.inet6_dev_dev = 0,
 	.addr_fill_argno = 3,
 	/* fib_info identical to 5.10: fib_nhs@96, nh@104, fib_nh[]@128. */

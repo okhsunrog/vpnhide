@@ -119,6 +119,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let fixture = TunFixture::create(0x0123_4567_89ab)?;
         return raw_control::verify_kpm(&fixture.spec, key, mode == "kpm-raw-v3");
     }
+    if let [mode, phase] = args.as_slice()
+        && mode == "kpm-twin"
+    {
+        let enabled = match phase.as_str() {
+            "protected" => true,
+            "baseline" => false,
+            _ => return Err("invalid KPM twin phase".into()),
+        };
+        return twin_control::measure(10000, 10000, true, enabled);
+    }
     if args.as_slice() == ["preflight-catalog"] {
         return preflight_control::run();
     }
