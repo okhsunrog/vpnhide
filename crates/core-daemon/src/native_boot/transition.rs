@@ -195,6 +195,89 @@ pub(crate) trait AttemptWriter {
     fn can_dispatch(&self) -> bool;
 }
 
+/// Only ordinary boot may switch candidates. An explicit recovery command
+/// already has a specific recipient and must keep its original operation.
+pub(crate) fn activate_boot(
+    prepared: super::prepared::Prepared,
+    writer: &mut impl AttemptWriter,
+    epoch: u64,
+    env: &super::NativeEnv,
+    config: Option<&vpnhide_core_rpc::CanonicalConfig>,
+) -> Result<super::NativeBoot, PhaseOutcome> {
+    let filesystem = prepared.intent.filesystem_hiding;
+    activate_boot_with(
+        prepared,
+        writer,
+        epoch,
+        |other| {
+            let mut next = env.clone();
+            // Prefer the other family without turning Auto into a manual pin.
+            next.previous_kernel = Some(other);
+            super::prepared::Prepared::scan(next, filesystem, config)
+                .inspect_err(|err| {
+                    crate::alog::info(&format!("native: alternative unavailable: {err}"))
+                })
+                .ok()
+        },
+        super::prepared::Prepared::execute_detailed,
+    )
+}
+
+pub(super) fn activate_boot_with(
+    prepared: super::prepared::Prepared,
+    writer: &mut impl AttemptWriter,
+    epoch: u64,
+    rescan: impl FnOnce(super::LoadableKernelBackend) -> Option<super::prepared::Prepared>,
+    mut execute: impl FnMut(super::prepared::Prepared, u64) -> super::prepared::PreparedExecution,
+) -> Result<super::NativeBoot, PhaseOutcome> {
+    use super::{LoadableKernelBackend::*, prepared::TransitionAction::Load};
+    let auto = prepared.environment().backend_choice == vpnhide_core_rpc::BackendChoice::Auto;
+    let first = activate_with(prepared, writer, epoch, false, &mut execute)?;
+    let journal = writer.journal();
+    let Some(intent) = journal
+        .native_startup
+        .as_ref()
+        .and_then(|a| a.intent.as_ref())
+    else {
+        return Ok(first);
+    };
+    let (Load(rejected), Some(source)) = (intent.action, &intent.bundle) else {
+        return Ok(first);
+    };
+    if !auto
+        || first.selection.is_some()
+        || !writer.can_dispatch()
+        || !journal.backend_rejected(&intent.boot_id, rejected)
+    {
+        return Ok(first);
+    }
+    let other = match rejected {
+        Kmod => Kpm,
+        Kpm => Kmod,
+    };
+    let Some(next) = rescan(other) else {
+        return Ok(first);
+    };
+    // A changed owner or bundle is not a continuation of this attempt.
+    // The projected wire itself can differ between the two recipients.
+    if next.intent.action != Load(other)
+        || next.intent.boot_id != intent.boot_id
+        || next.intent.bundle.as_ref().is_none_or(|b| {
+            b.root_identity != source.root_identity
+                || b.manifest_file_sha256 != source.manifest_file_sha256
+        })
+    {
+        return Ok(first);
+    }
+    let Ok(next) = next.admit(journal, false) else {
+        return Ok(first);
+    };
+    crate::alog::info(&format!(
+        "native: Auto trying {other:?} after confirmed {rejected:?} refusal"
+    ));
+    dispatch(next, writer, epoch, execute)
+}
+
 pub(crate) fn activate(
     prepared: super::prepared::Prepared,
     writer: &mut impl AttemptWriter,
@@ -210,23 +293,24 @@ pub(super) fn activate_with(
     writer: &mut impl AttemptWriter,
     epoch: u64,
     explicit: bool,
-    mut execute: impl FnMut(super::prepared::Prepared, u64) -> super::prepared::PreparedExecution,
+    execute: impl FnOnce(super::prepared::Prepared, u64) -> super::prepared::PreparedExecution,
 ) -> Result<super::NativeBoot, PhaseOutcome> {
     let prepared = prepared
         .admit(writer.journal(), explicit)
         .map_err(|_| PhaseOutcome::FailedKnown)?;
+    dispatch(prepared, writer, epoch, execute)
+}
+
+fn dispatch(
+    prepared: super::prepared::Prepared,
+    writer: &mut impl AttemptWriter,
+    epoch: u64,
+    execute: impl FnOnce(super::prepared::Prepared, u64) -> super::prepared::PreparedExecution,
+) -> Result<super::NativeBoot, PhaseOutcome> {
     prepared.validate_binding().map_err(|error| {
         crate::alog::info(&format!("prepared generation refused: {error}"));
         PhaseOutcome::FailedKnown
     })?;
-    writer
-        .journal()
-        .check_native_attempt_with_withdrawal(
-            &prepared.intent,
-            explicit,
-            prepared.environment().withdrawal.as_ref(),
-        )
-        .map_err(|_| PhaseOutcome::FailedKnown)?;
     writer.begin(&prepared)?;
     crate::recovery::maybe_crash_for_test("startup-intent");
     writer.retire(&prepared)?;
@@ -245,8 +329,7 @@ pub(super) fn activate_with(
         selection: execution.boot.selection,
         rejection: execution.rejection,
     };
-    // Keep no-effect proof for recovery and the attempt budget. It does not
-    // authorize an automatic load of another backend family.
+    // No second attempt is allowed before this completion is durable.
     writer.complete(result)?;
     crate::recovery::maybe_crash_for_test("startup-completion");
     Ok(execution.boot)

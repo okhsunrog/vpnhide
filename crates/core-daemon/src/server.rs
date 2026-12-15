@@ -1538,10 +1538,6 @@ impl CoreState {
         if let Some(attempt) = &store.journal.native_startup
             && attempt.boot_id == boot_id
             && let Some(result) = &attempt.completed
-            && !result
-                .rejection
-                .as_ref()
-                .is_some_and(|proof| proof.valid_for(attempt))
         {
             // Restore the durable decision, not a best-effort secondary file.
             // Pending authentication is retried by the journaled Native phase.
@@ -1634,7 +1630,13 @@ impl CoreState {
             path,
             revision,
         };
-        match crate::native_boot::transition::activate(prepared, &mut writer, epoch, false) {
+        match crate::native_boot::transition::activate_boot(
+            prepared,
+            &mut writer,
+            epoch,
+            &env,
+            store.config.as_ref(),
+        ) {
             Ok(boot) => self.install_native_boot(boot),
             Err(outcome) => blocked(
                 &env,

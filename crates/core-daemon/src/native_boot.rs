@@ -5,7 +5,7 @@
 //! Production bundle preparation verifies one catalog and UID inventory, projects
 //! the full policy and freezes one eligible candidate before effects. Coexisting
 //! bundled payloads are alternatives, not resident-backend conflicts. Auto chooses
-//! Builtin then KMOD; the executor never falls back to another backend family.
+//! one other kernel family only after a durable, proven no-effect refusal.
 //! The installed-module resolver below remains a legacy/recovery compatibility
 //! adapter: more than one independently installed/live candidate is a conflict.
 //! Possible Zygisk hook exposure and unknown load effects prohibit unsafe overlap.

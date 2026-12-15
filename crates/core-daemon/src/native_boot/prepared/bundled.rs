@@ -1600,7 +1600,167 @@ mod tests {
         PreparedExecution { boot, rejection }
     }
     #[test]
-    fn known_rejection_never_dispatches_an_alternative_and_preserves_policy() {
+    fn auto_fallback_requires_durable_refusal_and_stops_after_the_other_load() {
+        use crate::native_boot::{
+            LoadableKernelBackend::{Kmod, Kpm},
+            Selection, selected_outcome,
+            transition::activate_boot_with,
+        };
+        use vpnhide_core_rpc::{BackendChoice, SelectionMode};
+        for (first, other) in [(Kmod, Kpm), (Kpm, Kmod)] {
+            let (temp, env, root, config, packages, mut caps) = fixture();
+            caps.kpm = Runtime::Ready;
+            let support = [NativeBackend::Kmod, NativeBackend::Kpm]
+                .map(|b| (b, compiled(KERNEL_HOOK_MASK, 65536, true)));
+            let bind = |hint, manual| {
+                let mut env = env.clone();
+                env.previous_kernel = Some(hint);
+                if manual {
+                    env.backend_choice = BackendChoice::Fixed {
+                        backend: hint.into(),
+                    };
+                }
+                Prepared::bind_bundle(
+                    env,
+                    false,
+                    facts(),
+                    None,
+                    root.clone(),
+                    verified_catalog(&root).unwrap(),
+                    &config,
+                    &packages,
+                    &caps,
+                    &support,
+                )
+                .unwrap()
+            };
+            for case in [
+                "success",
+                "manual",
+                "unknown",
+                "second-refusal",
+                "second-intent-write",
+                "second-result-write",
+                "quarantine",
+                "boot-changed",
+                "changed",
+                "unavailable",
+                "intent-write",
+                "completion-write",
+                "late-owner",
+            ] {
+                let path = temp.path().join(case);
+                let mut writer = Writer {
+                    journal: Default::default(),
+                    path: path.clone(),
+                    writes: 0,
+                    fail_at: match case {
+                        "intent-write" => 1,
+                        "completion-write" => 2,
+                        "second-intent-write" => 3,
+                        "second-result-write" => 4,
+                        _ => 0,
+                    },
+                    policies: vec![],
+                    appear_during_begin: None,
+                };
+                if case == "quarantine" {
+                    writer
+                        .journal
+                        .native_quarantine
+                        .push(crate::journal::NativeQuarantine {
+                            backend: other,
+                            sha256: bind(other, false).intent.payload.unwrap().sha256,
+                        });
+                }
+                let mut calls = Vec::new();
+                let result = activate_boot_with(
+                    bind(first, case == "manual"),
+                    &mut writer,
+                    1,
+                    |candidate| {
+                        assert_eq!(candidate, other);
+                        assert!(!matches!(
+                            case,
+                            "manual" | "unknown" | "completion-write" | "intent-write"
+                        ));
+                        let saved = crate::journal::read(&path).unwrap();
+                        assert!(saved.backend_rejected("boot-a", first));
+                        if case == "unavailable" {
+                            return None;
+                        }
+                        let mut next = bind(candidate, false);
+                        if case == "boot-changed" {
+                            next.intent.boot_id = "boot-b".into();
+                        }
+                        if case == "changed" {
+                            next.intent.bundle.as_mut().unwrap().root_identity = Some((0, 1));
+                        }
+                        if case == "late-owner" {
+                            fs::write(&env.ctl, b"foreign").unwrap();
+                        }
+                        Some(next)
+                    },
+                    |p, e| {
+                        calls.push(p.selected().unwrap());
+                        if calls.len() == 1 || case == "second-refusal" {
+                            return rejected(p, e, case != "unknown");
+                        }
+                        let mut boot = NativeBoot::blocked(p.env, e, "fixture".into());
+                        let selection = Selection {
+                            backend: other.into(),
+                            mode: SelectionMode::Loaded,
+                            filesystem_hiding: Some(false),
+                        };
+                        boot.status.outcome = selected_outcome(selection);
+                        boot.selection = Some(selection);
+                        PreparedExecution {
+                            boot,
+                            rejection: None,
+                        }
+                    },
+                );
+                if case == "late-owner" {
+                    fs::remove_file(&env.ctl).unwrap();
+                }
+                let expected: Vec<NativeBackend> = match case {
+                    "success" | "second-refusal" | "second-result-write" => {
+                        vec![first.into(), other.into()]
+                    }
+                    "intent-write" => vec![],
+                    _ => vec![first.into()],
+                };
+                assert_eq!(calls, expected, "{case}");
+                assert_eq!(
+                    result.is_err(),
+                    matches!(
+                        case,
+                        "intent-write"
+                            | "completion-write"
+                            | "late-owner"
+                            | "second-intent-write"
+                            | "second-result-write"
+                    ),
+                    "{case}"
+                );
+                if case == "success" {
+                    assert_eq!(result.unwrap().selected(), Some(other.into()));
+                    let restored = crate::journal::read(&path).unwrap();
+                    assert_eq!(restored.previous_kernel("boot-b"), Some(other));
+                    assert_eq!(
+                        restored.native_load_budget.unwrap().attempted,
+                        [first, other]
+                    );
+                } else if case == "second-refusal" {
+                    assert!(writer.journal.backend_rejected("boot-a", other));
+                    assert!(writer.journal.backend_rejected("boot-a", first));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_repair_never_dispatches_an_alternative_and_preserves_policy() {
         for fail_at in 0..=2 {
             let (temp, prepared) = frozen_single();
             let mut writer = Writer {

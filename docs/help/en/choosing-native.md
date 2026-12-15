@@ -54,8 +54,11 @@ saved preference by choosing Auto.
 After Built-in, Auto keeps the previous Kmod or KPM backend if it still works
 with the current kernel and settings. For a fresh selection, Auto prefers
 Kmod and considers KPM only when its required runtime is already set up.
-Core does not
-automatically try another family after a failed activation. Zygisk requires
+If Auto can confirm that a failed attempt left nothing running, it can try
+the other compatible kernel backend once. If the result is uncertain, Core stops.
+Manual choices stay fixed.
+
+Zygisk requires
 explicit confirmation of its injection and detection risks. Preparing its
 files does not confirm protection. You can decline a migration offer and
 keep the current Zygisk setup.

@@ -369,7 +369,14 @@ kmod and KPM candidates. A missing, uncertain or inconsistent selection gives
 no preference. Fresh Auto tries kmod eligibility before KPM. KPM requires an
 already available authenticated runtime. The hint affects ranking only.
 A fixed request and same-boot restoration retain their existing rules.
-No alternative is loaded after a failed dispatch. See the
+If a bundled Auto load fails, the boot writer may try the other kernel
+family once. It first commits the [typed refusal](../crates/core-daemon/src/native_boot/evidence.rs)
+and requires proof of no effect. It rescans the same boot and bundle, checks
+eligibility and ownership again and admits the second attempt under the usual
+budget and quarantine. A timeout, uncertain result, manual choice, explicit
+repair or failed self-test cannot trigger that transition. A worker restart
+restores the recorded outcome, including a refusal, without starting a new
+cycle. See the
 [selector](../crates/core-daemon/src/payloads/selection.rs), [boot preparation](../crates/core-daemon/src/native_boot/prepared/bundled.rs)
 and [0007](rfcs/0007-native-lifecycle.md) for the remaining lifecycle work.
 

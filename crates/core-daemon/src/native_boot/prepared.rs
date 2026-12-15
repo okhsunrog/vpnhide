@@ -266,13 +266,10 @@ impl Prepared {
                 .recheck(&self.env)
                 .map_err(|e| format!("withdrawal evidence changed: {e}"))?;
         }
-        journal.check_native_safety_with_withdrawal(&self.intent, self.env.withdrawal.as_ref())?;
         if let TransitionAction::Load(backend) = self.intent.action
             && journal.backend_rejected(&self.intent.boot_id, backend)
         {
-            return Err(
-                "selected backend already rejected in this boot; no automatic successor".into(),
-            );
+            return Err("selected backend already rejected in this boot".into());
         }
         journal.check_native_attempt_with_withdrawal(
             &self.intent,
