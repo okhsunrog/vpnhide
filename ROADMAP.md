@@ -44,11 +44,16 @@ the tested kmod combination only. Signed distribution, live replacement,
 other managers and provider-specific tests remain separate.
 
 **Native Auto, 16 December.** Core `1ebdd045` retained kmod on two Pixel
-boots with identical settings. The device reported no KPM runtime. Nine
+boots with identical settings before installing KPatch-Next. Nine
 ARM64 tests used fixture inputs on the same phone, including KPM continuity,
 eligibility and ownership refusal. Linux QEMU 6.1 passed 43 kmod and 40 KPM
 checks. Those runs test the modules separately from Android Core selection.
-A real Auto boot retaining KPM when both families are eligible remains open.
+With KPatch-Next-Module v0.0.1 on Android 17 (6.1.172), the same Core first
+loaded kmod. A manual KPM preference kept kmod active until reboot. Returning
+to Auto retained KPM across two reboots with unchanged settings. The manager
+reported VPN Hide loaded and the kernel module list contained no vpnhide_kmod.
+This verifies backend selection and delivery. See the [self-test results](#diagnostic-self-test-simplification)
+for the remaining KPM coverage gap.
 
 Work on one end-to-end change at a time. Update the implementation reference
 as each change lands. The [open experiments](#open-experiments) can proceed
@@ -59,7 +64,7 @@ or E is settled. Keep the 32-bit device experiment deferred.
 |---|---|---|
 | [Core state](docs/rfcs/0006-core-state.md) | One writer, direct field Save, settled readback, typed per-recipient delivery, specialized receipts. | Integration passed for the tested kmod pair. Keep specialized crash recovery and the historical reader. |
 | [Package settings](docs/config-coordinator.md) | Shared edits, role previews and UID capacity accounting. | Keep settings editable while a receiver is unavailable. Reconcile package/UID changes. Fix clearing an absent package in a draft ([377](https://github.com/okhsunrog/vpnhide/issues/377)). Preserve partial-profile selections. |
-| [Native selection](docs/rfcs/0007-native-lifecycle.md) | Auto prefers Builtin, then eligible kmod or KPM, retaining the previous compatible kernel choice. Manual choices exclude Builtin. | Verify Builtin takeover on a real kernel change. Qualify Auto on a device with a ready KPM runtime. Restrict post-dispatch fallback to proven safe refusals. Explain automatic changes and KPM prerequisites. |
+| [Native selection](docs/rfcs/0007-native-lifecycle.md) | Auto prefers Builtin, then eligible kmod or KPM, retaining the previous compatible kernel choice. Manual choices exclude Builtin. | Verify Builtin takeover on a real kernel change. Verify fresh Auto when only KPM is eligible. Restrict post-dispatch fallback to proven safe refusals. Explain automatic changes and KPM prerequisites. |
 | [KMI resolution](docs/rfcs/0001-automatic-gki-kmi-selection.md) | Signed catalog checks, passive evidence, isolated QEMU preflight. | Verify production resolution of ambiguous cases on final bytes. Do not treat the experimental oracle as production dispatch. |
 | [Zygisk](docs/rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) | Core stages a managed component. Real provider acceptance incomplete. | Resolve packaging with evidence. Restore user exit from Zygisk, separate waiting from verified readiness, remove dependence on all-process history, address mixed ABI and interrupted installs. |
 | [Diagnostics](#diagnostic-self-test-simplification) | Core owns an autonomous run, typed outcomes and publication. | Finish controls and released coverage comparison. Keep overall readiness separate from individual successes. |
@@ -123,6 +128,7 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [x] Coverage matrix and per-check outcomes for 22 groups. [Android KVM](docs/archive/2026-11-26-diagnostic-coverage-matrix.md) verified the framework-only scenario and missing expected hooks.
 - [x] Kernel reads owned by Core. Root plus TUN twin in normal kmod/Builtin code. [Linux comparison](docs/archive/2026-11-29-native-twin-qualification.md), [Android kmod comparison](docs/archive/2026-11-29-kmod-vfs-qualification.md) and [non-target regression](docs/archive/2026-11-28-qemu-non-target-and-route-twin.md) cover specific images.
 - [x] [Integrated Android ARM64 kmod](docs/archive/2026-11-29-core-tun-twin.md) confirmed 13 native groups with optional paths. Java and Ports timed out in those TCG sessions.
+- [ ] Qualify the TUN twin for KPM. On the Pixel with KPatch-Next, 9 checks passed and 13 native checks returned `ProbeUnavailable`. KPM status lacked RAW v3. Successful delivery alone cannot confirm filtering.
 - [ ] Prioritize kmod, KPM and Zygisk. Qualify new controls with enabled and deliberately disabled filtering, cleanup and supported reader scope. Complete integrated Builtin qualification separately.
 - [ ] Retire native RAW only with qualified replacements and all consumers. Retain framework stimulus phases.
 - [ ] Compare 1.3.1 Java coverage including NOT_VPN, transport info, type lookup, LinkProperties routes and network-view consistency ([368](https://github.com/okhsunrog/vpnhide/issues/368)). Verify equivalents before adding or dropping rows.
