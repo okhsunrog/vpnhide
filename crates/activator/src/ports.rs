@@ -197,35 +197,87 @@ fn jump_exists(program: &str, chain: &str) -> bool {
     command_output(program, &["-C", "OUTPUT", "-j", chain]).is_ok_and(|out| out.status.success())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortsFamily {
+    Ipv4,
+    Ipv6,
+}
+
+impl PortsFamily {
+    fn commands(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Ipv4 => ("iptables", "iptables-restore", PORTS_CHAIN4),
+            Self::Ipv6 => ("ip6tables", "ip6tables-restore", PORTS_CHAIN6),
+        }
+    }
+
+    /// Observe the owned chain and its OUTPUT attachment. Errors and truncated
+    /// output cannot establish loss, and presence alone cannot establish delivery.
+    pub fn observe(self) -> Option<Vec<u8>> {
+        let (tables, _, chain) = self.commands();
+        let out = command_output(tables, &["-S"]).ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        parse_owned_chain(&out.stdout, chain)
+    }
+
+    pub fn apply(self, rules: &PortsRuleset, log: &mut String) -> PortsFamilyResult {
+        let (tables, restore, chain) = self.commands();
+        if let Ok(out) = command_output(tables, &["-N", chain]) {
+            append_command_output(log, &format!("{tables} -N {chain}"), &out);
+        }
+        let input = match self {
+            Self::Ipv4 => &rules.ipv4,
+            Self::Ipv6 => &rules.ipv6,
+        };
+        apply_one_family(tables, restore, chain, input, log)
+    }
+}
+
+/// Only keep this module's rules. A successful but unrecognizable listing
+/// (including empty output) is not evidence of removal.
+fn parse_owned_chain(output: &[u8], chain: &str) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(output).ok()?;
+    let mut policy = false;
+    let mut linked = false;
+    let mut rules = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        match (fields.next(), fields.next()) {
+            (Some("-P"), Some("OUTPUT")) => policy = true,
+            (Some("-A"), Some("OUTPUT")) if fields.eq(["-j", chain]) => linked = true,
+            (Some("-A"), Some(name)) if name == chain => {
+                rules.extend_from_slice(line.as_bytes());
+                rules.push(b'\n');
+            }
+            _ => {}
+        }
+    }
+    policy.then(|| if linked { rules } else { Vec::new() })
+}
+
+#[test]
+fn ports_observation_distinguishes_missing_rules_and_unusable_output() {
+    assert_eq!(parse_owned_chain(b"", PORTS_CHAIN4), None);
+    assert_eq!(
+        parse_owned_chain(b"-P OUTPUT ACCEPT\n", PORTS_CHAIN4),
+        Some(vec![])
+    );
+    let text=b"-P OUTPUT ACCEPT\n-A OUTPUT -j vpnhide_out\n-A unrelated -j ACCEPT\n-A vpnhide_out -j RETURN\n";
+    assert_eq!(
+        parse_owned_chain(text, PORTS_CHAIN4),
+        Some(b"-A vpnhide_out -j RETURN\n".to_vec())
+    );
+    assert_eq!(parse_owned_chain(text, PORTS_CHAIN6), Some(vec![]));
+}
+
 /// Apply Ports rules with independent IPv4/IPv6 outcomes.
 pub fn apply_ports_rules_families(rules: &PortsRuleset) -> PortsApplyResult {
     let mut log = String::new();
-
-    if let Ok(out) = command_output("iptables", &["-N", PORTS_CHAIN4]) {
-        append_command_output(&mut log, "iptables -N vpnhide_out", &out);
-    }
-    if let Ok(out) = command_output("ip6tables", &["-N", PORTS_CHAIN6]) {
-        append_command_output(&mut log, "ip6tables -N vpnhide_out6", &out);
-    }
-
-    let ipv4 = apply_one_family(
-        "iptables",
-        "iptables-restore",
-        PORTS_CHAIN4,
-        &rules.ipv4,
-        &mut log,
-    );
-    let ipv6 = apply_one_family(
-        "ip6tables",
-        "ip6tables-restore",
-        PORTS_CHAIN6,
-        &rules.ipv6,
-        &mut log,
-    );
-
     PortsApplyResult {
-        ipv4,
-        ipv6,
+        ipv4: PortsFamily::Ipv4.apply(rules, &mut log),
+        ipv6: PortsFamily::Ipv6.apply(rules, &mut log),
         target_count: rules.target_count,
         log,
     }
