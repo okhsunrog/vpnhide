@@ -255,8 +255,8 @@ keeps its qualifications rather than borrowing a newer observation's identity.
   an automatic backend switch or change network routing.
 - **Package/profile inventory:** inspect `app_scan_diagnostics` and per-user exits.
   Incomplete inventory is not an empty installed-app set.
-- **Ports:** distinguish IPv4/IPv6 apply receipts, actual `ports_state` and desired
-  observers/policy. One family's success cannot certify the other.
+- For **Ports**, compare the `ports_ipv4` and `ports_ipv6` delivery states with
+  `ports_state` and the desired policy. Check each family separately.
 - **Java attachment:** inspect current-boot LSPosed telemetry, hook-source identity,
   fixture attribution and loaded-process coverage. A worker PASS cannot update
   an already-running target process.

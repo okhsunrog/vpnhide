@@ -87,13 +87,14 @@ ls -lZ /data/adb/modules/vpnhide_core /data/adb/modules/vpnhide_kmod /data/adb/m
 "'
 ```
 
-In 2.0 the core module (`vpnhide_core`) is the only thing that loads a native
-backend, applies Ports rules and writes the config; the backend modules ship
-artifacts only and the per-module `load_status` / `load_log` files of 1.x are gone
-(core deletes stale ones at boot). Its once-per-boot decision is
-`/data/adb/vpnhide/core/native_boot.json` (selected backend, conflict, Ports
-families), and `core.log` is its stderr. A `vpnhide_ports` or `vpnhide_builtin`
-module dir is a 1.x leftover that must be uninstalled.
+In 2.0 the Core worker owns backend activation, Ports and configuration
+writes. The file `/data/adb/vpnhide/core/native_boot.json` describes the
+startup selection or conflict. Check the boot ID before using it. For current
+Native delivery and the separate IPv4 and IPv6 outcomes, read the matching
+Core publication or [debug bundle](debug-bundle.md#native-setup-and-statistics).
+Ordinary delivery leaves the startup file alone. The older `load_status` and
+`load_log` files and separate `vpnhide_ports` or `vpnhide_builtin` module
+directories belong to the legacy installation.
 
 The canonical JSON is `/data/system/vpnhide_config.json`, not `/data/adb`.
 `/data/adb` is still important for module files, KPM status, superkey storage,

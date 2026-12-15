@@ -52,7 +52,7 @@ Awaiters follow a superseded request to its successor within their own deadline.
 An ordinary Ensure does not retry a failed attempt in the same generation.
 
 Every re-read states why it happens. `ReadReason` is `Background` (our own process
-invalidated the observation — a root dependency after a config phase or the startup
+invalidated the observation — a root dependency after a config action or the startup
 reconcile, or the foreground-return safety net), `Transition` (an external signal that
 the observed fact may have changed: an external source reported changed facts) or
 `Explicit` (the user asked: Retry, refresh, pull-to-refresh, a manual re-check). An
@@ -79,10 +79,11 @@ callbacks only invalidate, never read or wait. A cold dependent advances its
 generation but does not load before initialization. Repeated invalidations during
 an existing read coalesce into one successor, not overlapping root shells.
 
-The mutation coordinator invalidates root observations at every matching phase
-completion/recovery before exposing phase evidence. Its separate refresh worker
-awaits this shared reload. It never waits for Dashboard/diagnostics before accepting
-the next config operation.
+The [mutation coordinator](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/ConfigCoordinator.kt)
+invalidates root observations before publishing a completed action or recovery.
+A separate worker awaits the shared reload. Save and ordinary Repair return
+directly. Only specialized commands use receipts. The coordinator can accept
+another request while the Dashboard refreshes.
 
 Startup self-target preparation joins RootSnapshotCache's process-owned read.
 It never dispatches a competing RootSnapshot RPC. No whole-snapshot or package
@@ -96,13 +97,12 @@ Once the current process requires restart, a later preparation cannot clear it.
 Loader failures retain their generation-bound cause; unavailable, protocol-skew,
 truncated and incomplete replies never become successful preparation.
 
-Core owns boot-time Native/Ports delivery. Opening the APK does not force another
-`RepairActivation` after first paint: that redundant operation invalidated root
-facts and repeated an already-completed diagnostic suite. Explicit repair and real
-configuration edits still invalidate observations through their normal phase
-receipts. The first Core publication only initializes confirmed state; startup owns
-the first root snapshot, so an unsolicited inventory refresh cannot compete for
-Core's single reserved root-probe slot.
+Core owns boot-time Native and Ports delivery. Opening the APK does not
+request another Repair. The first Core publication initializes confirmed
+state and startup owns the first root snapshot. Later publications refresh
+the shared observation after reconnect or a change to the [root inputs](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreSessionData.kt).
+These include the canonical settings, Ports state, Native startup, selection,
+observed identities and applied family. Unrelated receipts do not trigger it.
 
 App inventory subscribes to changes in the accepted `pm_packages` / `pm_users`
 sections instead of every root refresh. Config-only or statistics-only changes
@@ -140,7 +140,7 @@ as the new result. The diagnostic owner joins the current publication as describ
 Host tests control load and timer gates to cover stale success/failure, coalescing,
 fresh-since requests, waiter cancellation, missing inputs, retry/quarantine and
 source invalidation during a slow projection. Additional tests cover grouped
-projections, inventory dependency filtering, config-phase invalidation ordering
+projections, inventory dependency filtering, config action invalidation ordering
 and process/pipe draining. Historical VPN-off loop tests concern the retired
 routing gate. Host checks do not establish Android PackageManager, Binder,
 root-manager timing or visible behavior on a physical phone.

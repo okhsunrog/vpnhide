@@ -62,7 +62,7 @@ result; vpnhide does not isolate them from one another as hostile principals.
 | Target app → in-process libc | Zygisk filters hooked libc calls. Raw syscalls, unhooked entry points and process inspection remain relevant bypass/detection paths. |
 | Target app → framework services | LSPosed hooks in `system_server` sanitize supported Binder results and callbacks using caller identity. Coverage depends on hooks attaching on the actual Android/ROM implementation. |
 | Target app → local ports | The Ports role uses configured firewall rules. It does not hide every possible endpoint or remote service and does not replace the other roles. |
-| App configuration → privileged runtime | The config coordinator owns app intent; core is the only writer and derives backend state. Core's operation journal tracks privileged work, including uncertain outcomes. Core accepts only root and the uid that owns the VPN Hide data directory on its socket (`SO_PEERCRED`); that is not protection from a malicious root caller. |
+| App configuration → privileged runtime | The app coordinator owns intent. Core serializes writes, persists settings and reconciles each recipient. The private journal retains specialized recovery evidence. Core authenticates root and the owner UID of the VPN Hide data directory using `SO_PEERCRED`. This check cannot exclude a malicious root caller. |
 | Ordinary app → stored policy/secrets | Documented ownership, modes and SELinux labels separate ordinary apps from canonical policy and privileged control data. Root remains trusted and can read or change them. |
 
 See [config-coordinator.md](config-coordinator.md),

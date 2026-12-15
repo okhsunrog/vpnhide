@@ -1,6 +1,8 @@
 # Autonomous diagnostics
 
-**Implementation reference** at `aafda94c`, RPC47 and [diagnostic contract 13](../crates/diagnostic-model/src/run.rs).
+**Implementation reference** for [diagnostic contract 13](../crates/diagnostic-model/src/run.rs).
+The [Core publication](core-architecture.md#current-delivery-and-remaining-dependencies)
+supplies current Native and Ports states independently of retained commands.
 The [product decision](rfcs/0008-self-test-and-dashboard.md) also describes changes
 still to make. See [remaining work](../ROADMAP.md#diagnostic-self-test-simplification).
 The [December engineering snapshot](archive/2026-12-15-diagnostics.md) retains

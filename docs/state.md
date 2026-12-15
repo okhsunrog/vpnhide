@@ -147,7 +147,7 @@ Mode `0700`, root-only. Journal, ownership markers, `core.log`, plus:
 | `supervisor.lock` | permanent root-only regular inode and exclusive flock | service supervisor | duplicate service invocation refuses | supervisor lifetime; inode persists |
 | `manager-live-install.json` | root-private same-boot KernelSU install receipt with staged image identity, compatibility versions and previous update marker | root-only incoming install helper after continuity admission | supervisor rechecks manager completion and the staged image before a Builtin worker handoff | replaced on a later compatible install, ignored across boot |
 | `supervisor_status` | running/restarting/stopped status and retry delay | service supervisor | diagnostics/manual inspection | overwritten as worker lifecycle changes |
-| `native_boot.json` | serde JSON of `core-rpc` `NativeBootStatus`, keyed by `boot_id` | core, after the startup decision | historical debug output only. The private journal owns re-adoption. Read live delivery over RPC from Runtime. | replaced on the next boot's scan |
+| `native_boot.json` | JSON containing `status` (`NativeBootStatus` with `boot_id`) and optional `selection` | core, after the startup decision | historical debug output only. The private journal owns re-adoption. Read live delivery over RPC from Runtime. | replaced on the next boot's scan |
 | `export-staging/vpnhide-probe-*` | private 0700 directories with captured artifacts | root probe children only | root publication through pinned descriptors | removed on completion/error/timeout; interrupted directories removed at daemon startup under lifetime state locks |
 | `boot_status` | `key=value` boot pass report | core boot passes | debug export | overwritten each boot |
 | `boot_phase` | `boot_phase=service` | `vpnhide-core service` | debug export | overwritten each boot |
@@ -294,14 +294,17 @@ Two chains in the filter/OUTPUT path:
 - `vpnhide_out` for IPv4 loopback.
 - `vpnhide_out6` for IPv6 loopback.
 
-Writer: core through `iptables-restore --noflush` and
-`ip6tables-restore --noflush`. Each apply's per-family outcome is published as
-`NativeBootStatus.ports` (and in the operation record for edits).
+Core uses `iptables-restore --noflush` and `ip6tables-restore --noflush`.
+[PortsRuntime](../crates/core-rpc/src/runtime.rs) owns the IPv4 and IPv6
+delivery states and attempt context. A specialized command may also retain
+its own historical family report. The root snapshot probe checks chain
+existence (`ports_chain`). Presence alone cannot confirm the current policy.
 
-Readers/checks: core's root snapshot probe tests chain existence (`ports_chain`).
-
-Lifetime: in-kernel, per-boot. Core reapplies rules after reboot (and again at
-T+30 s), and on every Save.
+The chains live in the kernel for the current boot. Core applies both families
+at startup and forces a second pass 30 seconds later. Save can skip each
+unchanged, confirmed family independently. A new UID, an observed rule loss
+or a changed recipient can require work without a Save. See
+[reconciliation](core-architecture.md#native-ownership).
 
 ---
 

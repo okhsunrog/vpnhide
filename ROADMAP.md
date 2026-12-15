@@ -73,6 +73,8 @@ today's code does not establish a permanent durability requirement.
 
 | Adapter | Exit condition |
 |---|---|
+| Legacy edit shapes in specialized commands | `DurableAction::take_edit` still maps capture, recovery and credential work to the historical `ConfigEdit` format. Keep the disk reader. Move each remaining writer to its own recovery record when justified and crash-tested. |
+| Projection through schema-1 JSON | [Native](crates/core-daemon/src/activation.rs) and [Ports](crates/core-daemon/src/ports.rs) still convert typed settings through the activator's disk reader. Remove the round trip after comparing typed and legacy outputs, including invalid policies. Preserve the released file format. |
 | Exact Zygisk inputs in historical receipts | The legacy installation handoff and missing-grant check still need original roles and exact source identity. Retire only after a scoped replacement passes migration and crash tests. |
 | Specialized command plans and readback | Keep the disk reader and query path for interrupted operations, grant work, migration, credentials, capture, reset and maintenance. Revisit individual flows only after their replacements pass fault tests. |
 
