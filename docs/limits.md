@@ -147,20 +147,21 @@ and VPN Hide itself one slot for its main-profile UID.
   icon/profile scan cannot replace Core accounting. Without complete inventory,
   local Rust still permits proven reductions, while Core revalidates Save.
   Save/Cancel and drafts remain the chosen UX.
-- **Save.** Before any phase runs, core projects the edited config for this boot's
-  selected backend. A set over `MAX_TARGET_UIDS` returns
+- **Save.** Before committing a Native edit, Core checks both the selected
+  backend and any staged preference. A set over `MAX_TARGET_UIDS` returns
   `SubmitError::NativeCapacityExceeded(NativeCapacityReport{total, capacity,
-  packages[{package, uids}]})` (protocol 7). Nothing is persisted, no phase runs,
+  packages[{package, uids}]})`. Nothing is persisted or delivered,
   no operation is recorded and the revision does not move, so the previous config
   stays in effect. UniFFI reports a typed `NativeCapacityExceeded` refusal and
   capacity record. The app's config failure snackbar names the
   packages to deselect, most UIDs first.
 - **Repair and boot delivery.** A persisted config can stop fitting later, for
-  example when new profile or clone copies of selected apps appear. The Native
-  phase then writes nothing to the backend, which keeps its previous policy. It
-  settles `FailedKnown` and publishes
-  `NativeBootOutcome::CapacityExceeded{backend, report}`, which the dashboard
-  shows as an error with the same package list.
+  example when new profile or clone copies of selected apps appear. Core writes
+  nothing to the backend, which keeps its previous policy. The current binding
+  reports `Failed(ApplyError::NativeCapacityExceeded)`. The delivery attempt
+  carries `NativeDeliveryDetail::Capacity(report)`. The Native card shows the
+  limit and packages contributing the most UIDs for a current failed setup.
+  Neither the boot decision nor the saved settings change.
 
 `crates/core-daemon/tests/native_capacity.rs` proves there is no partial write.
 After a refused Save the control node, the durable config and the revision are

@@ -163,11 +163,20 @@ pub enum DeliveryId {
 
 /// Correlation metadata for debug and statistics. The outcome and any
 /// successful policy identity come from the recipient, never from this tag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryAttempt {
     pub id: DeliveryId,
     pub config_revision: u64,
     pub unsuccessful_request: Option<NativePolicyId>,
+    pub detail: Option<NativeDeliveryDetail>,
+}
+
+/// Additional context belongs to a single attempt. The policy state owns
+/// the reason and is sufficient for decisions even if the detail is absent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NativeDeliveryDetail {
+    Capacity(crate::NativeCapacityReport),
+    Message(String),
 }
 
 impl NativeRuntime {
@@ -225,12 +234,9 @@ impl NativeRuntime {
             Some(Boot::KpmUnverifiable { .. }) => Unknown(ObservationProblem::Kpm),
             // A report alone never creates an executor, including a previous
             // worker's successful selection and any later delivery detail.
-            Some(
-                Boot::Unknown { .. }
-                | Boot::Selected { .. }
-                | Boot::DeliveryFailed { .. }
-                | Boot::CapacityExceeded { .. },
-            ) => Unknown(ObservationProblem::Startup),
+            Some(Boot::Unknown { .. } | Boot::Selected { .. }) => {
+                Unknown(ObservationProblem::Startup)
+            }
         }
     }
 
@@ -356,6 +362,7 @@ impl NativeRuntime {
         id: DeliveryId,
         config_revision: u64,
         request: Option<NativePolicyId>,
+        detail: Option<NativeDeliveryDetail>,
     ) {
         let Some(owner) = self.receiver_mut() else {
             return;
@@ -371,6 +378,7 @@ impl NativeRuntime {
         owner.attempt = Some(DeliveryAttempt {
             id,
             config_revision,
+            detail: policy.error().and(detail),
             unsuccessful_request: match policy {
                 ApplyState::Applied(_) | ApplyState::RestartRequired { .. } => None,
                 _ => request,
@@ -380,7 +388,7 @@ impl NativeRuntime {
 
     pub fn delivery(&self) -> Option<crate::NativeDeliveryView> {
         let owner = self.receiver()?;
-        let attempt = owner.attempt?;
+        let attempt = owner.attempt.as_ref()?;
         let policy = match owner.policy {
             ApplyState::Applied(p) | ApplyState::RestartRequired { policy: p, .. } => Some(p),
             ApplyState::Unknown => return None,
@@ -389,6 +397,7 @@ impl NativeRuntime {
         Some(crate::NativeDeliveryView {
             backend: policy.map(|p| p.backend),
             id: attempt.id,
+            detail: attempt.detail.clone(),
             config_revision: attempt.config_revision,
             wire_sha256: policy.map(|p| {
                 use std::fmt::Write;

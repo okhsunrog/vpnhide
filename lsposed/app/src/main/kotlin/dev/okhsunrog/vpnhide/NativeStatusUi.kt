@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,7 +47,20 @@ internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
                 fontWeight = FontWeight.Bold,
             )
             if (backend != null) Text(stringResource(nativeBackendNameResource(backend)), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(nativeSetupResource(status)), style = MaterialTheme.typography.bodyMedium)
+            val capacity = snapshot.deliveryCapacity()
+            val message =
+                if (capacity == null) {
+                    stringResource(nativeSetupResource(status))
+                } else {
+                    stringResource(
+                        R.string.native_status_capacity,
+                        capacity.total,
+                        capacity.capacity,
+                        capacity.overflow,
+                        capacity.packageList(LocalResources.current),
+                    )
+                }
+            Text(message, style = MaterialTheme.typography.bodyMedium)
             if (current && model?.kpmObservationError != null) {
                 Text(stringResource(R.string.native_status_kpm_unavailable), style = MaterialTheme.typography.bodySmall)
             }

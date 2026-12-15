@@ -5,7 +5,7 @@ use std::{fs, os::unix::fs::MetadataExt, path::Path};
 use vpnhide_activator::{PackageUidMap, PortsRuleset};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, CanonicalConfig, FamilyApplyOutcome, NativeBackend, NativePolicyId,
-    PhaseOutcome, PortsFamilyReport, PortsPolicyId, PortsRuntime,
+    PortsFamilyReport, PortsPolicyId, PortsRuntime,
 };
 
 pub(crate) fn identity(path: &Path) -> Option<(u64, u64)> {
@@ -24,18 +24,10 @@ pub(crate) fn native_id(
     }
 }
 
-pub(crate) fn native_outcome(
-    outcome: PhaseOutcome,
-    policy: Option<NativePolicyId>,
-) -> ApplyState<NativePolicyId> {
-    match outcome {
-        PhaseOutcome::Running => ApplyState::Applying,
-        PhaseOutcome::Confirmed => policy
-            .map(ApplyState::Applied)
-            .unwrap_or(ApplyState::Unavailable(ApplyError::NativeUnavailable)),
-        PhaseOutcome::FailedKnown => ApplyState::Failed(ApplyError::NativeRejected),
-        PhaseOutcome::Unknown => ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown),
-        PhaseOutcome::NotAttempted => ApplyState::Unknown,
+pub(crate) fn receiver(backend: NativeBackend, ctl: Option<&Path>) -> Option<(u64, u64)> {
+    match backend {
+        NativeBackend::Builtin | NativeBackend::Kmod => ctl.and_then(identity),
+        NativeBackend::Kpm | NativeBackend::Zygisk => None,
     }
 }
 

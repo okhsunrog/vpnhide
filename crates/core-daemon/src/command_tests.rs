@@ -2492,8 +2492,22 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
         state.install_native_boot(boot);
     }
     let store = state.engine.store.lock().unwrap().clone();
+    let runner = RealPhaseRunner::new_with_ports(None, None, false);
     state.publish_store_with(&store, |snapshot| {
-        state.publish_delivery(snapshot, &applied.record, applied.native_intent.as_ref());
+        CoreState::publish_command_delivery(snapshot, &applied.record, &runner);
+    });
+    assert_eq!(
+        state.snapshot().runtime.native.applied(),
+        None,
+        "a receipt alone cannot establish delivery"
+    );
+    let request = applied.native_intent.as_ref().unwrap();
+    let policy = crate::runtime::native_id(request.backend, &request.wire, None);
+    runner
+        .native_delivery
+        .set(Some(crate::activation::Delivery::Confirmed(policy)));
+    state.publish_store_with(&store, |snapshot| {
+        CoreState::publish_command_delivery(snapshot, &applied.record, &runner);
     });
     let snapshot = state.snapshot();
     assert_eq!(

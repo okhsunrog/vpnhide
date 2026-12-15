@@ -612,6 +612,7 @@
     <string name="native_status_kpm_unavailable">Не удалось проверить статус KPM</string>
     <string name="native_status_conflict">Конфликт native backend</string>
     <string name="native_status_pending">Применяется конфигурация</string>
+    <string name="native_status_capacity">Native не смог применить сохранённые настройки. Выбранные приложения занимают %1$d UID при лимите %2$d. Отключите Native у приложений, которые в сумме занимают хотя бы %3$d UID. Больше всего UID у следующих приложений — %4$s.</string>
     <string name="native_status_failed">Нужна проверка настройки</string>
     <string name="native_status_unknown">Применение не подтверждено</string>
     <string name="native_status_partial">Часть настроенных hooks недоступна</string>

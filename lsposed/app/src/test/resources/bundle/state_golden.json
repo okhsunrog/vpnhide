@@ -1,5 +1,5 @@
 {
-    "schema": 19,
+    "schema": 20,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -83,7 +83,8 @@
                     "reason": null,
                     "restart": null
                 },
-                "wireSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                "wireSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "detail": null
             },
             "requiredHooks": 33555455,
             "installedHooks": 33555455,

@@ -25,41 +25,64 @@ use vpnhide_activator::{
     project_native_with_resolver_for_family,
 };
 use vpnhide_core_rpc::{
-    CanonicalConfig, NativeBackend, NativeCapacityPackage, NativeCapacityReport,
+    ApplyError, ApplyState, CanonicalConfig, DeliveryId, NativeBackend, NativeCapacityPackage,
+    NativeCapacityReport, NativeDeliveryDetail, NativePolicyId, NativeRuntime, PhaseOutcome,
 };
 use vpnhide_protocol::{Status, parse_status_fields};
 
 use crate::config_file;
 
-/// A policy rejection is distinct from loss of the reply after dispatch.
-/// Only the recovery journal and legacy delivery view still need phase values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A request-local result. Only the specialized writer needs the lossy
+/// receipt classification. Runtime always receives the original result.
+#[derive(Debug)]
 pub(crate) enum Delivery {
-    Confirmed,
-    Rejected,
-    Uncertain,
+    Confirmed(NativePolicyId),
+    Rejected(NativePolicyId, String),
+    Uncertain(NativePolicyId, String),
+    Replaced(NativePolicyId),
+    Projection(ProjectionError),
 }
 
 impl Delivery {
-    pub fn phase(self) -> vpnhide_core_rpc::PhaseOutcome {
-        use vpnhide_core_rpc::PhaseOutcome;
+    pub fn phase(&self) -> PhaseOutcome {
         match self {
-            Self::Confirmed => PhaseOutcome::Confirmed,
-            Self::Rejected => PhaseOutcome::FailedKnown,
-            Self::Uncertain => PhaseOutcome::Unknown,
+            Self::Confirmed(_) => PhaseOutcome::Confirmed,
+            Self::Rejected(..) | Self::Projection(_) => PhaseOutcome::FailedKnown,
+            Self::Uncertain(..) | Self::Replaced(_) => PhaseOutcome::Unknown,
         }
     }
 
-    pub fn policy(
-        self,
-        policy: vpnhide_core_rpc::NativePolicyId,
-    ) -> vpnhide_core_rpc::ApplyState<vpnhide_core_rpc::NativePolicyId> {
-        use vpnhide_core_rpc::{ApplyError, ApplyState};
-        match self {
-            Self::Confirmed => ApplyState::Applied(policy),
-            Self::Rejected => ApplyState::Failed(ApplyError::NativeRejected),
-            Self::Uncertain => ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown),
-        }
+    pub fn publish(self, native: &mut NativeRuntime, id: DeliveryId, revision: u64) {
+        use NativeDeliveryDetail::{Capacity, Message};
+        let (state, request, detail) = match self {
+            Self::Confirmed(policy) => (ApplyState::Applied(policy), Some(policy), None),
+            Self::Rejected(policy, text) => (
+                ApplyState::Failed(ApplyError::NativeRejected),
+                Some(policy),
+                Some(Message(text)),
+            ),
+            Self::Uncertain(policy, text) => (
+                ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown),
+                Some(policy),
+                Some(Message(text)),
+            ),
+            Self::Replaced(policy) => (
+                ApplyState::Uncertain(ApplyError::ReceiverChanged),
+                Some(policy),
+                None,
+            ),
+            Self::Projection(ProjectionError::Capacity(report)) => (
+                ApplyState::Failed(ApplyError::NativeCapacityExceeded),
+                None,
+                Some(Capacity(report)),
+            ),
+            Self::Projection(ProjectionError::Failed(text)) => (
+                ApplyState::Failed(ApplyError::Projection),
+                None,
+                Some(Message(text)),
+            ),
+        };
+        native.record_delivery(state, id, revision, request, detail);
     }
 }
 
@@ -74,22 +97,28 @@ pub(crate) fn deliver(
     wire: &str,
     authorization: Option<&crate::journal::ZygiskAuthorizationIntent>,
 ) -> Delivery {
+    let recipient = || crate::runtime::receiver(backend, Some(&boot.env.ctl));
+    let request = crate::runtime::native_id(backend, wire, recipient());
     if boot.selected() != Some(backend) {
-        return Delivery::Rejected;
+        return Delivery::Rejected(request, "Native recipient changed before dispatch".into());
     }
     if let Err(e) = crate::ownership::claim_before_native(backend) {
         eprintln!("core: native ownership claim failed: {e}");
     }
-    let (outcome, result) = match send_policy(&boot.env, backend, wire, authorization) {
-        Ok(()) => (Delivery::Confirmed, Ok(())),
-        Err(DeliveryError::Rejected(reason)) => (Delivery::Rejected, Err(reason)),
-        Err(DeliveryError::Uncertain(reason)) => (
-            Delivery::Uncertain,
-            Err(format!("outcome unknown: {reason}")),
-        ),
-    };
-    boot.record_delivery(result);
-    outcome
+    let result = send_policy(&boot.env, backend, wire, authorization);
+    if request.receiver != recipient() {
+        return Delivery::Replaced(request);
+    }
+    match result {
+        Ok(()) => {
+            if backend == NativeBackend::Zygisk {
+                boot.record_zygisk_publication();
+            }
+            Delivery::Confirmed(request)
+        }
+        Err(DeliveryError::Rejected(reason)) => Delivery::Rejected(request, reason),
+        Err(DeliveryError::Uncertain(reason)) => Delivery::Uncertain(request, reason),
+    }
 }
 
 fn send_policy(

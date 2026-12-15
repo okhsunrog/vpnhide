@@ -147,6 +147,7 @@ pub struct RealPhaseRunner {
     prepared_native: std::cell::RefCell<
         Option<Result<crate::journal::NativeIntent, crate::activation::ProjectionError>>,
     >,
+    pub(crate) native_delivery: std::cell::Cell<Option<crate::activation::Delivery>>,
     pub(crate) ports_runtime: std::cell::Cell<Option<vpnhide_core_rpc::PortsRuntime>>,
     ports_report: std::cell::RefCell<Option<vpnhide_core_rpc::PortsFamilyReport>>,
 }
@@ -182,6 +183,7 @@ impl RealPhaseRunner {
             startup_result: std::cell::RefCell::new(None),
             native_wire: None,
             prepared_native: std::cell::RefCell::new(None),
+            native_delivery: Default::default(),
             ports_runtime: Default::default(),
             ports_report: std::cell::RefCell::new(None),
         }
@@ -497,7 +499,7 @@ impl PhaseRunner for RealPhaseRunner {
                     (_, Some((for_backend, wire))) if *for_backend == backend => Ok(wire.clone()),
                     _ => crate::activation::project_native_wire(candidate, backend),
                 };
-                match projected {
+                let delivery = match projected {
                     Ok(wire) => crate::activation::deliver(
                         &mut boot,
                         backend,
@@ -506,19 +508,12 @@ impl PhaseRunner for RealPhaseRunner {
                             .as_ref()
                             .and_then(|result| result.as_ref().ok())
                             .and_then(|intent| intent.zygisk_authorization.as_ref()),
-                    )
-                    .phase(),
-                    // Refused whole: nothing reaches the backend, which keeps its
-                    // previous policy. Never a truncated, partial target set.
-                    Err(crate::activation::ProjectionError::Capacity(report)) => {
-                        boot.record_capacity_exceeded(report);
-                        PhaseOutcome::FailedKnown
-                    }
-                    Err(crate::activation::ProjectionError::Failed(error)) => {
-                        boot.record_delivery(Err(format!("projection failed: {error}")));
-                        PhaseOutcome::FailedKnown
-                    }
-                }
+                    ),
+                    Err(error) => crate::activation::Delivery::Projection(error),
+                };
+                let phase = delivery.phase();
+                self.native_delivery.set(Some(delivery));
+                phase
             }
             ConfigPhase::Ports => {
                 if !self.ports_enabled {

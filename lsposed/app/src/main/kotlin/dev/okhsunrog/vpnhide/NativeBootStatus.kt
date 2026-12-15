@@ -82,17 +82,6 @@ internal sealed interface NativeBootOutcome {
         val detail: String,
     ) : NativeBootOutcome
 
-    /**
-     * The saved config projects to more target UIDs than the selected backend holds (a
-     * Repair or boot delivery). Core sent nothing: the backend keeps its previous targets.
-     */
-    @Serializable
-    @SerialName("capacity_exceeded")
-    data class CapacityExceeded(
-        val backend: NativeBackendId,
-        val report: NativeCapacityRefusal,
-    ) : NativeBootOutcome
-
     @Serializable
     @SerialName("unsupported_kernel")
     data class UnsupportedKernel(
@@ -118,13 +107,6 @@ internal sealed interface NativeBootOutcome {
         val kprobes: Boolean?,
         val kretprobes: Boolean?,
         val signatureRejected: Boolean,
-    ) : NativeBootOutcome
-
-    @Serializable
-    @SerialName("delivery_failed")
-    data class DeliveryFailed(
-        val backend: NativeBackendId,
-        val detail: String,
     ) : NativeBootOutcome
 
     @Serializable

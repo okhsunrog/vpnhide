@@ -126,12 +126,35 @@ pub enum CoreDeliveryId {
     Command { operation: u64 },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreNativeDeliveryDetail {
+    Capacity {
+        report: crate::CoreNativeCapacityReport,
+    },
+    Message {
+        text: String,
+    },
+}
+
+impl From<rpc::NativeDeliveryDetail> for CoreNativeDeliveryDetail {
+    fn from(value: rpc::NativeDeliveryDetail) -> Self {
+        match value {
+            rpc::NativeDeliveryDetail::Capacity(report) => Self::Capacity {
+                report: report.into(),
+            },
+            rpc::NativeDeliveryDetail::Message(text) => Self::Message { text },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreNativeDeliveryView {
     pub backend: Option<CoreNativeBackend>,
     pub id: CoreDeliveryId,
     pub config_revision: u64,
     pub wire_sha256: Option<String>,
+    #[uniffi(default = None)]
+    pub detail: Option<CoreNativeDeliveryDetail>,
 }
 impl From<rpc::NativeDeliveryView> for CoreNativeDeliveryView {
     fn from(v: rpc::NativeDeliveryView) -> Self {
@@ -143,6 +166,7 @@ impl From<rpc::NativeDeliveryView> for CoreNativeDeliveryView {
             },
             config_revision: v.config_revision,
             wire_sha256: v.wire_sha256,
+            detail: v.detail.map(Into::into),
         }
     }
 }

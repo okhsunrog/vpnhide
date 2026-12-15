@@ -393,15 +393,6 @@ pub enum NativeBootOutcome {
         minimum: String,
         detail: String,
     },
-    /// The config projects to more distinct target uids than the selected backend can
-    /// hold. Core refused the whole projection: nothing was written to the backend and
-    /// whatever it held before stays in effect. Reached by Repair or boot delivery of a
-    /// config that no longer fits — for example after more profiles or clones of a
-    /// selected app appeared (v7).
-    CapacityExceeded {
-        backend: NativeBackend,
-        report: NativeCapacityReport,
-    },
     /// The selected backend does not support the running kernel.
     UnsupportedKernel {
         backend: NativeBackend,
@@ -425,11 +416,6 @@ pub enum NativeBootOutcome {
         kprobes: Option<bool>,
         kretprobes: Option<bool>,
         signature_rejected: bool,
-    },
-    /// The selected backend is running, but the last config delivery failed.
-    DeliveryFailed {
-        backend: NativeBackend,
-        detail: String,
     },
     /// The kernel control node belongs to an unknown backend id.
     ForeignOwner { id: u32 },
@@ -1052,10 +1038,6 @@ mod tests {
                     minimum: "1.2.0".into(),
                     detail: "no status".into(),
                 },
-                NativeBootOutcome::CapacityExceeded {
-                    backend: NativeBackend::Kmod,
-                    report: sample_capacity_report(),
-                },
                 NativeBootOutcome::UnsupportedKernel {
                     backend: NativeBackend::Kpm,
                     uname: "6.18".into(),
@@ -1073,10 +1055,6 @@ mod tests {
                     kprobes: Some(true),
                     kretprobes: None,
                     signature_rejected: true,
-                },
-                NativeBootOutcome::DeliveryFailed {
-                    backend: NativeBackend::Zygisk,
-                    detail: "d".into(),
                 },
                 NativeBootOutcome::ForeignOwner { id: 0x99 },
                 NativeBootOutcome::NoBackend,
@@ -1114,6 +1092,22 @@ mod tests {
         }
 
         #[test]
+        fn native_delivery_detail_survives_without_changing_boot() {
+            for detail in [
+                NativeDeliveryDetail::Capacity(sample_capacity_report()),
+                NativeDeliveryDetail::Message("short write".into()),
+            ] {
+                let attempt = DeliveryAttempt {
+                    id: DeliveryId::Direct(8),
+                    config_revision: 9,
+                    unsuccessful_request: None,
+                    detail: Some(detail),
+                };
+                assert_eq!(survives("DeliveryAttempt", &attempt), attempt);
+            }
+        }
+
+        #[test]
         fn native_boot_status_every_variant() {
             for outcome in sample_outcomes() {
                 let status = sample_boot(outcome);
@@ -1134,8 +1128,8 @@ mod tests {
             assert_eq!(NativeRuntime::default().selected(), None);
         }
 
-        /// The app parses this exact JSON (Kotlin `NativeBootStatusTest`); a wire change
-        /// fails here until the fixture is regenerated with `VPNHIDE_UPDATE_FIXTURES=1`.
+        /// Independent JSON fixture for the startup portion of the snapshot.
+        /// The APK receives the typed UniFFI projection.
         #[test]
         fn native_boot_status_matches_app_fixture() {
             let mut all: Vec<NativeBootStatus> =

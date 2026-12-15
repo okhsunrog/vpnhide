@@ -555,7 +555,27 @@ impl CoreState {
         }
         self.publish_store_with(&store, |snapshot| {
             if let Some(entry) = active.filter(|e| !e.is_revocation_only_repair()) {
-                self.publish_delivery(snapshot, &entry.record, entry.native_intent.as_ref());
+                // Only mark work in progress. Terminal policy states come
+                // directly from the live runner, never from a journal entry.
+                for phase in &entry.record.phases {
+                    if phase.outcome != PhaseOutcome::Running {
+                        continue;
+                    }
+                    match phase.phase {
+                        ConfigPhase::Native if snapshot.runtime.native.selected().is_some() => {
+                            snapshot
+                                .runtime
+                                .native
+                                .invalidate(vpnhide_core_rpc::ApplyState::Applying)
+                        }
+                        ConfigPhase::Ports => {
+                            snapshot.runtime.ports = vpnhide_core_rpc::PortsRuntime::both(
+                                vpnhide_core_rpc::ApplyState::Applying,
+                            )
+                        }
+                        _ => {}
+                    }
+                }
             }
         });
     }
@@ -612,34 +632,56 @@ impl CoreState {
             true
         });
     }
-    fn publish_delivery(
-        &self,
+
+    fn publish_command_delivery(
         snapshot: &mut vpnhide_core_rpc::StateSnapshot,
         record: &OperationRecord,
-        intent: Option<&journal::NativeIntent>,
+        runner: &RealPhaseRunner,
     ) {
-        use vpnhide_core_rpc::{ApplyState, PortsRuntime};
+        use vpnhide_core_rpc::{ApplyError, ApplyState, DeliveryId};
         for phase in &record.phases {
             if phase.outcome == PhaseOutcome::NotAttempted {
                 continue;
             }
             match phase.phase {
                 ConfigPhase::Native => {
-                    let id = intent.map(|i| self.native_identity(i.backend, &i.wire));
-                    snapshot.runtime.native.record_delivery(
-                        crate::runtime::native_outcome(phase.outcome, id),
-                        vpnhide_core_rpc::DeliveryId::Command(record.op),
-                        snapshot.config_revision,
-                        id,
-                    );
+                    let native = &mut snapshot.runtime.native;
+                    let id = DeliveryId::Command(record.op);
+                    if let Some(result) = runner.native_delivery.take()
+                        && result.phase() == phase.outcome
+                    {
+                        result.publish(native, id, snapshot.config_revision);
+                    } else if native.selected().is_some() {
+                        // A fence or a failed journal boundary can prevent the
+                        // runner from providing an authoritative result.
+                        let state = match phase.outcome {
+                            PhaseOutcome::Unknown => {
+                                ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown)
+                            }
+                            PhaseOutcome::FailedKnown => {
+                                ApplyState::Failed(ApplyError::NativeRejected)
+                            }
+                            _ => ApplyState::Unknown,
+                        };
+                        native.record_delivery(state, id, snapshot.config_revision, None, None);
+                    }
+                    // Commit lifecycle changes with the delivery. Keep current
+                    // inventory and selection evidence in the publication.
+                    if let Some(local) = &runner.native {
+                        let local = local.borrow();
+                        if native.receiver().map(|a| a.implementation) == local.selection
+                            && let Some(boot) = native.boot.as_mut()
+                            && boot.boot_id == local.status.boot_id
+                        {
+                            boot.outcome.clone_from(&local.status.outcome);
+                            boot.zygisk_targets.clone_from(&local.status.zygisk_targets);
+                            boot.updated_at_ms = local.status.updated_at_ms;
+                            native.withdraw_revoked_delivery();
+                        }
+                    }
                 }
                 ConfigPhase::Ports => {
-                    snapshot.runtime.ports =
-                        PortsRuntime::both(if phase.outcome == PhaseOutcome::Running {
-                            ApplyState::Applying
-                        } else {
-                            ApplyState::Unknown
-                        })
+                    snapshot.runtime.ports = runner.ports_runtime.take().unwrap_or_default();
                 }
                 _ => {}
             }
@@ -748,7 +790,7 @@ impl CoreState {
                 if native.selected() == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
                     || native
                         .receiver()
-                        .and_then(|owner| owner.attempt)
+                        .and_then(|owner| owner.attempt.as_ref())
                         .is_some_and(|attempt| {
                             attempt.id == vpnhide_core_rpc::DeliveryId::Command(grant)
                         })
@@ -1670,30 +1712,6 @@ impl CoreState {
             })
     }
 
-    /// Publish this executor's outcome only for the original binding. Live
-    /// observation and policy belong to their own transitions.
-    fn publish_native_result(&self, boot: &crate::native_boot::NativeBoot) {
-        let mut status = boot.status.clone();
-        crate::native_status::publish_selection_evidence(
-            &mut status,
-            &self.engine.store.lock().expect("config mutex").journal,
-        );
-        self.publisher.update_if_changed(|s| {
-            let native = &mut s.runtime.native;
-            if native.receiver().map(|a| a.implementation) != boot.selection
-                || native
-                    .boot
-                    .as_ref()
-                    .is_none_or(|old| old.boot_id != status.boot_id || *old == status)
-            {
-                return false;
-            }
-            native.boot = Some(status);
-            native.withdraw_revoked_delivery();
-            true
-        });
-    }
-
     /// Point root effects at `paths` (tests, or a sandbox root). `None` disables them.
     pub fn set_effect_paths(&self, paths: Option<crate::effects::EffectPaths>) {
         *self.effect_paths.write().expect("effect paths") = paths;
@@ -2162,8 +2180,6 @@ impl CoreState {
             settled: Some(outcome.settled),
             ports: runner.take_ports_report(),
         };
-        // Settlement may immediately prune this command, even with zero retention.
-        let native_intent = store.journal.get(op).and_then(|e| e.native_intent.clone());
         if let Some(journal_path) = &self.journal_path {
             let pending = store.journal.clone();
             let revision_for_journal = store.config_revision;
@@ -2255,18 +2271,8 @@ impl CoreState {
 
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store_with(&store, |snapshot| {
-            self.publish_delivery(snapshot, &record, native_intent.as_ref());
-            if let Some(ports) = runner.ports_runtime.take() {
-                snapshot.runtime.ports = ports;
-            }
+            Self::publish_command_delivery(snapshot, &record, &runner);
         });
-        let ran_native = outcome
-            .phases
-            .iter()
-            .any(|p| p.phase == ConfigPhase::Native && p.outcome != PhaseOutcome::NotAttempted);
-        if ran_native && let Some(local) = &runner.native {
-            self.publish_native_result(&local.borrow());
-        }
         drop(store);
         Ok(Accepted { op })
     }

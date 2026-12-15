@@ -562,13 +562,7 @@ impl CoreState {
     }
 
     pub(super) fn native_identity(&self, backend: NativeBackend, wire: &str) -> NativePolicyId {
-        let receiver = match backend {
-            NativeBackend::Builtin | NativeBackend::Kmod => self
-                .kmod_ctl_path
-                .as_deref()
-                .and_then(crate::runtime::identity),
-            NativeBackend::Kpm | NativeBackend::Zygisk => None,
-        };
+        let receiver = crate::runtime::receiver(backend, self.kmod_ctl_path.as_deref());
         crate::runtime::native_id(backend, wire, receiver)
     }
 
@@ -613,9 +607,13 @@ impl CoreState {
             NativePlan::Deliver(owner, wire) => (owner, wire),
             NativePlan::Unavailable(reason) => return ApplyState::Unavailable(reason),
             NativePlan::OverCapacity(report) => {
-                boot.record_capacity_exceeded(report);
-                self.publish_native_result(&boot);
-                return ApplyState::Failed(ApplyError::NativeCapacityExceeded);
+                return self.finish_direct_delivery(
+                    crate::activation::Delivery::Projection(
+                        crate::activation::ProjectionError::Capacity(report),
+                    ),
+                    ticket,
+                    revision,
+                );
             }
         };
         if owner != backend {
@@ -640,19 +638,21 @@ impl CoreState {
             }
             return self.publisher.inspect(|s| s.runtime.native.policy());
         }
-        let policy = self.native_identity(backend, &wire);
         let outcome = crate::activation::deliver(&mut boot, backend, &wire, None);
-        if self.native_identity(backend, &wire) != policy {
-            return ApplyState::Uncertain(ApplyError::ReceiverChanged);
-        }
+        self.finish_direct_delivery(outcome, ticket, revision)
+    }
+
+    fn finish_direct_delivery(
+        &self,
+        delivery: crate::activation::Delivery,
+        ticket: u64,
+        revision: u64,
+    ) -> ApplyState<NativePolicyId> {
         self.publisher.update(|s| {
-            let native = &mut s.runtime.native;
-            native.boot = Some(boot.status);
-            native.record_delivery(
-                outcome.policy(policy),
+            delivery.publish(
+                &mut s.runtime.native,
                 vpnhide_core_rpc::DeliveryId::Direct(ticket),
                 revision,
-                Some(policy),
             );
         });
         self.publisher.inspect(|s| s.runtime.native.policy())

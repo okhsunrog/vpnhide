@@ -628,6 +628,7 @@
     <string name="native_status_kpm_unavailable">KPM status could not be checked</string>
     <string name="native_status_conflict">Conflicting native backends</string>
     <string name="native_status_pending">Applying configuration</string>
+    <string name="native_status_capacity">Native could not apply the saved settings. The selected apps use %1$d UIDs and the limit is %2$d. Turn off Native for apps covering at least %3$d UIDs. Apps with the most UIDs include %4$s.</string>
     <string name="native_status_failed">Setup needs attention</string>
     <string name="native_status_unknown">Application is not confirmed</string>
     <string name="native_status_partial">Some configured hooks are unavailable</string>

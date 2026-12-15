@@ -150,6 +150,7 @@ mod tests {
             DeliveryId::Command(OperationId(3)),
             7,
             None,
+            None,
         );
         StateSnapshot {
             runtime: Runtime {
@@ -281,6 +282,7 @@ mod tests {
             DeliveryId::Direct(1),
             8,
             Some(current),
+            None,
         );
         assert_eq!(native.applied(), Some(NativeBackend::Builtin));
         native.bind(Some(selected));
@@ -296,6 +298,7 @@ mod tests {
             DeliveryId::Direct(2),
             9,
             Some(foreign),
+            None,
         );
         assert_eq!(
             native.policy(),
@@ -421,15 +424,16 @@ mod tests {
     #[test]
     fn failed_same_revision_repair_without_wire_never_revives_an_older_confirmed_delivery() {
         for outcome in [
-            PhaseOutcome::FailedKnown,
-            PhaseOutcome::Unknown,
-            PhaseOutcome::Running,
+            ApplyState::Failed(ApplyError::NativeRejected),
+            ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown),
+            ApplyState::Applying,
         ] {
             let mut snapshot = state(NativeBackend::Builtin);
             snapshot.runtime.native.record_delivery(
-                crate::runtime::native_outcome(outcome, None),
+                outcome,
                 DeliveryId::Command(OperationId(2)),
                 7,
+                None,
                 None,
             );
             snapshot.refresh_restart_scope();

@@ -13,6 +13,7 @@ import kotlinx.serialization.encoding.Encoder
 import uniffi.vpnhide_core_ffi.CoreDeliveryId
 import uniffi.vpnhide_core_ffi.CoreNativeAttemptDisposition
 import uniffi.vpnhide_core_ffi.CoreNativeAttemptView
+import uniffi.vpnhide_core_ffi.CoreNativeDeliveryDetail
 import uniffi.vpnhide_core_ffi.CoreNativeDeliveryView
 import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup
 import uniffi.vpnhide_core_ffi.CoreNativeImplementation
@@ -91,12 +92,28 @@ internal sealed interface NativeDeliveryId {
 }
 
 @Serializable
+internal sealed interface NativeDeliveryDetail {
+    @Serializable
+    @SerialName("capacity")
+    data class Capacity(
+        val report: NativeCapacityRefusal,
+    ) : NativeDeliveryDetail
+
+    @Serializable
+    @SerialName("message")
+    data class Message(
+        val text: String,
+    ) : NativeDeliveryDetail
+}
+
+@Serializable
 internal data class NativeDeliveryInfo(
     val backend: NativeBackendId?,
     val id: NativeDeliveryId,
     val configRevision: Long,
     val result: PolicyDeliveryInfo,
     val wireSha256: String?,
+    val detail: NativeDeliveryDetail? = null,
 )
 
 @Serializable
@@ -132,6 +149,12 @@ internal data class NativeStatusSnapshot(
     val model: NativeStatusInfo?,
 )
 
+/** Show suggestions only for a current failure of this selected recipient. */
+internal fun NativeStatusSnapshot.deliveryCapacity(): NativeCapacityRefusal? {
+    if (!current || model?.setup != CoreNativeSetupHealth.DELIVERY_FAILED) return null
+    return (model.delivery?.detail as? NativeDeliveryDetail.Capacity)?.report
+}
+
 internal fun CoreSessionUpdate.nativeStatusSnapshot(): NativeStatusSnapshot =
     NativeStatusSnapshot(
         current && state?.nativeStatus != null,
@@ -161,6 +184,11 @@ private fun CoreNativeDeliveryView.toInfo(result: PolicyDeliveryInfo) =
         configRevision.toLong(),
         result,
         wireSha256,
+        when (val value = detail) {
+            is CoreNativeDeliveryDetail.Capacity -> NativeDeliveryDetail.Capacity(value.report.toCapacity())
+            is CoreNativeDeliveryDetail.Message -> NativeDeliveryDetail.Message(value.text)
+            null -> null
+        },
     )
 
 internal fun CoreNativeReadModel.toNativeStatusInfo(): NativeStatusInfo =

@@ -223,6 +223,22 @@ async fn repair_of_an_over_capacity_config_reports_it_and_writes_nothing() {
     let h = start(&config_with(installed), installed).await;
     let revision = h.client.current().await.unwrap().snapshot.config_revision;
 
+    let startup = h
+        .client
+        .current()
+        .await
+        .unwrap()
+        .snapshot
+        .runtime
+        .native
+        .boot;
+    assert!(matches!(
+        startup.as_ref().map(|b| &b.outcome),
+        Some(NativeBootOutcome::Selected {
+            backend: NativeBackend::Builtin,
+            ..
+        })
+    ));
     let request = ReconcileRequest {
         epoch: h.client.hello().await.unwrap(),
         base: BaseRef { revision },
@@ -240,11 +256,26 @@ async fn repair_of_an_over_capacity_config_reports_it_and_writes_nothing() {
     assert!(snapshot.operations.is_empty());
     assert_eq!(snapshot.config_revision, revision);
     assert_eq!(fs::read_to_string(&h.ctl).unwrap(), BUILTIN_STATUS);
-    let boot = snapshot.runtime.native.boot.unwrap();
-    let NativeBootOutcome::CapacityExceeded { backend, report } = boot.outcome else {
-        panic!("expected CapacityExceeded, got {:?}", boot.outcome);
+    assert_eq!(
+        snapshot.runtime.native.boot, startup,
+        "a projection failure cannot rewrite startup"
+    );
+    assert!(
+        vpnhide_core_rpc::attachment_policy::AttachmentEvidence::from(&snapshot)
+            .configuration_failure
+    );
+    let delivery = snapshot.runtime.native.delivery().unwrap();
+    assert!(matches!(
+        delivery.id,
+        vpnhide_core_rpc::DeliveryId::Direct(_)
+    ));
+    assert_eq!(
+        delivery.wire_sha256, None,
+        "a refused projection has no delivered wire"
+    );
+    let Some(vpnhide_core_rpc::NativeDeliveryDetail::Capacity(report)) = delivery.detail else {
+        panic!("missing capacity report on delivery");
     };
-    assert_eq!(backend, NativeBackend::Builtin);
     assert_eq!(report.capacity as usize, CAPACITY);
     assert!(report.total as usize > CAPACITY);
 }

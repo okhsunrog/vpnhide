@@ -600,6 +600,7 @@
     <string name="native_status_kpm_unavailable">无法检查 KPM 状态</string>
     <string name="native_status_conflict">原生后端冲突</string>
     <string name="native_status_pending">正在应用配置</string>
+    <string name="native_status_capacity">原生后端未能应用已保存的设置。所选应用共占用 %1$d 个 UID，上限为 %2$d 个。请关闭部分应用的原生功能，至少减少 %3$d 个 UID。占用 UID 最多的应用有 %4$s。</string>
     <string name="native_status_failed">需要检查设置</string>
     <string name="native_status_unknown">尚未确认应用状态</string>
     <string name="native_status_partial">部分配置的挂钩不可用</string>

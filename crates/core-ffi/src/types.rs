@@ -505,10 +505,6 @@ pub enum CoreNativeBootOutcome {
         minimum: String,
         detail: String,
     },
-    CapacityExceeded {
-        backend: CoreNativeBackend,
-        report: CoreNativeCapacityReport,
-    },
     UnsupportedKernel {
         backend: CoreNativeBackend,
         uname: String,
@@ -526,10 +522,6 @@ pub enum CoreNativeBootOutcome {
         kprobes: Option<bool>,
         kretprobes: Option<bool>,
         signature_rejected: bool,
-    },
-    DeliveryFailed {
-        backend: CoreNativeBackend,
-        detail: String,
     },
     ForeignOwner {
         id: u32,
@@ -573,12 +565,6 @@ impl From<rpc::NativeBootOutcome> for CoreNativeBootOutcome {
                 minimum,
                 detail,
             },
-            rpc::NativeBootOutcome::CapacityExceeded { backend, report } => {
-                Self::CapacityExceeded {
-                    backend: backend.into(),
-                    report: report.into(),
-                }
-            }
             rpc::NativeBootOutcome::UnsupportedKernel {
                 backend,
                 uname,
@@ -608,10 +594,6 @@ impl From<rpc::NativeBootOutcome> for CoreNativeBootOutcome {
                 kprobes,
                 kretprobes,
                 signature_rejected,
-            },
-            rpc::NativeBootOutcome::DeliveryFailed { backend, detail } => Self::DeliveryFailed {
-                backend: backend.into(),
-                detail,
             },
             rpc::NativeBootOutcome::ForeignOwner { id } => Self::ForeignOwner { id },
             rpc::NativeBootOutcome::NoBackend => Self::NoBackend,
@@ -653,10 +635,6 @@ impl From<CoreNativeBootOutcome> for rpc::NativeBootOutcome {
                 minimum,
                 detail,
             },
-            CoreNativeBootOutcome::CapacityExceeded { backend, report } => Self::CapacityExceeded {
-                backend: backend.into(),
-                report: report.into(),
-            },
             CoreNativeBootOutcome::UnsupportedKernel {
                 backend,
                 uname,
@@ -686,10 +664,6 @@ impl From<CoreNativeBootOutcome> for rpc::NativeBootOutcome {
                 kprobes,
                 kretprobes,
                 signature_rejected,
-            },
-            CoreNativeBootOutcome::DeliveryFailed { backend, detail } => Self::DeliveryFailed {
-                backend: backend.into(),
-                detail,
             },
             CoreNativeBootOutcome::ForeignOwner { id } => Self::ForeignOwner { id },
             CoreNativeBootOutcome::NoBackend => Self::NoBackend,

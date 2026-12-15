@@ -922,47 +922,10 @@ impl NativeBoot {
         }
     }
 
-    /// Record a config delivery to the selected backend.
-    pub fn record_delivery(&mut self, result: Result<(), String>) {
-        let Some(selection) = self.selection else {
-            return;
-        };
-        self.status.outcome = match result {
-            Ok(()) => {
-                if selection.backend == NativeBackend::Zygisk {
-                    self.status.zygisk_targets = ZygiskTargets::Published;
-                }
-                selected_outcome(selection)
-            }
-            Err(detail) => {
-                alog::info(&format!(
-                    "native: config delivery to {:?} failed: {detail}",
-                    selection.backend
-                ));
-                NativeBootOutcome::DeliveryFailed {
-                    backend: selection.backend,
-                    detail,
-                }
-            }
-        };
-        self.status.updated_at_ms = now_ms();
-    }
-
-    /// The config no longer fits the selected backend (Repair or boot delivery). Nothing
-    /// was written: the backend keeps whatever it held, and the status names the packages
-    /// to deselect instead of reporting a generic delivery failure.
-    pub fn record_capacity_exceeded(&mut self, report: vpnhide_core_rpc::NativeCapacityReport) {
-        let Some(selection) = self.selection else {
-            return;
-        };
-        alog::info(&format!(
-            "native: refused config for {:?}: {} target uids exceed capacity {}; nothing written",
-            selection.backend, report.total, report.capacity
-        ));
-        self.status.outcome = NativeBootOutcome::CapacityExceeded {
-            backend: selection.backend,
-            report,
-        };
+    /// Only the managed grant lifecycle updates this marker. Delivery
+    /// outcomes and their details belong to the current recipient.
+    pub(crate) fn record_zygisk_publication(&mut self) {
+        self.status.zygisk_targets = ZygiskTargets::Published;
         self.status.updated_at_ms = now_ms();
     }
 

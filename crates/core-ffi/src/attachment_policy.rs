@@ -91,7 +91,7 @@ mod tests {
         use vpnhide_diagnostic_model::{
             AssessmentPhase, CheckAssessment, CheckOutcome, DiagnosticAssessment, RequiredCheck,
         };
-        let reply: crate::StateReply = vpnhide_core_client::ClientReply {
+        let mut message = vpnhide_core_client::ClientReply {
             generation: 4,
             value: rpc::Published {
                 epoch: 7,
@@ -145,8 +145,37 @@ mod tests {
                     ..Default::default()
                 },
             },
-        }
-        .into();
+        };
+        // A boot report alone cannot attribute a current kernel failure.
+        let boot_only = policy::AttachmentEvidence::from(&message.value.snapshot);
+        let advice = boot_only.recommend(true, true);
+        assert!(!advice.kernel && advice.java);
+        message
+            .value
+            .snapshot
+            .runtime
+            .native
+            .bind(Some(rpc::NativeSelection {
+                backend: rpc::NativeBackend::Kpm,
+                mode: rpc::SelectionMode::Adopted,
+                filesystem_hiding: None,
+            }));
+        let mut full = message.value.clone();
+        full.snapshot
+            .runtime
+            .native
+            .invalidate(rpc::ApplyState::Failed(
+                rpc::ApplyError::NativeCapacityExceeded,
+            ));
+        let full = crate::StateReply::from(vpnhide_core_client::ClientReply {
+            generation: message.generation,
+            value: full,
+        });
+        let advice =
+            recommend_diagnostic_attachments(Some(full.state.attachment_evidence), true, true);
+        assert!(!advice.kernel && advice.java);
+        assert_eq!(advice.kernel_reason, CoreAttachmentReason::Configuration);
+        let reply = crate::StateReply::from(message);
         assert_eq!((reply.connection_generation, reply.state.epoch), (4, 7));
         let evidence = reply.state.attachment_evidence;
         let advice = recommend_diagnostic_attachments(Some(evidence.clone()), true, true);

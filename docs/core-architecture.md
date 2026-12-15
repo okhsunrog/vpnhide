@@ -141,6 +141,13 @@ complete live status, KPM inventory without telemetry, query errors and a
 conflict. A telemetry record owns its backend identity. A reader cannot pair
 one backend's hook mask with another backend's name.
 
+A failed policy write leaves the startup decision intact. The direct path
+and the specialized runner pass the original [delivery result](../crates/core-daemon/src/activation.rs)
+to the current recipient. Its attempt can carry a technical message or the
+exact [UID capacity report](limits.md). A new attempt or a lost recipient
+clears the previous detail. Only the specialized runner records a phase
+outcome. A confirmed journal phase alone cannot create a successful policy.
+
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
 policy and receiver on the writer. Native uses a digest of the projected wire,
 the selected family and, for kernel control nodes, the observed device/inode.

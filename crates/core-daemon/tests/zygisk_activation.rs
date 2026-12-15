@@ -265,6 +265,25 @@ async fn exercise(case: &str) {
         "{case}: {:?}",
         boot.outcome
     );
+    if expected.selected.is_some() && expected.settled == PhaseOutcome::FailedKnown {
+        use vpnhide_core_rpc::{ApplyError, ApplyState, DeliveryId, NativeDeliveryDetail};
+        let native = &published.snapshot.runtime.native;
+        assert!(
+            matches!(
+                native.policy(),
+                ApplyState::Failed(ApplyError::NativeRejected | ApplyError::Projection)
+            ),
+            "{case}: {:?}",
+            native.policy()
+        );
+        let attempt = native.delivery().expect("failed publication attempt");
+        assert_eq!(attempt.id, DeliveryId::Command(OperationId(1)));
+        assert!(
+            matches!(attempt.detail, Some(NativeDeliveryDetail::Message(detail)) if !detail.is_empty()),
+            "{case}"
+        );
+        assert_eq!(native.applied(), None);
+    }
     assert_eq!(published.snapshot.config_revision, 1);
     match expected.policy {
         Policy::Published => {
@@ -373,10 +392,7 @@ fn expectation(case: &str) -> Expected {
     let refused = Expected {
         settled: PhaseOutcome::FailedKnown,
         selected: Some(NativeBackend::Zygisk),
-        outcome: NativeBootOutcome::DeliveryFailed {
-            backend: NativeBackend::Zygisk,
-            detail: String::new(),
-        },
+        outcome: selected_zygisk.clone(),
         policy: Policy::Untouched,
     };
     let stopped = |outcome| Expected {

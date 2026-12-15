@@ -14,8 +14,9 @@ internal data class NativeCapacityPackage(
 
 /**
  * Core refused a native target set that does not fit the backend (`NativeCapacityReport`
- * on the wire). Nothing was saved or applied; the previous config stays in effect. At
- * least [overflow] UIDs must be deselected. [packages] lists most UIDs first.
+ * on the wire). A refused Save leaves settings unchanged. A later delivery
+ * refusal keeps the saved intent and the previous runtime rules. [packages]
+ * lists the largest UID contributions first.
  */
 @Serializable
 internal data class NativeCapacityRefusal(

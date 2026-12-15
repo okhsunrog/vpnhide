@@ -39,11 +39,14 @@ impl From<&StateSnapshot> for AttachmentEvidence {
             .into_iter()
             .flat_map(|assessment| assessment.leaked())
             .collect();
-        Self::from_facts(
+        let mut evidence = Self::from_facts(
             state.runtime.native.boot.as_ref().map(|boot| &boot.outcome),
             state.runtime.native.selected(),
             &leaked,
-        )
+        );
+        evidence.configuration_failure |= state.runtime.native.policy().error()
+            == Some(crate::ApplyError::NativeCapacityExceeded);
+        evidence
     }
 }
 
@@ -79,7 +82,6 @@ impl AttachmentEvidence {
                 NativeBootOutcome::Conflict { .. }
                     | NativeBootOutcome::AwaitingAuthentication { .. }
                     | NativeBootOutcome::MissingArtifact { .. }
-                    | NativeBootOutcome::CapacityExceeded { .. }
             )
         );
         let mut native_leak = false;

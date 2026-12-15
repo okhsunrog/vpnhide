@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema 19, paired APK/Core RPC50 and diagnostic contract13. Historical captures use
+schema 20, paired APK/Core RPC50 and diagnostic contract13. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -47,7 +47,8 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
-| 19 | main (unreleased) | Native delivery identifies a direct sequence within a worker epoch or a retained command ID. Its `result` uses the typed policy state, error reason and restart scope. Do not query a direct sequence as a journal operation. |
+| 20 | main (unreleased) | The boot outcome describes startup only. `nativeStatus.model.delivery.detail` carries the failed attempt’s capacity report or technical message. The typed reason stays under `result`. |
+| 19 | development | Native delivery identifies a direct sequence within a worker epoch or a retained command ID. Its `result` uses the typed policy state, error reason and restart scope. Do not query a direct sequence as a journal operation. |
 | 18 | development | Ports attempt context is now in the autonomous snapshot's `portsAttempt`. The two family results remain in `delivery`. Native boot metadata no longer repeats the Ports attempt. |
 | 17 | development | The autonomous snapshot adds `delivery` for `native`, `ports_ipv4` and `ports_ipv6`. Each has a state and optional reason or restart scope. Interpret these with the publication currentness flag. |
 | 16 | main (unreleased) | `nativeStatus.delivery.operation` can be absent for direct field Saves. The delivery belongs to the current worker. A durable receipt is no longer required. |
@@ -120,8 +121,13 @@ jq '.autonomousDiagnostics.assessment | {phase, verdict, checks, failure,
 ### Native setup and statistics
 
 `nativeStatus` retains Core currentness/source identity and its typed model:
-selected implementation/provenance, attempts, delivery receipt, applied identity,
+selected implementation/provenance, attempts, delivery result, applied identity,
 observed runtime, required/installed/missing hooks, setup and filesystem state.
+A `model.boot.outcome` of `selected` can coexist with a failed application of
+the saved settings. Check `model.delivery.result` first. If `detail.kind` is
+`capacity`, `detail.report` lists actual UID contributions by package. The
+`message` variant contains technical text for the same attempt. Both can be
+absent when no extra detail is available.
 When present, `model.kpmObservationError` records a KPM observation or status
 failure independently of the observed kernel runtime.
 These facts must stay distinct. Legacy module directories in `backends` are

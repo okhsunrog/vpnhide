@@ -559,7 +559,7 @@ fn zygisk_targets_are_retired_when_another_backend_is_selected() {
     let mut boot = NativeBoot::decide_and_apply(env, 1, "boot-1", &f, None, false, &fx);
     assert_eq!(boot.selected(), Some(Zygisk));
     assert_eq!(boot.status.zygisk_targets, ZygiskTargets::Pending);
-    boot.record_delivery(Ok(()));
+    boot.record_zygisk_publication();
     assert_eq!(boot.status.zygisk_targets, ZygiskTargets::Published);
 }
 
@@ -570,30 +570,39 @@ fn env_with_zygisk(root: &Path) -> NativeEnv {
 }
 
 #[test]
-fn delivery_failures_are_published_and_cleared_by_the_next_success() {
+fn delivery_failures_clear_on_success_without_replacing_startup() {
+    use crate::activation::Delivery;
+    use vpnhide_core_rpc::{
+        ApplyError, ApplyState, DeliveryId, NativeDeliveryDetail, NativeRuntime,
+    };
+
     let dir = tempfile::tempdir().unwrap();
     let env = env(dir.path());
     write_ctl(&env.ctl, "4");
     let fx = fake(&env, None);
     let f = gather(&env, KpmFact::NoRuntime);
-    let mut boot = NativeBoot::decide_and_apply(env, 1, "boot-1", &f, None, false, &fx);
-    boot.record_delivery(Err("short write".into()));
+    let boot = NativeBoot::decide_and_apply(env, 1, "boot-1", &f, None, false, &fx);
+    let mut native = NativeRuntime {
+        boot: Some(boot.status.clone()),
+        ..Default::default()
+    };
+    native.bind(boot.selection);
+    let policy = crate::runtime::native_id(Builtin, "wire", None);
+    Delivery::Rejected(policy, "short write".into()).publish(&mut native, DeliveryId::Direct(1), 2);
     assert_eq!(
-        boot.status.outcome,
-        NativeBootOutcome::DeliveryFailed {
-            backend: Builtin,
-            detail: "short write".into()
-        }
+        native.policy(),
+        ApplyState::Failed(ApplyError::NativeRejected)
     );
-    assert_eq!(boot.selected(), Some(Builtin), "the boot selection is kept");
-    boot.record_delivery(Ok(()));
-    assert!(matches!(
-        boot.status.outcome,
-        NativeBootOutcome::Selected {
-            backend: Builtin,
-            ..
-        }
-    ));
+    assert_eq!(
+        native.delivery().unwrap().detail,
+        Some(NativeDeliveryDetail::Message("short write".into()))
+    );
+    assert_eq!(native.selected(), Some(Builtin));
+    assert_eq!(native.boot.as_ref(), Some(&boot.status));
+    Delivery::Confirmed(policy).publish(&mut native, DeliveryId::Direct(2), 2);
+    assert_eq!(native.policy(), ApplyState::Applied(policy));
+    assert_eq!(native.delivery().unwrap().detail, None);
+    assert_eq!(native.boot, Some(boot.status));
 }
 
 #[test]

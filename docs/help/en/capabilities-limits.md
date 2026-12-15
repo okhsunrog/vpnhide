@@ -25,7 +25,10 @@ different things, and VPN Hide has a role for each: **Java**, **Native**,
   capacity and UID inventory. The picker prevents excessive selection immediately;
   Save is still required and Core validates it again. A shared UID is counted once,
   while profile/clone copies may add UIDs. Incomplete inventory or an exceeded
-  budget cannot silently truncate protection. See [Work profiles](work-profiles.md).
+  budget cannot silently truncate protection. If a new profile puts saved settings
+  over the limit, the Native card shows the number of UIDs to free and which apps
+  use the most. Turn off Native for some of those apps and save again.
+  See [Work profiles](work-profiles.md).
 - **Defeat a game's own anti-cheat.** Hiding a VPN from the very game you're
   playing to get past its checks is a different matter, and not something VPN
   Hide promises — see [Game accelerators](game-accelerators.md).

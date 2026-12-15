@@ -64,10 +64,6 @@ private fun CoreNativeBootOutcome.toBootOutcome(): NativeBootOutcome =
             NativeBootOutcome.KpmIncompatible(found, minimum, detail)
         }
 
-        is CoreNativeBootOutcome.CapacityExceeded -> {
-            NativeBootOutcome.CapacityExceeded(backend.toBackend(), report.toCapacity())
-        }
-
         is CoreNativeBootOutcome.UnsupportedKernel -> {
             NativeBootOutcome.UnsupportedKernel(backend.toBackend(), uname, detail)
         }
@@ -86,10 +82,6 @@ private fun CoreNativeBootOutcome.toBootOutcome(): NativeBootOutcome =
                 kretprobes,
                 signatureRejected,
             )
-        }
-
-        is CoreNativeBootOutcome.DeliveryFailed -> {
-            NativeBootOutcome.DeliveryFailed(backend.toBackend(), detail)
         }
 
         is CoreNativeBootOutcome.ForeignOwner -> {

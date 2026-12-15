@@ -239,56 +239,6 @@
     "decided_at_ms": 1,
     "updated_at_ms": 2,
     "outcome": {
-      "CapacityExceeded": {
-        "backend": "Kmod",
-        "report": {
-          "total": 162,
-          "capacity": 160,
-          "packages": [
-            {
-              "package": "com.cloned",
-              "uids": [
-                10123,
-                1010123
-              ]
-            },
-            {
-              "package": "com.example",
-              "uids": [
-                10200
-              ]
-            }
-          ]
-        }
-      }
-    },
-    "installed": [
-      "Kmod"
-    ],
-    "live": [
-      "Kpm"
-    ],
-    "staged": [
-      "Zygisk"
-    ],
-    "kmod": {
-      "kprobes": true,
-      "kretprobes": false,
-      "gki_variant": "android14-6.1",
-      "version": "2.0.0",
-      "uname": "6.1.0"
-    },
-    "zygisk_targets": "Retired",
-    "obsolete_modules": [
-      "vpnhide_ports"
-    ]
-  },
-  {
-    "boot_id": "b-1",
-    "decided_epoch": 7,
-    "decided_at_ms": 1,
-    "updated_at_ms": 2,
-    "outcome": {
       "UnsupportedKernel": {
         "backend": "Kpm",
         "uname": "6.18",
@@ -364,38 +314,6 @@
         "kprobes": true,
         "kretprobes": null,
         "signature_rejected": true
-      }
-    },
-    "installed": [
-      "Kmod"
-    ],
-    "live": [
-      "Kpm"
-    ],
-    "staged": [
-      "Zygisk"
-    ],
-    "kmod": {
-      "kprobes": true,
-      "kretprobes": false,
-      "gki_variant": "android14-6.1",
-      "version": "2.0.0",
-      "uname": "6.1.0"
-    },
-    "zygisk_targets": "Retired",
-    "obsolete_modules": [
-      "vpnhide_ports"
-    ]
-  },
-  {
-    "boot_id": "b-1",
-    "decided_epoch": 7,
-    "decided_at_ms": 1,
-    "updated_at_ms": 2,
-    "outcome": {
-      "DeliveryFailed": {
-        "backend": "Zygisk",
-        "detail": "d"
       }
     },
     "installed": [

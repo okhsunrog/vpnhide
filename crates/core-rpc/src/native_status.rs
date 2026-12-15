@@ -48,6 +48,7 @@ pub struct NativeDeliveryView {
     pub config_revision: u64,
     /// Present only for a live attempt with a known wire.
     pub wire_sha256: Option<String>,
+    pub detail: Option<crate::NativeDeliveryDetail>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeRuntimeStatus {

@@ -188,6 +188,45 @@ class CoreStateBindingContractTest {
     }
 
     @Test
+    fun `native delivery context survives export without a boot error`() {
+        val codec = kotlinx.serialization.json.Json { classDiscriminator = "kind" }
+        val report = CoreNativeCapacityReport(161u, 160u, listOf(CoreNativeCapacityPackage("app", listOf(10123u))))
+        val cases =
+            listOf(
+                CoreNativeDeliveryDetail.Capacity(report) to
+                    NativeDeliveryDetail.Capacity(
+                        NativeCapacityRefusal(161, 160, listOf(NativeCapacityPackage("app", listOf(10123)))),
+                    ),
+                CoreNativeDeliveryDetail.Message("short write") to NativeDeliveryDetail.Message("short write"),
+            )
+        for ((raw, expected) in cases) {
+            val reason =
+                if (raw is CoreNativeDeliveryDetail.Capacity) {
+                    CoreApplyError.NATIVE_CAPACITY_EXCEEDED
+                } else {
+                    CoreApplyError.NATIVE_REJECTED
+                }
+            val result =
+                native
+                    .copy(
+                        applied = null,
+                        setup = CoreNativeSetupHealth.DELIVERY_FAILED,
+                        policy = CoreApplyState.Failed(reason),
+                        delivery = native.delivery?.copy(detail = raw),
+                    ).toNativeStatusInfo()
+            assertEquals(expected, result.delivery?.detail)
+            val snapshot = sampleNativeStatus().copy(model = result)
+            assertEquals((expected as? NativeDeliveryDetail.Capacity)?.report, snapshot.deliveryCapacity())
+            assertEquals(null, snapshot.copy(current = false).deliveryCapacity())
+            assertEquals(null, snapshot.copy(model = result.copy(setup = CoreNativeSetupHealth.SETUP_READY)).deliveryCapacity())
+            assertEquals(null, result.boot)
+            val encoded = codec.encodeToString(NativeStatusInfo.serializer(), result)
+            assertEquals(result, codec.decodeFromString(NativeStatusInfo.serializer(), encoded))
+        }
+        assertEquals(null, native.toNativeStatusInfo().delivery?.detail)
+    }
+
+    @Test
     fun `bind actor evidence remains immutable and separate from installed hook masks`() {
         val result =
             CoreScopedBindResult(listOf(CoreBindActor.LIBC), listOf(CoreBindActor.SYSCALL), listOf(CoreControlFailure.PROBE_UNAVAILABLE))
