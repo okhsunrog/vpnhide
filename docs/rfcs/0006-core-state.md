@@ -2,7 +2,7 @@
 
 **Decision · 15 December 2026.** Ordinary saves use variant D. This replaces the
 general receipt-history requirement for ordinary settings, including any such
-requirement in earlier RFCs. Implementation is pending. See [running code](../core-architecture.md)
+requirement in earlier RFCs. Implementation is incremental. See [running code](../core-architecture.md)
 and [work index](../../ROADMAP.md). Rust names below illustrate the model.
 
 ## Why this boundary
@@ -64,26 +64,123 @@ clear a newer draft, or manufacture a definitive past result. A transport timeou
 does not establish rejection. The precise reconnect barrier and conflict policy
 for two writers changing the same field remain design choices.
 
+## Rust model from the review
+
+These are domain boundaries and examples of the intended types. Naming, nesting
+and transport adapters can evolve. Do not create a parallel set of unused models.
+Move one owner and its consumers at a time.
+
+```rust
+struct Core {
+    config: ConfigStore,
+    device: DeviceSettings,
+    environment: Environment,
+    runtime: Runtime,
+    diagnostics: Diagnostics,
+    maintenance: Maintenance,
+    publisher: Publisher,
+}
+
+struct CoreHandle {
+    commands: CommandSender,
+    state: watch::Receiver<Arc<CoreSnapshot>>,
+}
+
+struct ConfigStore {
+    current: CanonicalConfig,
+    revision: ConfigRevision,
+    path: PathBuf,
+}
+
+struct Runtime {
+    native: NativeRuntime,
+    ports: PortsRuntime,
+    framework: FrameworkState,
+}
+
+struct SaveRequest { edits: Vec<ConfigEdit> }
+
+struct SaveResult {
+    revision: ConfigRevision,
+    native: ApplyResult,
+    ports: ApplyResult,
+}
+
+enum SaveError {
+    InvalidConfiguration(ConfigError),
+    Conflict(ConfigConflict),
+    CapacityExceeded(CapacityError),
+    StorageUnavailable,
+    PersistenceUncertain,
+}
+
+enum ApplyResult {
+    Unchanged,
+    Applied,
+    PendingRestart,
+    Unavailable,
+    Failed(ApplyError),
+}
+```
+
+The writer answers `save(request) -> Result<SaveResult, SaveError>` directly.
+An Ok result means the desired settings are durable. Each component can still
+report a problem. A lost transport response is a separate condition. A successful
+read after reconnect establishes the current values, without proving who wrote them.
+
+Prefer a typed policy to combinations of flags and optional values. For example
+`JavaPolicy::Disabled | Enabled(HookSelection<JavaHook>)` and
+`PortsPolicy::Disabled | All | Preset(PortPreset) | Custom(Vec<PortRule>)`.
+Use a scoped edit such as `SetPorts { package, policy }`. Keep released JSON
+interchange and platform readers behind adapters.
+
 ## Reconciliation
 
 ```rust
-// Conceptual domain types. Keep the existing wire adapters until cutover.
-enum Delivery {
+enum NativeRuntime {
+    Initializing,
+    Inactive(InactiveReason),
+    Starting(NativeBackend),
+    Running(ActiveBackend),
+    Failed(BackendFailure),
+    Conflict(BackendConflict),
+    Unknown(ObservationError),
+}
+
+struct ActiveBackend {
+    implementation: BackendImplementation,
+    policy: ApplyState<NativePolicyId>,
+    health: BackendHealth,
+}
+
+struct NativePolicyId {
+    backend: NativeBackend,
+    generation: BackendGeneration,
+    digest: PolicyDigest,
+}
+
+enum ApplyState<T> {
     Unknown,
     Pending,
     Applying,
-    Applied(PolicyIdentity),
+    Applied { policy: T },
     RestartRequired(RestartScope),
-    Unavailable(SetupReason),
-    Failed(ApplyError),
+    Unavailable,
+    Failed { reason: ApplyError },
 }
-struct Runtime {
-    native: NativeRuntime,
-    ports_v4: Delivery,
-    ports_v6: Delivery,
-    framework: FrameworkState,
+
+struct PortsRuntime {
+    ipv4: ApplyState<PortsPolicyId>,
+    ipv6: ApplyState<PortsPolicyId>,
 }
 ```
+
+Only a running backend owns an active policy and health. Installation,
+preference, availability, a next-boot choice and runtime remain distinct.
+See [0007](0007-native-lifecycle.md). `reconcile()` derives the required Native
+projection and Ports rules from current settings and environment. Exact
+projections may substitute for digests when simpler. Startup, a Save and an
+environment change can all request reconciliation.
 
 Compare the desired projection with a confirmed delivery for the **same current
 recipient**. A Java-only edit should not cause a firewall rewrite. A new UID can
