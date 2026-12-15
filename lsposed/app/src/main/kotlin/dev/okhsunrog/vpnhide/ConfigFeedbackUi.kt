@@ -143,8 +143,11 @@ private fun ConfigFailureSnackbar(
         feedback.notifiedNotice = notice
         val result = host.showSnackbar(message, actionLabel = action, withDismissAction = true, duration = SnackbarDuration.Long)
         if (result == SnackbarResult.ActionPerformed) {
-            // The provider remains composed while the new operation replaces this notice.
-            scope.launch { CanonicalConfigRepository.reconcile() }
+            scope.launch {
+                if (notice.status.canApply && configFailureNotice(CanonicalConfigRepository.state.value) == notice) {
+                    CanonicalConfigRepository.reconcile()
+                }
+            }
         }
     }
 }
@@ -171,7 +174,11 @@ private fun ConfigBlockedDialog(
         },
         confirmButton = {
             if (status.canApply) {
-                TextButton(onClick = { scope.launch { CanonicalConfigRepository.reconcile() } }) {
+                TextButton(onClick = {
+                    scope.launch {
+                        if (configStatus(CanonicalConfigRepository.state.value)?.canApply == true) CanonicalConfigRepository.reconcile()
+                    }
+                }) {
                     Text(stringResource(R.string.config_apply_again))
                 }
             } else if (status.canRecheck) {

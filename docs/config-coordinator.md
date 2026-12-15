@@ -62,6 +62,11 @@ cancel accepted root work.
 
 ## Results and uncertainty
 
+The failure snackbar and the blocked-settings dialog use the current
+`canRepair` from Core. An apply failure alone cannot offer Repair. A changed
+permission replaces the notice and each click checks the latest state.
+The writer independently rechecks admission before execution.
+
 A direct Save reply distinguishes storage errors from successful persistence
 with incomplete delivery. Unchanged policies need no phase. The adapter reports
 Native and Ports outcomes and preserves the family split in the typed reply.

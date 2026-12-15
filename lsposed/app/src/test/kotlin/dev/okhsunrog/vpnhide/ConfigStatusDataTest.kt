@@ -111,9 +111,27 @@ class ConfigStatusDataTest {
         assertTrue(requireNotNull(configStatus(failed(ConfigPhase.Native))).canApply)
     }
 
+    @Test
+    fun `revoking Repair withdraws apply again even if the failed operation stays the same`() {
+        for (phase in listOf(ConfigPhase.Native, ConfigPhase.Ports)) {
+            val allowed = failed(phase)
+            val denied = allowed.copy(canRepair = false)
+            val before = requireNotNull(configFailureNotice(allowed))
+            val after = requireNotNull(configFailureNotice(denied))
+            assertEquals(before.operationId, after.operationId)
+            assertTrue(before.status.canApply)
+            assertFalse(after.status.canApply)
+            assertNotEquals(before, after)
+            val paused = requireNotNull(configStatus(denied.copy(mode = ConfigCoordinatorMode.Paused)))
+            assertFalse(paused.canApply)
+            assertTrue(paused.canRecheck)
+        }
+    }
+
     private fun failed(phase: ConfigPhase) =
         ConfigCoordinatorView(
             mode = ConfigCoordinatorMode.Open,
+            canRepair = true,
             lastResult =
                 ConfigOperationResult(
                     1,

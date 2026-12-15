@@ -510,7 +510,7 @@
     <string name="config_missing">No saved configuration is available. Startup preparation may still be needed.</string>
     <string name="config_ui_conflict">This operation overlaps unsaved edits in an app editor. Your edits are retained. Save or discard them before retrying.</string>
     <string name="config_secret_failed">The superkey operation failed. The configuration may already be saved. Repeat the key action in settings.</string>
-    <string name="config_apply_failed">Configuration saved, but applying it did not finish successfully. You can apply it again.</string>
+    <string name="config_apply_failed">Configuration saved, but applying it did not finish successfully.</string>
     <string name="config_write_failed">The requested configuration change failed. The last confirmed values are shown.</string>
     <string name="config_recheck">Check again</string>
     <string name="config_apply_again">Apply again</string>

@@ -109,10 +109,13 @@ internal fun configStatus(view: ConfigCoordinatorView): ConfigStatus? {
         )
     }
     if (view.operations.isNotEmpty()) return ConfigStatus(ConfigStatusMessage.Applying)
-    return view.lastResult?.let(::configFailureStatus)
+    return view.lastResult?.let { configFailureStatus(it, view.canRepair) }
 }
 
-private fun configFailureStatus(result: ConfigOperationResult): ConfigStatus? {
+private fun configFailureStatus(
+    result: ConfigOperationResult,
+    canRepair: Boolean,
+): ConfigStatus? {
     if (result.failure == null) return null
     val failed = setOf(PhaseOutcome.FailedKnown, PhaseOutcome.Unknown)
     val message =
@@ -124,5 +127,5 @@ private fun configFailureStatus(result: ConfigOperationResult): ConfigStatus? {
             result.phases[ConfigPhase.Persist] == PhaseOutcome.Confirmed -> ConfigStatusMessage.ApplyFailed
             else -> ConfigStatusMessage.WriteFailed
         }
-    return ConfigStatus(message, canApply = message == ConfigStatusMessage.ApplyFailed)
+    return ConfigStatus(message, canApply = canRepair && message == ConfigStatusMessage.ApplyFailed)
 }
