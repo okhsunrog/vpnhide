@@ -113,8 +113,7 @@ impl CoreState {
             == (BackendChoice::Fixed {
                 backend: NativeBackend::Zygisk,
             });
-        let handle = self.native_handle().ok_or(SubmitError::Unavailable)?;
-        let boot = handle.lock().expect("native boot");
+        let boot = self.native_context().ok_or(SubmitError::Unavailable)?;
         let following = journal
             .zygisk_withdrawal
             .as_ref()
@@ -363,8 +362,7 @@ impl CoreState {
                 field: "backend_choice_config_changed".into(),
             });
         }
-        let handle = self.native_handle().ok_or(SubmitError::Unavailable)?;
-        let boot = handle.lock().expect("native boot");
+        let boot = self.native_context().ok_or(SubmitError::Unavailable)?;
         if (boot.selected() == Some(NativeBackend::Zygisk)
             && prepared.withdrawal.is_none()
             && prepared
@@ -526,8 +524,8 @@ impl CoreState {
         }
         crate::recovery::maybe_crash_for_test("backend-choice-intent");
         if let Some(expected) = &followup_proof {
-            let current = self.native_handle().and_then(|handle| {
-                let env = handle.lock().expect("native boot").env.clone();
+            let current = self.native_context().and_then(|handle| {
+                let env = handle.env;
                 crate::maintenance::zygisk_projection::withdrawal::followup::require_proof(
                     &store.journal,
                     &env,

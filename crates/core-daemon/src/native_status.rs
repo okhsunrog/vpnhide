@@ -1,6 +1,5 @@
 //! One native read projection for UI, agent and export. No device I/O, loading,
 //! inventory resolution or inference from the hooks which happened to install.
-use sha2::{Digest, Sha256};
 use vpnhide_core_rpc::*;
 
 use crate::journal::{Journal, NativeStartup};
@@ -86,23 +85,6 @@ pub(crate) fn publish_journal(view: &mut NativeRuntime, journal: &Journal) {
         .collect();
 }
 
-/// Record one live transition, independent of whether its receipt is retained.
-pub(crate) fn publish_delivery(
-    view: &mut NativeRuntime,
-    operation: Option<OperationId>,
-    config_revision: u64,
-    outcome: PhaseOutcome,
-    intent: Option<(NativeBackend, &str)>,
-) {
-    view.delivery = Some(NativeDeliveryView {
-        backend: intent.map(|(backend, _)| backend),
-        operation,
-        config_revision,
-        outcome,
-        wire_sha256: intent.map(|(_, wire)| format!("{:x}", Sha256::digest(wire.as_bytes()))),
-    });
-}
-
 /// Only the preference projection and the conditional restart scope
 /// depend on facts outside the last delivery.
 pub(crate) fn refresh(snapshot: &mut StateSnapshot) {
@@ -149,7 +131,15 @@ pub(crate) fn refresh(snapshot: &mut StateSnapshot) {
 #[cfg(test)]
 pub(crate) fn selected_fixture(backend: NativeBackend) -> NativeRuntime {
     NativeRuntime {
-        policy: ApplyState::Applied(crate::runtime::native_id(backend, "wire", None)),
+        binding: NativeBinding::Running(Box::new(ActiveBackend {
+            implementation: NativeSelection {
+                backend,
+                mode: SelectionMode::Adopted,
+                filesystem_hiding: None,
+            },
+            policy: ApplyState::Applied(crate::runtime::native_id(backend, "wire", None)),
+            attempt: None,
+        })),
         boot: Some(NativeBootStatus {
             selection_evidence: None,
             selection_conflict: None,
@@ -203,13 +193,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        native.delivery = Some(NativeDeliveryView {
-            backend: Some(backend),
-            operation: Some(OperationId(3)),
-            config_revision: 7,
-            outcome: PhaseOutcome::Confirmed,
-            wire_sha256: Some("a".repeat(64)),
-        });
+        native.record_delivery(native.policy(), Some(OperationId(3)), 7, None);
         StateSnapshot {
             runtime: Runtime {
                 native,
@@ -220,6 +204,89 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn current_state_joins_the_live_owner_and_observation_without_replaying_boot_history() {
+        let mut native = NativeRuntime::default();
+        assert_eq!(native.state(), NativeState::Initializing);
+        let mut report = selected_fixture(NativeBackend::Builtin).boot.unwrap();
+        native.boot = Some(report.clone());
+        assert_eq!(
+            native.state(),
+            NativeState::Unknown(ObservationProblem::Startup)
+        );
+        assert_eq!(native.selected(), None);
+        report.outcome = NativeBootOutcome::NoBackend;
+        native.boot = Some(report.clone());
+        assert_eq!(
+            native.state(),
+            NativeState::Inactive(InactiveReason::NoBackend)
+        );
+        report.outcome = NativeBootOutcome::MissingArtifact {
+            backend: NativeBackend::Kmod,
+            path: "unavailable".into(),
+        };
+        native.boot = Some(report);
+        assert_eq!(
+            native.state(),
+            NativeState::Failed(BackendFailure::MissingArtifact)
+        );
+        native.binding = NativeBinding::Starting(NativeBackend::Kmod);
+        assert_eq!(native.state(), NativeState::Starting(NativeBackend::Kmod));
+        assert_eq!(native.applied(), None);
+
+        let mut native = selected_fixture(NativeBackend::Builtin);
+        let selected = native.receiver().unwrap().implementation;
+        assert!(
+            matches!(native.state(), NativeState::Running(active) if active.implementation == selected)
+        );
+        native.observe(NativeObservation {
+            observed_freshness: ObservationFreshness::Current,
+            ..Default::default()
+        });
+        assert_eq!(
+            native.state(),
+            NativeState::Inactive(InactiveReason::ReceiverLost)
+        );
+        assert_eq!(native.applied(), None);
+        native.observe(NativeObservation {
+            active: Some(NativeBackend::Kpm),
+            ..native.observation.clone()
+        });
+        assert_eq!(
+            native.state(),
+            NativeState::Conflict(BackendConflict::UnexpectedOwner(NativeBackend::Kpm))
+        );
+        assert_eq!(native.applied(), None);
+        native.observe(NativeObservation {
+            active: Some(NativeBackend::Builtin),
+            kpm_observation_error: Some("unreadable inventory".into()),
+            ..native.observation.clone()
+        });
+        assert_eq!(native.applied(), None);
+        assert_eq!(
+            native.policy(),
+            ApplyState::Unavailable(ApplyError::ReceiverChanged)
+        );
+        let current = crate::runtime::native_id(NativeBackend::Builtin, "current", None);
+        native.record_delivery(ApplyState::Applied(current), None, 8, Some(current));
+        assert_eq!(native.applied(), Some(NativeBackend::Builtin));
+        native.bind(Some(selected));
+        assert_eq!(
+            native.policy(),
+            ApplyState::Unknown,
+            "even an identical new binding must reconcile"
+        );
+        assert_eq!(native.delivery(), None);
+        let foreign = crate::runtime::native_id(NativeBackend::Kpm, "wire", None);
+        native.record_delivery(ApplyState::Applied(foreign), None, 9, Some(foreign));
+        assert_eq!(
+            native.policy(),
+            ApplyState::Unavailable(ApplyError::ReceiverChanged)
+        );
+        assert_eq!(native.applied(), None);
+        assert!(native.delivery().is_none());
+    }
+
     #[test]
     fn builtin_display_and_required_policy_do_not_follow_installed_legacy_priority() {
         let mut snapshot = state(NativeBackend::Builtin);
@@ -260,19 +327,20 @@ mod tests {
         for change in 0..6 {
             let mut snapshot = initial.clone();
             match change {
-                0 => snapshot.runtime.native.policy = ApplyState::Applying,
+                0 => snapshot.runtime.native.receiver_mut().unwrap().policy = ApplyState::Applying,
                 1 => {
-                    snapshot.runtime.native.policy =
+                    snapshot.runtime.native.receiver_mut().unwrap().policy =
                         ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown)
                 }
                 2 => {
-                    snapshot.runtime.native.policy = ApplyState::Failed(ApplyError::NativeRejected)
+                    snapshot.runtime.native.receiver_mut().unwrap().policy =
+                        ApplyState::Failed(ApplyError::NativeRejected)
                 }
                 3 => {
                     snapshot.runtime.native.observation.observed_freshness =
                         ObservationFreshness::Unknown
                 }
-                4 => snapshot.runtime.native.policy = ApplyState::Unknown,
+                4 => snapshot.runtime.native.receiver_mut().unwrap().policy = ApplyState::Unknown,
                 _ => {
                     snapshot.mutation_held = true;
                     snapshot.held_resources = vec![ConfigPhase::Native];
@@ -362,16 +430,14 @@ mod tests {
             PhaseOutcome::Running,
         ] {
             let mut snapshot = state(NativeBackend::Builtin);
-            snapshot.runtime.native.policy = crate::runtime::native_outcome(outcome, None);
-            publish_delivery(
-                &mut snapshot.runtime.native,
+            snapshot.runtime.native.record_delivery(
+                crate::runtime::native_outcome(outcome, None),
                 Some(OperationId(2)),
                 7,
-                outcome,
                 None,
             );
             refresh(&mut snapshot);
-            let delivery = snapshot.runtime.native.delivery.as_ref().unwrap();
+            let delivery = snapshot.runtime.native.delivery().unwrap();
             assert_eq!(delivery.operation, Some(OperationId(2)));
             assert_eq!(delivery.backend, None);
             assert_eq!(delivery.wire_sha256, None);
@@ -391,7 +457,7 @@ mod tests {
         refresh(&mut snapshot);
         assert_eq!(snapshot.native_view().required_hooks, required);
         assert_eq!(
-            snapshot.runtime.native.delivery.as_ref().unwrap().operation,
+            snapshot.runtime.native.delivery().unwrap().operation,
             Some(OperationId(3))
         );
         assert_eq!(snapshot.native_view().setup, NativeSetupHealth::SetupReady);
@@ -399,6 +465,7 @@ mod tests {
     #[test]
     fn observed_only_runtime_does_not_borrow_bundled_payload_provenance_from_a_previous_attempt() {
         let mut snapshot = state(NativeBackend::Kpm);
+        snapshot.runtime.native.bind(None);
         snapshot.runtime.native.boot = None;
         snapshot.runtime.native.attempts.push(NativeAttemptView {
             boot_id: "same-boot".into(),

@@ -779,7 +779,7 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         assert_eq!(publication.snapshot.config_revision, 9);
         assert_eq!(publication.snapshot.runtime.native.applied(), None);
         assert_eq!(
-            publication.snapshot.runtime.native.policy,
+            publication.snapshot.runtime.native.policy(),
             vpnhide_core_rpc::ApplyState::Unknown
         );
         assert!(
@@ -889,7 +889,7 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
     .await
     .unwrap();
     assert_eq!(
-        running.snapshot.runtime.native.policy,
+        running.snapshot.runtime.native.policy(),
         vpnhide_core_rpc::ApplyState::Applying
     );
     waiter.abort();
@@ -900,7 +900,7 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
     assert_eq!(settled.config_revision, 2);
     assert!(settled.operations.is_empty());
     assert_eq!(
-        settled.runtime.native.policy,
+        settled.runtime.native.policy(),
         vpnhide_core_rpc::ApplyState::Unavailable(vpnhide_core_rpc::ApplyError::NativeUnavailable)
     );
     assert_eq!(

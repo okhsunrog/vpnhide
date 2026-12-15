@@ -86,10 +86,10 @@ impl CoreState {
             .config
             .clone()
             .ok_or("migration offer needs current config")?;
-        let Some(handle) = self.native_handle() else {
+        let Some(handle) = self.native_context() else {
             return Ok(());
         };
-        let boot = handle.lock().expect("native boot");
+        let boot = handle;
         if boot.selected() != Some(NativeBackend::Zygisk) {
             return Ok(());
         }

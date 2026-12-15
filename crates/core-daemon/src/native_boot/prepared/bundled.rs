@@ -1612,7 +1612,7 @@ mod tests {
                 filesystem_hiding: None,
             });
             let mut runner = crate::operation::RealPhaseRunner::new(None, None);
-            runner.native = Some(std::sync::Arc::new(std::sync::Mutex::new(boot)));
+            runner.native = Some(std::cell::RefCell::new(boot));
             runner.native_wire = Some((
                 NativeBackend::Zygisk,
                 prepared.projected_wire().unwrap().to_owned(),

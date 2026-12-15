@@ -237,15 +237,7 @@ fn empty_bootstrap_has_its_own_identity_and_never_confirms_policy_or_loader_avai
         crate::payloads::Abi::Arm64,
         false
     ));
-    assert!(
-        state
-            .native_handle()
-            .unwrap()
-            .lock()
-            .unwrap()
-            .selected()
-            .is_none()
-    );
+    assert!(state.native_context().unwrap().selected().is_none());
     state.shutdown();
 }
 #[test]

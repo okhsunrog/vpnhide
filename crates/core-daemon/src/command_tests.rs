@@ -1614,11 +1614,14 @@ fn kernel_boot_reconciles_the_current_recipient_without_policy_receipts() {
                 .completed
                 .is_some()
         );
-        assert_eq!(state.snapshot().runtime.native.policy, ApplyState::Unknown);
+        assert_eq!(
+            state.snapshot().runtime.native.policy(),
+            ApplyState::Unknown
+        );
         let delivered = crate::boot::reapply_native(&state);
         assert!(delivered.is_applied_ok(), "{delivered:?}");
         assert_eq!(delivered.op, None);
-        let confirmed = state.snapshot().runtime.native.policy;
+        let confirmed = state.snapshot().runtime.native.policy();
         assert!(
             matches!(confirmed, ApplyState::Applied(id) if id.backend == NativeBackend::Builtin)
         );
@@ -1641,7 +1644,7 @@ fn kernel_boot_reconciles_the_current_recipient_without_policy_receipts() {
         assert_eq!(failure.op, None);
         assert_eq!(fs::read_to_string(&env.ctl).unwrap(), other);
         assert_eq!(
-            state.snapshot().runtime.native.policy,
+            state.snapshot().runtime.native.policy(),
             ApplyState::Failed(ApplyError::NativeRejected)
         );
         assert!(state.snapshot().operations.is_empty());
@@ -2162,7 +2165,7 @@ fn missing_config_repair_revokes_only_exact_pending_grant_and_preserves_other_ho
     assert_eq!(stored.zygisk_authority, Some(authority));
     assert!(stored.get(op).unwrap().is_revocation_only_repair());
     assert_eq!(
-        state.snapshot().runtime.native.policy,
+        state.snapshot().runtime.native.policy(),
         vpnhide_core_rpc::ApplyState::Unknown
     );
     for old in [10, 11] {
@@ -2296,8 +2299,7 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
     native_none(&state, root.path());
     fs::write(root.path().join("boot-id"), &boot).unwrap();
     {
-        let handle = state.native_handle().unwrap();
-        let mut native = handle.lock().unwrap();
+        let mut native = state.native_context().unwrap();
         native.env.zygisk_module = Some(module.clone());
         native.status.boot_id = boot;
         native.selection = Some(crate::native_boot::Selection {
@@ -2311,16 +2313,15 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
             filesystem_hiding: None,
         };
         native.status.zygisk_targets = ZygiskTargets::Published;
+        state.install_native_boot(native);
     }
     state.set_effect_paths(Some(crate::effects::EffectPaths {
         root: root.path().join("effects"),
     }));
     state.publisher.update(|s| {
-        s.runtime.native.policy = vpnhide_core_rpc::ApplyState::Applied(crate::runtime::native_id(
-            NativeBackend::Zygisk,
-            "wire",
-            None,
-        ));
+        s.runtime.native.receiver_mut().unwrap().policy = vpnhide_core_rpc::ApplyState::Applied(
+            crate::runtime::native_id(NativeBackend::Zygisk, "wire", None),
+        );
         let mut lifecycle = ZygiskLifecycle::pending(authority.reference().unwrap(), 1);
         lifecycle.publication = ZygiskPublication::Matching;
         s.runtime.native.zygisk_lifecycle = Some(lifecycle);
@@ -2335,7 +2336,7 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
     assert!(snapshot.config.is_none());
     assert_eq!(snapshot.runtime.native.applied(), None);
     assert_eq!(
-        snapshot.runtime.native.policy,
+        snapshot.runtime.native.policy(),
         vpnhide_core_rpc::ApplyState::Unknown
     );
     assert_eq!(
@@ -2423,7 +2424,7 @@ fn narrow_repair_first_write_and_completion_faults_leave_no_orphan_hold_even_at_
         assert!(stored.native_startup.is_none());
         assert!(recovered.snapshot().config.is_none());
         assert_eq!(
-            recovered.snapshot().runtime.native.policy,
+            recovered.snapshot().runtime.native.policy(),
             vpnhide_core_rpc::ApplyState::Unknown
         );
         if fail == 2 {
@@ -2468,8 +2469,7 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
     let state = load(root.path(), 2);
     native_none(&state, root.path());
     {
-        let handle = state.native_handle().unwrap();
-        let mut boot = handle.lock().unwrap();
+        let mut boot = state.native_context().unwrap();
         boot.selection = Some(crate::native_boot::Selection {
             backend: NativeBackend::Builtin,
             mode: SelectionMode::Adopted,
@@ -2480,8 +2480,8 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
             mode: SelectionMode::Adopted,
             filesystem_hiding: None,
         };
+        state.install_native_boot(boot);
     }
-    state.publish_native_boot();
     let store = state.engine.store.lock().unwrap().clone();
     state.publish_store_with(&store, |snapshot| {
         state.publish_delivery(snapshot, &applied.record, applied.native_intent.as_ref());
@@ -2492,10 +2492,10 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
         Some(NativeBackend::Builtin)
     );
     assert!(
-        matches!(snapshot.runtime.native.policy,vpnhide_core_rpc::ApplyState::Applied(id) if id.backend==NativeBackend::Builtin)
+        matches!(snapshot.runtime.native.policy(),vpnhide_core_rpc::ApplyState::Applied(id) if id.backend==NativeBackend::Builtin)
     );
     assert_eq!(
-        snapshot.runtime.native.delivery.as_ref().unwrap().operation,
+        snapshot.runtime.native.delivery().unwrap().operation,
         Some(OperationId(50))
     );
 }
@@ -2527,13 +2527,7 @@ fn staged_family_waits_for_device_boot_and_survives_daemon_restart() {
         let state = load(root.path(), epoch);
         state.start_native_boot(env.clone(), epoch);
         assert_eq!(
-            state
-                .native_handle()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .env
-                .backend_choice,
+            state.native_context().unwrap().env.backend_choice,
             BackendChoice::Auto
         );
         assert_eq!(state.snapshot().runtime.native.selected(), None);
@@ -2543,13 +2537,7 @@ fn staged_family_waits_for_device_boot_and_survives_daemon_restart() {
     let state = load(root.path(), 3);
     state.start_native_boot(env, 3);
     assert_eq!(
-        state
-            .native_handle()
-            .unwrap()
-            .lock()
-            .unwrap()
-            .env
-            .backend_choice,
+        state.native_context().unwrap().env.backend_choice,
         BackendChoice::Fixed {
             backend: NativeBackend::Kpm
         }
@@ -2585,7 +2573,7 @@ fn recovery_does_not_publish_a_previous_workers_delivery_as_current() {
     assert_eq!(snapshot.config_revision, 3);
     assert_eq!(snapshot.operations.len(), 2);
     assert_eq!(snapshot.runtime, vpnhide_core_rpc::Runtime::default());
-    assert!(snapshot.runtime.native.delivery.is_none());
+    assert!(snapshot.runtime.native.delivery().is_none());
     state.shutdown();
 }
 

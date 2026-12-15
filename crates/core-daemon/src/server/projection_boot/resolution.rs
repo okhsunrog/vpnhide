@@ -141,10 +141,8 @@ impl crate::server::CoreState {
             return Ok(());
         }
         let env = self
-            .native_handle()
+            .native_context()
             .ok_or(SubmitError::Unavailable)?
-            .lock()
-            .expect("native boot")
             .env
             .clone();
         inspect(&journal, &env, 0).map_err(|reason| SubmitError::Rejected { reason })?;

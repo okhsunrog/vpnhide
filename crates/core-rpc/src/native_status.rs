@@ -174,23 +174,23 @@ fn source_for(snapshot: &StateSnapshot, backend: NativeBackend) -> NativeImpleme
         .unwrap_or_else(|| unknown_source(backend))
 }
 fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth {
+    use crate::{InactiveReason, NativeState, ObservationProblem};
     use NativeSetupHealth as H;
-    if snapshot.runtime.native.observation.runtime_conflict {
-        return H::RuntimeConflict;
-    }
-    let Some(selected) = view.selected.as_ref().map(|source| source.backend) else {
-        return if snapshot.runtime.native.boot.is_some() {
-            H::NoSelection
-        } else {
-            H::Unavailable
-        };
+    let receiver = match snapshot.runtime.native.state() {
+        NativeState::Running(receiver) => receiver,
+        NativeState::Conflict(_) => return H::RuntimeConflict,
+        NativeState::Starting(_) => return H::DeliveryPending,
+        NativeState::Initializing => return H::Unavailable,
+        NativeState::Unknown(ObservationProblem::Runtime)
+        | NativeState::Inactive(InactiveReason::ReceiverLost) => return H::AwaitingRuntime,
+        NativeState::Inactive(InactiveReason::AuthorizationRetired)
+        | NativeState::Unknown(ObservationProblem::Authorization) => return H::DeliveryUnknown,
+        NativeState::Failed(_) | NativeState::Inactive(_) | NativeState::Unknown(_) => {
+            return H::NoSelection;
+        }
     };
-    if let Some(active) = view.observed
-        && active != selected
-    {
-        return H::RuntimeConflict;
-    }
-    match snapshot.runtime.native.policy {
+    let selected = receiver.implementation.backend;
+    match receiver.policy {
         ApplyState::Applying => return H::DeliveryPending,
         ApplyState::Failed(_) => return H::DeliveryFailed,
         ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
@@ -316,7 +316,7 @@ impl crate::StateSnapshot {
             observation_error: obs.observation_error.clone(),
             kpm_observation_error: obs.kpm_observation_error.clone(),
             attempts: native.attempts.clone(),
-            delivery: native.delivery.clone(),
+            delivery: native.delivery(),
             legacy_installed: obs.installed.clone(),
             ..Default::default()
         };
@@ -353,9 +353,9 @@ impl crate::StateSnapshot {
 
     pub fn refresh_restart_scope(&mut self) {
         if let ApplyState::Applied(policy) | ApplyState::RestartRequired { policy, .. } =
-            self.runtime.native.policy
+            self.runtime.native.policy()
         {
-            self.runtime.native.policy = match (policy.backend, filesystem(self)) {
+            let state = match (policy.backend, filesystem(self)) {
                 (NativeBackend::Zygisk, _) => ApplyState::RestartRequired {
                     policy,
                     scope: RestartScope::TargetApplications,
@@ -369,6 +369,9 @@ impl crate::StateSnapshot {
                 },
                 _ => ApplyState::Applied(policy),
             };
+            if let Some(receiver) = self.runtime.native.receiver_mut() {
+                receiver.policy = state;
+            }
         }
     }
 }

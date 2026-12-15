@@ -15,10 +15,21 @@ pub struct NativeRuntime {
     pub boot: Option<crate::NativeBootStatus>,
     pub observation: crate::NativeObservation,
     pub attempts: Vec<crate::NativeAttemptView>,
-    pub policy: ApplyState<NativePolicyId>,
-    pub delivery: Option<crate::NativeDeliveryView>,
+    /// Only a verified activation can bind a recipient. Directory inventory
+    /// and historical boot reports cannot authorize a policy write.
+    pub binding: NativeBinding,
     pub zygisk_lifecycle: Option<crate::ZygiskLifecycle>,
     pub zygisk_revocation: Option<crate::ZygiskRevocationStatus>,
+}
+
+impl crate::NativeBootStatus {
+    pub fn pending_authentication(&self) -> bool {
+        matches!(
+            self.outcome,
+            crate::NativeBootOutcome::AwaitingAuthentication { .. }
+                | crate::NativeBootOutcome::KpmUnverifiable { .. }
+        )
+    }
 }
 
 impl crate::NativeObservation {
@@ -29,30 +40,252 @@ impl crate::NativeObservation {
     }
 }
 
+/// A request may be pending before an owner is available. These states can
+/// describe that wait but cannot carry a successful policy identity.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NativeBinding {
+    #[default]
+    Unbound,
+    Applying,
+    Unavailable(ApplyError),
+    Starting(crate::NativeBackend),
+    Running(Box<ActiveBackend>),
+}
+
+/// Current state is a view of one verified binding and the latest observation.
+/// It cannot be edited or serialized independently of those facts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeState<'a> {
+    Initializing,
+    Inactive(InactiveReason),
+    Starting(crate::NativeBackend),
+    Running(&'a ActiveBackend),
+    Failed(BackendFailure),
+    Conflict(BackendConflict),
+    Unknown(ObservationProblem),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InactiveReason {
+    NoBackend,
+    AuthenticationRequired,
+    ReceiverLost,
+    AuthorizationRetired,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendFailure {
+    IncompatibleKpm,
+    UnsupportedKernel,
+    MissingArtifact,
+    LoadFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendConflict {
+    MultipleOwners,
+    UnexpectedOwner(crate::NativeBackend),
+    ForeignOwner(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservationProblem {
+    Startup,
+    Kpm,
+    Runtime,
+    Authorization,
+}
+
+/// The exact decision made by the activation executor. A persisted copy
+/// is evidence for revalidation, never a live activation on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeSelection {
+    pub backend: crate::NativeBackend,
+    pub mode: crate::SelectionMode,
+    pub filesystem_hiding: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveBackend {
+    pub implementation: NativeSelection,
+    pub policy: ApplyState<NativePolicyId>,
+    pub attempt: Option<DeliveryAttempt>,
+}
+
+impl ActiveBackend {
+    pub fn new(implementation: NativeSelection) -> Self {
+        Self {
+            implementation,
+            policy: ApplyState::Unknown,
+            attempt: None,
+        }
+    }
+}
+
+/// Correlation metadata for debug and statistics. The outcome and any
+/// successful policy identity come from the recipient, never from this tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryAttempt {
+    pub operation: Option<crate::OperationId>,
+    pub config_revision: u64,
+    pub unsuccessful_request: Option<NativePolicyId>,
+}
+
 impl NativeRuntime {
+    pub fn state(&self) -> NativeState<'_> {
+        use crate::{
+            NativeBackend, NativeBootOutcome as Boot, ObservationFreshness, ZygiskTargets,
+        };
+        use NativeState::*;
+        if self.observation.runtime_conflict {
+            return Conflict(BackendConflict::MultipleOwners);
+        }
+        if let NativeBinding::Starting(backend) = self.binding {
+            return Starting(backend);
+        }
+        if let Some(owner) = self.receiver() {
+            let backend = owner.implementation.backend;
+            if let Some(observed) = self.observation.current()
+                && observed != backend
+            {
+                return Conflict(BackendConflict::UnexpectedOwner(observed));
+            }
+            if backend == NativeBackend::Zygisk {
+                match self.boot.as_ref().map(|b| &b.zygisk_targets) {
+                    Some(ZygiskTargets::Retired) => {
+                        return Inactive(InactiveReason::AuthorizationRetired);
+                    }
+                    Some(ZygiskTargets::RetireFailed { .. }) => {
+                        return Unknown(ObservationProblem::Authorization);
+                    }
+                    _ => {}
+                }
+            } else {
+                match self.observation.observed_freshness {
+                    ObservationFreshness::Current if self.observation.active.is_none() => {
+                        return Inactive(InactiveReason::ReceiverLost);
+                    }
+                    ObservationFreshness::Unknown => return Unknown(ObservationProblem::Runtime),
+                    _ => {}
+                }
+            }
+            return Running(owner);
+        }
+        match self.boot.as_ref().map(|boot| &boot.outcome) {
+            None => Initializing,
+            Some(Boot::NoBackend) => Inactive(InactiveReason::NoBackend),
+            Some(Boot::AwaitingAuthentication { .. }) => {
+                Inactive(InactiveReason::AuthenticationRequired)
+            }
+            Some(Boot::KpmIncompatible { .. }) => Failed(BackendFailure::IncompatibleKpm),
+            Some(Boot::UnsupportedKernel { .. }) => Failed(BackendFailure::UnsupportedKernel),
+            Some(Boot::MissingArtifact { .. }) => Failed(BackendFailure::MissingArtifact),
+            Some(Boot::LoadFailed { .. }) => Failed(BackendFailure::LoadFailed),
+            Some(Boot::Conflict { .. }) => Conflict(BackendConflict::MultipleOwners),
+            Some(Boot::ForeignOwner { id }) => Conflict(BackendConflict::ForeignOwner(*id)),
+            Some(Boot::KpmUnverifiable { .. }) => Unknown(ObservationProblem::Kpm),
+            // A report alone never creates an executor, including a previous
+            // worker's successful selection and any later delivery detail.
+            Some(
+                Boot::Unknown { .. }
+                | Boot::Selected { .. }
+                | Boot::DeliveryFailed { .. }
+                | Boot::CapacityExceeded { .. },
+            ) => Unknown(ObservationProblem::Startup),
+        }
+    }
+
+    /// Losing a recipient withdraws its proof at the same publication
+    /// boundary. Rediscovering the same family cannot resurrect that proof.
+    pub fn observe(&mut self, observation: crate::NativeObservation) -> bool {
+        if self.observation == observation {
+            return false;
+        }
+        self.observation = observation;
+        if matches!(
+            self.policy(),
+            ApplyState::Applied(_) | ApplyState::RestartRequired { .. }
+        ) {
+            match self.state() {
+                NativeState::Conflict(_) => {
+                    self.invalidate(ApplyState::Unavailable(ApplyError::NativeConflict))
+                }
+                NativeState::Inactive(InactiveReason::ReceiverLost) => {
+                    self.invalidate(ApplyState::Unavailable(ApplyError::ReceiverChanged))
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    pub fn bind(&mut self, selection: Option<NativeSelection>) {
+        self.binding = match selection {
+            Some(selection) => NativeBinding::Running(Box::new(ActiveBackend::new(selection))),
+            None => NativeBinding::Unbound,
+        };
+    }
+
+    pub fn receiver(&self) -> Option<&ActiveBackend> {
+        match &self.binding {
+            NativeBinding::Running(owner) => Some(owner),
+            _ => None,
+        }
+    }
+
+    pub fn receiver_mut(&mut self) -> Option<&mut ActiveBackend> {
+        match &mut self.binding {
+            NativeBinding::Running(owner) => Some(owner),
+            _ => None,
+        }
+    }
+
     pub fn selected(&self) -> Option<crate::NativeBackend> {
-        use crate::NativeBootOutcome::*;
-        match &self.boot.as_ref()?.outcome {
-            Selected { backend, .. }
-            | DeliveryFailed { backend, .. }
-            | CapacityExceeded { backend, .. } => Some(*backend),
-            Conflict { .. }
-            | AwaitingAuthentication { .. }
-            | KpmUnverifiable { .. }
-            | KpmIncompatible { .. }
-            | UnsupportedKernel { .. }
-            | MissingArtifact { .. }
-            | LoadFailed { .. }
-            | ForeignOwner { .. }
-            | NoBackend
-            | Unknown { .. } => None,
+        self.receiver().map(|r| r.implementation.backend)
+    }
+
+    pub fn policy(&self) -> ApplyState<NativePolicyId> {
+        match &self.binding {
+            NativeBinding::Unbound => ApplyState::Unknown,
+            NativeBinding::Applying | NativeBinding::Starting(_) => ApplyState::Applying,
+            NativeBinding::Unavailable(reason) => ApplyState::Unavailable(*reason),
+            NativeBinding::Running(receiver) => receiver.policy,
+        }
+    }
+
+    /// Revocation withdraws any current publication for this grant. It says
+    /// nothing about code already loaded by an existing process.
+    pub fn withdraw_revoked_delivery(&mut self) {
+        if self.selected() != Some(crate::NativeBackend::Zygisk) {
+            return;
+        }
+        if let Some(boot) = &mut self.boot {
+            if self.zygisk_revocation.as_ref().is_some_and(|r| {
+                !r.pending()
+                    && self
+                        .zygisk_lifecycle
+                        .as_ref()
+                        .is_some_and(|l| l.expected == r.authorization)
+            }) {
+                boot.zygisk_targets = crate::ZygiskTargets::Retired;
+            }
+            if matches!(
+                boot.zygisk_targets,
+                crate::ZygiskTargets::Retired | crate::ZygiskTargets::RetireFailed { .. }
+            ) {
+                self.invalidate(ApplyState::Unknown);
+            }
         }
     }
 
     pub fn applied(&self) -> Option<crate::NativeBackend> {
-        match self.policy {
+        match self.policy() {
             ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
-                if Some(id.backend) == self.selected() && !self.observation.runtime_conflict =>
+                if Some(id.backend) == self.selected()
+                    && matches!(
+                        self.state(),
+                        NativeState::Running(_) | NativeState::Unknown(ObservationProblem::Runtime)
+                    ) =>
             {
                 Some(id.backend)
             }
@@ -61,8 +294,81 @@ impl NativeRuntime {
     }
 
     pub fn invalidate(&mut self, policy: ApplyState<NativePolicyId>) {
-        self.policy = policy;
-        self.delivery = None;
+        if let Some(owner) = self.receiver_mut() {
+            owner.policy = policy;
+            owner.attempt = None;
+        } else {
+            self.binding = match policy {
+                ApplyState::Unknown => NativeBinding::Unbound,
+                ApplyState::Applying => NativeBinding::Applying,
+                ApplyState::Unavailable(e) | ApplyState::Failed(e) | ApplyState::Uncertain(e) => {
+                    NativeBinding::Unavailable(e)
+                }
+                ApplyState::Applied(_) | ApplyState::RestartRequired { .. } => {
+                    NativeBinding::Unavailable(ApplyError::ReceiverChanged)
+                }
+            };
+        }
+    }
+
+    pub fn record_delivery(
+        &mut self,
+        policy: ApplyState<NativePolicyId>,
+        operation: Option<crate::OperationId>,
+        config_revision: u64,
+        request: Option<NativePolicyId>,
+    ) {
+        let Some(owner) = self.receiver_mut() else {
+            return;
+        };
+        let backend = owner.implementation.backend;
+        let wrong_confirmation = matches!(policy, ApplyState::Applied(id) | ApplyState::RestartRequired{policy:id,..}
+            if id.backend != backend || request.is_some_and(|requested| requested != id));
+        if wrong_confirmation || request.is_some_and(|id| id.backend != backend) {
+            self.invalidate(ApplyState::Unavailable(ApplyError::ReceiverChanged));
+            return;
+        }
+        owner.policy = policy;
+        owner.attempt = Some(DeliveryAttempt {
+            operation,
+            config_revision,
+            unsuccessful_request: match policy {
+                ApplyState::Applied(_) | ApplyState::RestartRequired { .. } => None,
+                _ => request,
+            },
+        });
+    }
+
+    pub fn delivery(&self) -> Option<crate::NativeDeliveryView> {
+        use crate::PhaseOutcome;
+        let owner = self.receiver()?;
+        let attempt = owner.attempt?;
+        let (outcome, policy) = match owner.policy {
+            ApplyState::Applied(p) | ApplyState::RestartRequired { policy: p, .. } => {
+                (PhaseOutcome::Confirmed, Some(p))
+            }
+            ApplyState::Failed(_) | ApplyState::Unavailable(_) => {
+                (PhaseOutcome::FailedKnown, attempt.unsuccessful_request)
+            }
+            ApplyState::Uncertain(_) => (PhaseOutcome::Unknown, attempt.unsuccessful_request),
+            ApplyState::Applying => (PhaseOutcome::Running, attempt.unsuccessful_request),
+            ApplyState::Unknown => return None,
+        };
+        Some(crate::NativeDeliveryView {
+            backend: policy.map(|p| p.backend),
+            operation: attempt.operation,
+            config_revision: attempt.config_revision,
+            outcome,
+            wire_sha256: policy.map(|p| {
+                use std::fmt::Write;
+                p.wire
+                    .iter()
+                    .fold(String::with_capacity(64), |mut s, byte| {
+                        write!(&mut s, "{byte:02x}").expect("write to string");
+                        s
+                    })
+            }),
+        })
     }
 }
 
@@ -173,12 +479,12 @@ impl PortsRuntime {
 
 impl Runtime {
     pub fn applying(&self) -> bool {
-        self.ports.applying() || self.native.policy == ApplyState::Applying
+        self.ports.applying() || self.native.policy() == ApplyState::Applying
     }
 
     pub fn errors(&self) -> [Option<ApplyError>; 3] {
         [
-            self.native.policy.error(),
+            self.native.policy().error(),
             self.ports.ipv4.error(),
             self.ports.ipv6.error(),
         ]

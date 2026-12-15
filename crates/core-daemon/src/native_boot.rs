@@ -300,13 +300,7 @@ pub fn decide(facts: &ScanFacts) -> Plan {
     }
 }
 
-/// The backend core selected this boot, with what it knows of its load arguments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Selection {
-    pub backend: NativeBackend,
-    pub mode: SelectionMode,
-    pub filesystem_hiding: Option<bool>,
-}
+pub use vpnhide_core_rpc::NativeSelection as Selection;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Persisted {
@@ -773,11 +767,7 @@ impl NativeBoot {
 
     /// Awaiting a KernelPatch superkey: the one decision core re-tries within a boot.
     pub fn pending_authentication(&self) -> bool {
-        matches!(
-            self.status.outcome,
-            NativeBootOutcome::AwaitingAuthentication { .. }
-                | NativeBootOutcome::KpmUnverifiable { .. }
-        )
+        self.status.pending_authentication()
     }
 
     /// Decide and perform the load / retire for `facts`.

@@ -118,6 +118,24 @@ restart scope. The [Dashboard](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnh
 reads both families directly. An operation ID, a configuration revision or the
 existence of a chain cannot establish delivery.
 
+### Native ownership
+
+`NativeRuntime` owns the verified binding, independent inventory and telemetry,
+attempt information and grant state. Only a bound `ActiveBackend` can carry
+an applied policy. Without a binding the writer can report preparation or
+unavailability. Every new binding starts with unknown delivery. The immutable
+privileged environment stays in the daemon. A request borrows the current
+facts to build a local executor and discards it afterwards. No shared mutable
+boot handle exists outside the publication.
+
+`NativeRuntime::state()` derives initializing, starting, running, inactive,
+failed, conflicting and unknown conditions from those facts. The boot report
+on its own never binds a recipient. A pending record from disk cannot become
+a running start. A confirmed loss or conflict invalidates the affected
+delivery in the same publication, including attempts that reappear later with
+the same family name. An unavailable secondary KPM read does not withdraw a
+current kernel observation.
+
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
 policy and receiver on the writer. Native uses a digest of the projected wire,
 the selected family and, for kernel control nodes, the observed device/inode.
@@ -128,7 +146,11 @@ states determine delivery. A firewall update cannot republish startup Native
 facts over a newer observation. A time or log change does not invalidate
 diagnostics. An unchanged confirmed family can be skipped
 when the other needs repair. The [observer](../crates/core-daemon/src/observer.rs)
-uses its existing 30-second pass. It checks package-list metadata, kernel
+uses its existing 30-second pass. If a change supersedes an in-flight sample,
+the observer discards it and waits on the existing publication channel for the
+writer to settle. A change of selected family also wakes observation. This
+repeats only the read and cannot repeat an activation. The observer checks
+package-list metadata, kernel
 availability and, for applied families with requested Ports targets, samples
 the OUTPUT attachment and the owned rules. A missing attachment or a change
 from an earlier sample can invalidate delivery. A failed observation cannot
@@ -150,10 +172,9 @@ Successful resolution ends the retry. See [observation inputs](../crates/core-da
 - KPM lacks an independent generation token. Absence and return must be
   observed. Automatic environment reconciliation does not issue Zygisk
   authorizations. Zygisk grant recovery and provider trials are separate work.
-- The existing Native delivery view is retained for debugging and statistics.
-  Its config revision records the original attempt and never advances on a
-  Java-only Save. Native startup and specialized maintenance still produce
-  phase records alongside live runtime updates.
+- The Native delivery view is derived for debugging and statistics. Its config
+  revision records the original attempt. Native startup and specialized
+  maintenance still produce phase records alongside live runtime updates.
 - Core and the app use the same [maintenance guard](../crates/core-rpc/src/recovery.rs)
   for recovery commands. An unverified managed install or withdrawal blocks
   Repair, credential changes, Cleanup and FullReset. A retained confirmed

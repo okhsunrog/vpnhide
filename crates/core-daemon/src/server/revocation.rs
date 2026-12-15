@@ -48,10 +48,8 @@ impl CoreState {
             },
         });
         let boot = self
-            .native_handle()
-            .map(|n| {
-                crate::native_boot::read_boot_id(&n.lock().expect("native boot").env.boot_id_path)
-            })
+            .native_context()
+            .map(|n| crate::native_boot::read_boot_id(&n.env.boot_id_path))
             .unwrap_or_else(|| {
                 crate::native_boot::read_boot_id(std::path::Path::new(
                     crate::native_boot::BOOT_ID_PATH,

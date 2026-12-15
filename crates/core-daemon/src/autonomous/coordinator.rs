@@ -164,7 +164,7 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
         &backend.observation_error,
         native.selected(),
         matches!(
-            native.policy,
+            native.policy(),
             vpnhide_core_rpc::ApplyState::Applied(_)
                 | vpnhide_core_rpc::ApplyState::RestartRequired { .. }
                 | vpnhide_core_rpc::ApplyState::Applying
@@ -256,9 +256,12 @@ fn plan_with_platform(
 ) -> DiagnosticPlan {
     let native = snapshot.runtime.native.selected().map_or_else(
         || {
-            if snapshot.runtime.native.boot.as_ref().is_some_and(|boot| {
-                matches!(boot.outcome, vpnhide_core_rpc::NativeBootOutcome::NoBackend)
-            }) {
+            if matches!(
+                snapshot.runtime.native.state(),
+                vpnhide_core_rpc::NativeState::Inactive(
+                    vpnhide_core_rpc::InactiveReason::NoBackend
+                )
+            ) {
                 NativeCoverage::Absent
             } else {
                 NativeCoverage::Unknown
@@ -2239,15 +2242,14 @@ mod tests {
         snapshot.runtime.ports.ipv6 = ApplyState::Failed(ApplyError::FirewallRejected);
         assert_ne!(context_digests(&snapshot), before);
         snapshot.runtime.ports = Default::default();
-        snapshot.runtime.native.policy = ApplyState::Applying;
+        snapshot.runtime.native.receiver_mut().unwrap().policy = ApplyState::Applying;
         assert_eq!(context_digests(&snapshot), before);
-        snapshot.runtime.native.policy = ApplyState::Applied(crate::runtime::native_id(
-            vpnhide_core_rpc::NativeBackend::Builtin,
-            "wire",
-            None,
-        ));
+        snapshot.runtime.native.receiver_mut().unwrap().policy = ApplyState::Applied(
+            crate::runtime::native_id(vpnhide_core_rpc::NativeBackend::Builtin, "wire", None),
+        );
         assert_eq!(context_digests(&snapshot), before);
-        snapshot.runtime.native.policy = ApplyState::Failed(ApplyError::NativeRejected);
+        snapshot.runtime.native.receiver_mut().unwrap().policy =
+            ApplyState::Failed(ApplyError::NativeRejected);
         assert_ne!(context_digests(&snapshot), before);
     }
 

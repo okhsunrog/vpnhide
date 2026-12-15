@@ -279,15 +279,7 @@ fn install_missing_handoff_never_silently_replaces_last_zygisk_choice_with_auto_
     assert!(journal.zygisk_exposed_in("22222222-2222-2222-2222-222222222222"));
     assert!(journal.zygisk_projection.is_none());
     assert!(!paths.active().exists());
-    assert!(
-        state
-            .native_handle()
-            .unwrap()
-            .lock()
-            .unwrap()
-            .selected()
-            .is_none()
-    );
+    assert!(state.native_context().unwrap().selected().is_none());
 }
 
 #[test]

@@ -72,6 +72,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
         let attachment_evidence =
             rpc::attachment_policy::AttachmentEvidence::from(&snapshot).into();
         let native_view = snapshot.native_view();
+        let native_policy = snapshot.runtime.native.policy().into();
         let rpc::StateSnapshot {
             backend_choice,
             maintenance,
@@ -114,7 +115,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
                 debug_lease,
                 debug_leases: debug_leases.into_iter().map(Into::into).collect(),
                 operations: operations.into_iter().map(Into::into).collect(),
-                native_policy: runtime.native.policy.into(),
+                native_policy,
                 ports_runtime: runtime.ports.into(),
                 held_resources: held_resources.into_iter().map(Into::into).collect(),
             },

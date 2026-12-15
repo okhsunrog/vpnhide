@@ -131,8 +131,9 @@ pub struct CoreState {
     effect_paths: std::sync::RwLock<Option<crate::effects::EffectPaths>>,
     /// Probe environment for `collect_diagnostics`.
     probe_env: std::sync::RwLock<crate::diagnostics::ProbeEnv>,
-    /// This boot's fixed native decision (set once by [`Self::start_native_boot`]).
-    native_boot: std::sync::RwLock<Option<operation::NativeBootHandle>>,
+    /// Privileged execution resources stay off the wire. The publication
+    /// alone owns the recipient, current status and delivery evidence.
+    native_env: std::sync::RwLock<Option<crate::native_boot::NativeEnv>>,
     /// The epoch this core run publishes under (recorded on a boot decision).
     epoch: AtomicU64,
     /// The single full-system logcat recording slot (v8).
@@ -615,14 +616,11 @@ impl CoreState {
             match phase.phase {
                 ConfigPhase::Native => {
                     let id = intent.map(|i| self.native_identity(i.backend, &i.wire));
-                    snapshot.runtime.native.policy =
-                        crate::runtime::native_outcome(phase.outcome, id);
-                    crate::native_status::publish_delivery(
-                        &mut snapshot.runtime.native,
+                    snapshot.runtime.native.record_delivery(
+                        crate::runtime::native_outcome(phase.outcome, id),
                         Some(record.op),
                         snapshot.config_revision,
-                        phase.outcome,
-                        intent.map(|i| (i.backend, i.wire.as_str())),
+                        id,
                     );
                 }
                 ConfigPhase::Ports => {
@@ -736,17 +734,14 @@ impl CoreState {
                     .as_ref()
                     .expect("matching revoked grant")
                     .operation;
-                if snapshot.runtime.native.delivery.as_ref().is_some_and(|d| {
-                    d.operation == Some(grant)
-                        || d.backend == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
-                }) {
-                    snapshot.runtime.native.delivery = None;
-                    snapshot.runtime.native.policy = Default::default();
-                }
-                if snapshot.runtime.native.applied()
-                    == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
+                let native = &mut snapshot.runtime.native;
+                if native.selected() == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
+                    || native
+                        .receiver()
+                        .and_then(|owner| owner.attempt)
+                        .is_some_and(|attempt| attempt.operation == Some(grant))
                 {
-                    snapshot.runtime.native.invalidate(Default::default());
+                    native.invalidate(Default::default());
                 }
                 if snapshot.runtime.native.selected()
                     == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
@@ -885,7 +880,7 @@ impl CoreState {
         if self.shutting_down.load(Ordering::SeqCst) || self.snapshot().storage_fault.is_some() {
             return;
         }
-        if self.native_enabled() && self.native_handle().is_none() {
+        if self.native_enabled() && self.native_context().is_none() {
             return;
         }
         let mut store = self.engine.store.lock().expect("config mutex").clone();
@@ -1102,7 +1097,7 @@ impl CoreState {
             dispatch_fence: AtomicU64::new(0),
             effect_paths: std::sync::RwLock::new(crate::effects::effect_paths_from_env()),
             probe_env: std::sync::RwLock::new(crate::diagnostics::ProbeEnv::from_env()),
-            native_boot: std::sync::RwLock::new(None),
+            native_env: std::sync::RwLock::new(None),
             epoch: AtomicU64::new(0),
             logcat: crate::logcat_session::Recorder::new(
                 crate::logcat_session::RecorderConfig::from_env(),
@@ -1260,7 +1255,7 @@ impl CoreState {
             dispatch_fence: AtomicU64::new(0),
             effect_paths: std::sync::RwLock::new(crate::effects::effect_paths_from_env()),
             probe_env: std::sync::RwLock::new(crate::diagnostics::ProbeEnv::from_env()),
-            native_boot: std::sync::RwLock::new(None),
+            native_env: std::sync::RwLock::new(None),
             epoch: AtomicU64::new(0),
             logcat: crate::logcat_session::Recorder::new(
                 crate::logcat_session::RecorderConfig::from_env(),
@@ -1568,30 +1563,65 @@ impl CoreState {
         }
     }
 
+    /// Called only by the live attempt writer after its intent is durable.
+    /// A pending receipt found on disk is not a running activation.
+    fn activation_started(&self, backend: Option<vpnhide_core_rpc::NativeBackend>) {
+        if let Some(backend) = backend {
+            self.publisher.update_if_changed(|s| {
+                let native = &mut s.runtime.native;
+                if native.receiver().is_some() {
+                    return false;
+                }
+                native.binding = vpnhide_core_rpc::NativeBinding::Starting(backend);
+                true
+            });
+        }
+    }
+
+    fn activation_interrupted(&self) {
+        use vpnhide_core_rpc::NativeBinding;
+        self.publisher.update_if_changed(|s| {
+            let native = &mut s.runtime.native;
+            if !matches!(native.binding, NativeBinding::Starting(_)) {
+                return false;
+            }
+            native.binding = NativeBinding::Unbound;
+            true
+        });
+    }
+
     /// Install an already-made decision (tests, and [`Self::start_native_boot`]).
     pub fn install_native_boot(&self, mut boot: crate::native_boot::NativeBoot) {
         crate::native_status::publish_selection_evidence(
             &mut boot.status,
             &self.engine.store.lock().expect("config mutex").journal,
         );
-        let handle = Arc::new(Mutex::new(boot));
-        *self.native_boot.write().expect("native boot") = Some(handle);
-        self.publish_native_boot();
+        let mut env = self.native_env.write().expect("native environment");
+        *env = Some(boot.env);
+        self.publisher.update(|s| {
+            let native = &mut s.runtime.native;
+            native.bind(boot.selection);
+            native.boot = Some(boot.status);
+            native.withdraw_revoked_delivery();
+        });
     }
 
-    /// The current per-boot native status, if native management is enabled.
     pub fn native_boot_status(&self) -> Option<vpnhide_core_rpc::NativeBootStatus> {
-        let handle = self.native_boot.read().expect("native boot").clone()?;
-        let mut status = handle.lock().expect("native boot").status.clone();
-        crate::native_status::publish_selection_evidence(
-            &mut status,
-            &self.engine.store.lock().expect("config mutex").journal,
-        );
-        Some(status)
+        self.publisher.inspect(|s| s.runtime.native.boot.clone())
     }
 
-    fn native_handle(&self) -> Option<operation::NativeBootHandle> {
-        self.native_boot.read().expect("native boot").clone()
+    /// Build a request-local executor from the current binding. No mutable
+    /// boot or delivery object survives alongside Runtime between requests.
+    fn native_context(&self) -> Option<crate::native_boot::NativeBoot> {
+        let env = self.native_env.read().expect("native environment");
+        self.publisher.inspect(|s| {
+            let native = &s.runtime.native;
+            Some(crate::native_boot::NativeBoot {
+                env: env.as_ref()?.clone(),
+                status: native.boot.clone()?,
+                selection: native.receiver().map(|a| a.implementation),
+            })
+        })
     }
 
     fn filesystem_hiding_wanted(&self) -> bool {
@@ -1608,49 +1638,27 @@ impl CoreState {
             })
     }
 
-    /// Publishing a boot or delivery can never overwrite live observations.
-    fn publish_native_boot(&self) {
-        let Some(handle) = self.native_handle() else {
-            return;
-        };
-        let boot = handle.lock().expect("native boot");
+    /// Publish this executor's outcome only for the original binding. Live
+    /// observation and policy belong to their own transitions.
+    fn publish_native_result(&self, boot: &crate::native_boot::NativeBoot) {
         let mut status = boot.status.clone();
-        let selected = boot.selected();
-        drop(boot);
         crate::native_status::publish_selection_evidence(
             &mut status,
             &self.engine.store.lock().expect("config mutex").journal,
         );
-        self.publisher.update(|snapshot| {
-            let revoked = selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
-                && snapshot
-                    .runtime
-                    .native
-                    .zygisk_revocation
+        self.publisher.update_if_changed(|s| {
+            let native = &mut s.runtime.native;
+            if native.receiver().map(|a| a.implementation) != boot.selection
+                || native
+                    .boot
                     .as_ref()
-                    .is_some_and(|r| {
-                        !r.pending()
-                            && snapshot
-                                .runtime
-                                .native
-                                .zygisk_lifecycle
-                                .as_ref()
-                                .is_some_and(|l| l.expected == r.authorization)
-                    });
-            let mut status = status;
-            if revoked && selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk) {
-                status.zygisk_targets = vpnhide_core_rpc::ZygiskTargets::Retired;
-            }
-            if selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
-                && matches!(
-                    status.zygisk_targets,
-                    vpnhide_core_rpc::ZygiskTargets::Retired
-                        | vpnhide_core_rpc::ZygiskTargets::RetireFailed { .. }
-                )
+                    .is_none_or(|old| old.boot_id != status.boot_id || *old == status)
             {
-                snapshot.runtime.native.invalidate(Default::default());
+                return false;
             }
-            snapshot.runtime.native.boot = Some(status);
+            native.boot = Some(status);
+            native.withdraw_revoked_delivery();
+            true
         });
     }
 
@@ -1991,11 +1999,11 @@ impl CoreState {
             self.kmod_ctl_path.clone(),
             self.ports_enabled(),
         );
-        runner.native = self.native_handle();
+        runner.native = self.native_context().map(std::cell::RefCell::new);
         let bundled = runner
             .native
             .as_ref()
-            .is_some_and(|n| n.lock().expect("native boot").env.has_bundled_payloads());
+            .is_some_and(|n| n.borrow().env.has_bundled_payloads());
         runner.recover_startup = (store.journal.native_startup.is_some() || bundled)
             && !automatic
             && (repair
@@ -2005,7 +2013,7 @@ impl CoreState {
                 || runner
                     .native
                     .as_ref()
-                    .is_some_and(|n| n.lock().expect("native boot").selected().is_none()));
+                    .is_some_and(|n| n.borrow().selected().is_none()));
         runner.effect_paths = effect_paths;
         runner.effect = effect;
         runner.maintenance = maintenance.clone();
@@ -2224,8 +2232,8 @@ impl CoreState {
             .phases
             .iter()
             .any(|p| p.phase == ConfigPhase::Native && p.outcome != PhaseOutcome::NotAttempted);
-        if ran_native {
-            self.publish_native_boot();
+        if ran_native && let Some(local) = &runner.native {
+            self.publish_native_result(&local.borrow());
         }
         drop(store);
         Ok(Accepted { op })
@@ -2333,7 +2341,9 @@ impl crate::native_boot::transition::AttemptWriter for BootAttemptWriter<'_> {
         });
         self.state
             .persist_transition_journal(self.path, self.journal, OperationId(0))
-            .map_err(|_| PhaseOutcome::Unknown)
+            .map_err(|_| PhaseOutcome::Unknown)?;
+        self.state.activation_started(prepared.selected());
+        Ok(())
     }
     fn retire(
         &mut self,
@@ -2393,6 +2403,7 @@ impl crate::native_boot::transition::AttemptWriter for JournalPhaseHook<'_> {
         )
         .map_err(|_| PhaseOutcome::Unknown)?;
         self.state.publish_progress(self.journal);
+        self.state.activation_started(prepared.selected());
         Ok(())
     }
     fn retire(
@@ -2435,11 +2446,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
                 .runner
                 .native
                 .as_ref()
-                .map(|n| {
-                    crate::native_boot::read_boot_id(
-                        &n.lock().expect("native boot").env.boot_id_path,
-                    )
-                })
+                .map(|n| crate::native_boot::read_boot_id(&n.borrow().env.boot_id_path))
                 .unwrap_or_else(|| {
                     crate::native_boot::read_boot_id(std::path::Path::new(
                         crate::native_boot::BOOT_ID_PATH,
@@ -2467,8 +2474,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
                 .native
                 .as_ref()
                 .ok_or(PhaseOutcome::FailedKnown)?
-                .lock()
-                .expect("native boot")
+                .borrow()
                 .env
                 .clone();
             let observed =
@@ -2510,7 +2516,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
                             .map_err(|_| PhaseOutcome::Unknown)?;
                     }
                     if let Some(handle) = &self.runner.native {
-                        let mut boot = handle.lock().expect("native boot");
+                        let mut boot = handle.borrow_mut();
                         boot.status.outcome = vpnhide_core_rpc::NativeBootOutcome::Unknown {
                             detail: error.reason.clone(),
                         };
@@ -2547,7 +2553,9 @@ impl PhaseHook for JournalPhaseHook<'_> {
         {
             let epoch = self.runner.epoch;
             let explicit = self.runner.recover_startup;
-            let boot = crate::native_boot::transition::activate(prepared, self, epoch, explicit)?;
+            let boot = crate::native_boot::transition::activate(prepared, self, epoch, explicit)
+                .inspect_err(|_| self.state.activation_interrupted())?;
+            self.state.install_native_boot(boot.clone());
             self.runner.install_startup(boot);
             // Preserve the final attempt's typed rejection for phase attribution.
             if let Some(result) = self
@@ -2570,7 +2578,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
                 .runner
                 .native
                 .as_ref()
-                .map(|n| n.lock().expect("native boot").status.boot_id.clone())
+                .map(|n| n.borrow().status.boot_id.clone())
                 .unwrap_or_else(|| {
                     crate::native_boot::read_boot_id(std::path::Path::new(
                         crate::native_boot::BOOT_ID_PATH,

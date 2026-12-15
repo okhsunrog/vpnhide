@@ -16,8 +16,8 @@ impl CoreState {
             }
             store.journal.native_startup.is_some()
         };
-        self.native_handle().is_some_and(|handle| {
-            let boot = handle.lock().expect("native boot");
+        self.native_context().is_some_and(|handle| {
+            let boot = handle;
             match boot.selected() {
                 Some(NativeBackend::Zygisk) => true,
                 Some(NativeBackend::Builtin | NativeBackend::Kmod | NativeBackend::Kpm) => false,

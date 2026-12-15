@@ -136,8 +136,8 @@ pub struct RealPhaseRunner {
     pub kmod_ctl_path: Option<PathBuf>,
     /// When true, `Ports` runs the real apply path (env `VPNHIDE_PORTS`).
     pub ports_enabled: bool,
-    /// This boot's fixed native decision. `None` = native management disabled.
-    pub native: Option<NativeBootHandle>,
+    /// A snapshot for this admitted recovery request. `None` = native management disabled.
+    pub native: Option<std::cell::RefCell<crate::native_boot::NativeBoot>>,
     pub recover_startup: bool,
     startup: std::cell::RefCell<Option<crate::native_boot::prepared::Prepared>>,
     startup_result: std::cell::RefCell<Option<crate::journal::NativeStartupResult>>,
@@ -150,9 +150,6 @@ pub struct RealPhaseRunner {
     pub(crate) ports_runtime: std::cell::Cell<Option<vpnhide_core_rpc::PortsRuntime>>,
     ports_report: std::cell::RefCell<Option<vpnhide_core_rpc::PortsFamilyReport>>,
 }
-
-/// Shared handle to the per-boot native decision.
-pub type NativeBootHandle = std::sync::Arc<std::sync::Mutex<crate::native_boot::NativeBoot>>;
 
 impl RealPhaseRunner {
     pub fn new(config_path: Option<PathBuf>, kmod_ctl_path: Option<PathBuf>) -> Self {
@@ -208,7 +205,7 @@ impl RealPhaseRunner {
         let Some(handle) = &self.native else {
             return Ok(None);
         };
-        let boot = handle.lock().expect("native boot");
+        let boot = handle.borrow();
         if !self.recover_startup && !boot.pending_authentication() {
             return Ok(None);
         }
@@ -260,7 +257,7 @@ impl RealPhaseRunner {
 
     pub(crate) fn record_zygisk_revocation(&self, confirmed: bool) {
         if let Some(handle) = &self.native {
-            let mut boot = handle.lock().expect("native boot");
+            let mut boot = handle.borrow_mut();
             boot.status.zygisk_targets = if confirmed {
                 vpnhide_core_rpc::ZygiskTargets::Retired
             } else {
@@ -309,7 +306,7 @@ impl RealPhaseRunner {
             rejection: None,
         });
         if let Some(handle) = &self.native {
-            *handle.lock().expect("native boot") = boot;
+            *handle.borrow_mut() = boot;
         }
     }
     pub(crate) fn startup_rejected(&self, result: crate::journal::NativeStartupResult) {
@@ -326,7 +323,7 @@ impl RealPhaseRunner {
         if let Some(intent) = self.prepared_native.borrow().as_ref() {
             return intent.clone().ok();
         }
-        let boot = self.native.as_ref()?.lock().expect("native boot");
+        let boot = self.native.as_ref()?.borrow();
         let backend = self
             .startup
             .borrow()
@@ -461,7 +458,7 @@ impl PhaseRunner for RealPhaseRunner {
                 let Some(native) = &self.native else {
                     return PhaseOutcome::NotAttempted;
                 };
-                let mut boot = native.lock().expect("native boot");
+                let mut boot = native.borrow_mut();
                 // JournalPhaseHook has already completed the shared attempt executor.
                 let retried_authentication = self.startup_result.borrow().is_some();
                 let Some(backend) = boot.selected() else {

@@ -274,8 +274,11 @@ mod tests {
             )
         };
         let (native, ports) = project(10101, 8);
-        let mut runtime = Runtime::default();
-        runtime.native.policy = ApplyState::Applied(native);
+        let mut runtime = Runtime {
+            native: crate::native_status::selected_fixture(NativeBackend::Kmod),
+            ..Default::default()
+        };
+        runtime.native.receiver_mut().unwrap().policy = ApplyState::Applied(native);
         runtime.ports = PortsRuntime {
             ipv4: ApplyState::Applied(ports.ipv4),
             ipv6: ApplyState::Applied(ports.ipv6),
@@ -284,12 +287,12 @@ mod tests {
         assert!(ports.matches(&runtime.ports));
         for (uid, receiver) in [(10102, 8), (10101, 9)] {
             let (next, projected) = project(uid, receiver);
-            assert!(!runtime.native.policy.matches(&next));
+            assert!(!runtime.native.policy().matches(&next));
             assert!(!projected.matches(&runtime.ports));
         }
         let restarted = Runtime::default();
         assert!(!ports.matches(&restarted.ports));
-        assert!(!restarted.native.policy.matches(&native));
+        assert!(!restarted.native.policy().matches(&native));
     }
 
     #[test]

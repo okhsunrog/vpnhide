@@ -660,7 +660,7 @@ fi
         tick();
         let missing = state.snapshot().runtime;
         assert_eq!(
-            missing.native.policy,
+            missing.native.policy(),
             ApplyState::Unavailable(ApplyError::PackageInventory)
         );
         assert_eq!(
@@ -697,7 +697,7 @@ fi
             "a successful retry must disarm itself"
         );
         assert!(matches!(
-            settled.runtime.native.policy,
+            settled.runtime.native.policy(),
             ApplyState::Applied(_)
         ));
         assert!(matches!(settled.runtime.ports.ipv4, ApplyState::Applied(_)));
@@ -719,7 +719,7 @@ fi
         fs::rename(root.join("next"), &signal).unwrap();
         tick();
         assert_eq!(
-            state.snapshot().runtime.native.policy,
+            state.snapshot().runtime.native.policy(),
             ApplyState::Unavailable(ApplyError::NativeUnavailable)
         );
         assert_eq!(fs::read_to_string(&ctl).unwrap(), STATUS);

@@ -530,7 +530,7 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
         PhaseOutcome::Confirmed
     );
     assert_eq!(
-        state.native_handle().unwrap().lock().unwrap().selected(),
+        state.native_context().unwrap().selected(),
         Some(NativeBackend::Zygisk)
     );
     assert!(old.join("zygisk/arm64-v8a.so").exists());

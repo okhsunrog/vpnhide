@@ -27,12 +27,22 @@ impl Publisher {
         Publisher { epoch, tx }
     }
 
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Published> {
+        self.tx.subscribe()
+    }
+
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
 
     pub fn current(&self) -> Published {
         self.tx.borrow().clone()
+    }
+
+    /// Borrow the active facts without copying the app list. Keep the read
+    /// short and perform no I/O while the publication is borrowed.
+    pub(crate) fn inspect<T>(&self, read: impl FnOnce(&StateSnapshot) -> T) -> T {
+        read(&self.tx.borrow().snapshot)
     }
 
     /// Publish a new snapshot, bumping the revision. Republishing an identical snapshot

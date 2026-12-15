@@ -21,6 +21,16 @@ case "$1 $2" in
   "kpm num") if [ -f "$VH_ROOT/loaded" ]; then printf '1\n'; else printf '0\n'; fi; exit 0 ;;
   "kpm list")
     [ "$VH_CASE" = list-fails ] && exit 1
+    # Hold the first independent observation across Persist, after boot
+    # selection and before the writer can take this same KPM lock.
+    if [ "$VH_CASE" = installed-live ] && [ -S "$VH_ROOT/core.sock" ] && [ ! -f "$VH_ROOT/read-started" ]; then
+        : > "$VH_ROOT/read-started"
+        n=0
+        while [ ! -e "$VH_ROOT/read-release" ] && [ "$n" -lt 200 ]; do
+            sleep 0.01
+            n=$((n + 1))
+        done
+    fi
     [ -f "$VH_ROOT/loaded" ] && printf 'vpnhide\n'
     exit 0 ;;
   "kpm load")
@@ -139,6 +149,7 @@ async fn exercise(case: &str) {
         .unwrap();
     }
     common::link_host_tool(root, "cat");
+    common::link_host_tool(root, "sleep");
     executable(&root.join("kpatch"), KPATCH);
     executable(&root.join("cmd"), PM);
     executable(
@@ -218,6 +229,15 @@ async fn exercise(case: &str) {
         config: candidate.clone(),
         cleanup_legacy: false,
     };
+    if case == "installed-live" {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !root.join("read-started").exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("independent observer should start");
+    }
     let admission = client
         .submit_command(OperationId(1), edit(1))
         .await
@@ -253,6 +273,20 @@ async fn exercise(case: &str) {
                 .is_none()
         );
         return;
+    }
+    if case == "installed-live" {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let mut observed = client.current().await.unwrap();
+            while observed.snapshot.config_revision == 1 {
+                observed = client
+                    .state_since(observed.epoch, observed.revision)
+                    .await
+                    .unwrap();
+            }
+        })
+        .await
+        .expect("Persist should finish while observation is pending");
+        fs::write(root.join("read-release"), b"").unwrap();
     }
     admission.unwrap();
     let record = common::settled(&client, OperationId(1)).await;
@@ -354,8 +388,35 @@ async fn exercise(case: &str) {
         _ => {}
     }
     if delivers || case == "lost-reply" {
+        // A terminal command is not an observation. Require a real fresh
+        // sample after the forced overlap, well before the 30-second pass.
+        let observed = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let mut observed = published.clone();
+            while observed.snapshot.runtime.native.observation.current() != Some(NativeBackend::Kpm)
+            {
+                observed = client
+                    .state_since(observed.epoch, observed.revision)
+                    .await
+                    .unwrap();
+            }
+            observed
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "missing independent KPM observation for {case}: {:?}",
+                published.snapshot.runtime.native.observation
+            )
+        });
         assert_eq!(
-            published.snapshot.runtime.native.observation.active,
+            observed
+                .snapshot
+                .runtime
+                .native
+                .observation
+                .runtime_status
+                .as_ref()
+                .map(|s| s.backend),
             Some(NativeBackend::Kpm),
             "{case}"
         );

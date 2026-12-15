@@ -104,15 +104,18 @@ impl CoreState {
         before: vpnhide_core_rpc::StateSnapshot,
         changes: crate::runtime::Changes,
     ) -> Result<(), SaveError> {
-        use vpnhide_core_rpc::ObservationFreshness;
         let observed = &before.runtime.native.observation;
         let active = before
             .runtime
             .native
             .selected()
             .filter(|b| *b != NativeBackend::Zygisk);
-        let live = active.is_some() && observed.current() == active;
-        let policy = before.runtime.native.policy;
+        let live = matches!(
+            before.runtime.native.state(),
+            vpnhide_core_rpc::NativeState::Running(_)
+        ) && active.is_some()
+            && observed.current() == active;
+        let policy = before.runtime.native.policy();
         let lost = match policy {
             ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
                 if Some(id.backend) == active =>
@@ -123,11 +126,7 @@ impl CoreState {
                         .as_deref()
                         .and_then(crate::runtime::identity)
                         != id.receiver;
-                if observed.runtime_conflict {
-                    Some(ApplyError::NativeConflict)
-                } else if replaced
-                    || (observed.observed_freshness == ObservationFreshness::Current && !live)
-                {
+                if replaced {
                     Some(ApplyError::ReceiverChanged)
                 } else if changes.packages && !live {
                     // The one package signal arrived while the recipient was
@@ -252,10 +251,12 @@ impl CoreState {
             if !state.native_enabled() {
                 return Ok(None);
             }
-            let authorization = state.native_handle().is_some_and(|handle| {
-                let boot = handle.lock().expect("native boot");
-                boot.pending_authentication() || boot.selected() == Some(NativeBackend::Zygisk)
-            });
+            let native = &snapshot.runtime.native;
+            let authorization = native.selected() == Some(NativeBackend::Zygisk)
+                || native
+                    .boot
+                    .as_ref()
+                    .is_some_and(|boot| boot.pending_authentication());
             let revision = snapshot.config_revision;
             let op = if authorization {
                 let op = state.issue_operation_id_direct()?;
@@ -279,7 +280,7 @@ impl CoreState {
                 None
             };
             Ok(Some(crate::boot::NativePass {
-                policy: state.snapshot().runtime.native.policy,
+                policy: state.snapshot().runtime.native.policy(),
                 op,
             }))
         })?
@@ -309,10 +310,15 @@ impl CoreState {
         } else {
             None
         };
-        let current = self.native_handle().and_then(|handle| {
-            let boot = handle.lock().expect("native boot");
-            boot.selected()
-                .or_else(|| boot.pending_authentication().then_some(NativeBackend::Kpm))
+        let current = self.publisher.inspect(|s| {
+            let native = &s.runtime.native;
+            native.selected().or_else(|| {
+                native
+                    .boot
+                    .as_ref()
+                    .is_some_and(|boot| boot.pending_authentication())
+                    .then_some(NativeBackend::Kpm)
+            })
         });
         if current.is_none() && fixed.is_none() {
             return Ok(NativePlan::Unavailable(ApplyError::NativeUnavailable));
@@ -377,10 +383,7 @@ impl CoreState {
         let old = snapshot.config.as_ref();
         let persist_only = matches!(cause, Reconcile::PersistOnly(_));
         let repair = matches!(cause, Reconcile::Repair);
-        let handle = self.native_handle();
-        let selected = handle
-            .as_ref()
-            .and_then(|n| n.lock().expect("native boot").selected());
+        let selected = snapshot.runtime.native.selected();
         // Intent only matters when there is no recipient. A live receiver
         // always compares the actual UID-resolved wire.
         let inventory = Inventory::default();
@@ -408,14 +411,14 @@ impl CoreState {
                         && snapshot
                             .runtime
                             .native
-                            .policy
+                            .policy()
                             .matches(&self.native_identity(*backend, wire)) =>
                 {
                     None
                 }
                 NativePlan::Unavailable(reason)
                     if refresh
-                        && snapshot.runtime.native.policy == ApplyState::Unavailable(*reason) =>
+                        && snapshot.runtime.native.policy() == ApplyState::Unavailable(*reason) =>
                 {
                     None
                 }
@@ -524,9 +527,18 @@ impl CoreState {
             status
         });
         let native = native.map(|plan| {
-            let status = self.reconcile_native(handle.as_ref(), plan, ticket, revision);
-            self.publisher.update(|s| s.runtime.native.policy = status);
-            self.snapshot().runtime.native.policy
+            let status = self.reconcile_native(plan, ticket, revision);
+            // Dispatch publishes its own confirmation with attempt metadata.
+            // A refusal before dispatch must also finish the pending state.
+            self.publisher.update_if_changed(|s| {
+                let active = &mut s.runtime.native;
+                if active.policy() != ApplyState::Applying || status == ApplyState::Applying {
+                    return false;
+                }
+                active.invalidate(status);
+                true
+            });
+            status
         });
         Ok(SaveResult {
             revision,
@@ -548,13 +560,15 @@ impl CoreState {
 
     fn reconcile_native(
         &self,
-        handle: Option<&operation::NativeBootHandle>,
         plan: NativePlan,
         ticket: u64,
         revision: u64,
     ) -> ApplyState<NativePolicyId> {
         let snapshot = self.snapshot();
-        if snapshot.runtime.native.observation.runtime_conflict {
+        if matches!(
+            snapshot.runtime.native.state(),
+            vpnhide_core_rpc::NativeState::Conflict(_)
+        ) {
             return ApplyState::Unavailable(ApplyError::NativeConflict);
         }
         if snapshot.maintenance_guard.blocks_runtime()
@@ -570,21 +584,18 @@ impl CoreState {
         if self.dispatch_fence.load(Ordering::SeqCst) != ticket {
             return ApplyState::Unavailable(ApplyError::DispatchCancelled);
         }
-        let Some(handle) = handle else {
+        let Some(mut boot) = self.native_context() else {
             return ApplyState::Unavailable(ApplyError::NativeUnavailable);
         };
-        let Some(backend) = handle.lock().expect("native boot").selected() else {
+        let Some(backend) = boot.selected() else {
             return ApplyState::Unavailable(ApplyError::NativeUnavailable);
         };
         let (owner, wire) = match plan {
             NativePlan::Deliver(owner, wire) => (owner, wire),
             NativePlan::Unavailable(reason) => return ApplyState::Unavailable(reason),
             NativePlan::OverCapacity(report) => {
-                handle
-                    .lock()
-                    .expect("native boot")
-                    .record_capacity_exceeded(report);
-                self.publish_native_boot();
+                boot.record_capacity_exceeded(report);
+                self.publish_native_result(&boot);
                 return ApplyState::Failed(ApplyError::NativeCapacityExceeded);
             }
         };
@@ -608,29 +619,18 @@ impl CoreState {
             {
                 return ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown);
             }
-            return self.snapshot().runtime.native.policy;
+            return self.snapshot().runtime.native.policy();
         }
         let policy = self.native_identity(backend, &wire);
-        let outcome = crate::activation::deliver(
-            &mut handle.lock().expect("native boot"),
-            backend,
-            &wire,
-            None,
-        );
+        let outcome = crate::activation::deliver(&mut boot, backend, &wire, None);
         if self.native_identity(backend, &wire) != policy {
             return ApplyState::Uncertain(ApplyError::ReceiverChanged);
         }
         self.publisher.update(|s| {
-            crate::native_status::publish_delivery(
-                &mut s.runtime.native,
-                None,
-                revision,
-                outcome.phase(),
-                Some((backend, &wire)),
-            );
-            s.runtime.native.policy = outcome.policy(policy);
+            let native = &mut s.runtime.native;
+            native.boot = Some(boot.status);
+            native.record_delivery(outcome.policy(policy), None, revision, Some(policy));
         });
-        self.publish_native_boot();
-        self.snapshot().runtime.native.policy
+        self.snapshot().runtime.native.policy()
     }
 }
