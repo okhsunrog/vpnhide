@@ -636,6 +636,7 @@ jobs:
     env:
       KMI: ${{ matrix.kmi }}
       VPNHIDE_QEMU_GUEST_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/vpnhide-tooling
+      VPNHIDE_NATIVE_FIXTURE_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/native-fixture-oracle
       VPNHIDE_GAI_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/gai
       VPNHIDE_GAI_REQUIRED: "1"
       VPNHIDE_IFC_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/ifconf
@@ -675,6 +676,11 @@ jobs:
         run: |
           CLANG_BIN="$(printf '%s\n' /opt/ddk/clang/*/bin | head -1)"
           make -C kmod kpm CLANG_DIR="$CLANG_BIN"
+          # These GKI layouts need direct IPv6 address coverage beyond getifaddrs.
+          # Twin mode retains the full KPM suite in both boots.
+          case "$KMI" in
+            android14-6.1|android15-6.6) export VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin ;;
+          esac
           kmod/test/run-kpm.sh "$KMI"
 
   # Legacy kernels (4.4/4.9/4.14/4.19/5.4) — the KPM's whole reason to exist
