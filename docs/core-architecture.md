@@ -363,9 +363,15 @@ blocks automatic Ports delivery. The current [observer](../crates/core-daemon/sr
 refreshes backend facts separately from [self-tests](diagnostics.md).
 
 The selected family, current observation, successful delivery and measured
-behavior are distinct. Current fresh Auto admits Builtin or kmod. See the
+behavior are distinct. Auto prefers compatible Builtin. On a new boot it uses
+the last completed Native startup selection as a preference between eligible
+kmod and KPM candidates. A missing, uncertain or inconsistent selection gives
+no preference. Fresh Auto tries kmod eligibility before KPM. KPM requires an
+already available authenticated runtime. The hint affects ranking only.
+A fixed request and same-boot restoration retain their existing rules.
+No alternative is loaded after a failed dispatch. See the
 [selector](../crates/core-daemon/src/payloads/selection.rs), [boot preparation](../crates/core-daemon/src/native_boot/prepared/bundled.rs)
-and [0007](rfcs/0007-native-lifecycle.md) for the pending policy change.
+and [0007](rfcs/0007-native-lifecycle.md) for the remaining lifecycle work.
 
 ### Backend preference
 

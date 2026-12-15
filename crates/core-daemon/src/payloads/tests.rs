@@ -165,12 +165,12 @@ fn support() -> Vec<(B, Support)> {
         .to_vec()
 }
 #[test]
-fn auto_selects_only_builtin_then_kmod_and_never_alternative_families() {
+fn fresh_auto_prefers_builtin_then_kmod_then_ready_kpm() {
     let mut d = device();
     for (expected, disable) in [
         (Decision::Select(B::Builtin), None),
         (Decision::Select(B::Kmod), Some(B::Builtin)),
-        (Decision::NoEligibleCandidate, Some(B::Kmod)),
+        (Decision::Select(B::Kpm), Some(B::Kmod)),
         (Decision::NoEligibleCandidate, Some(B::Kpm)),
     ] {
         if disable.is_none() {
@@ -352,7 +352,15 @@ fn current_module_quorum_reaches_selection_without_relaxing_architecture_or_conf
     d.kernel_machine = "aarch64".into();
     d.module_evidence.modules[0].metadata.vermagic = "5.15.123-android14 SMP aarch64".into();
     let conflict = assess(&manifest(), &d, policy(), &support()).unwrap();
-    assert_eq!(conflict.decision, Decision::NoEligibleCandidate);
+    // Conflicting kmod metadata does not disqualify an independently ready KPM.
+    assert_eq!(conflict.decision, Decision::Select(B::Kpm));
+    d.kpm = Runtime::Absent;
+    assert_eq!(
+        assess(&manifest(), &d, policy(), &support())
+            .unwrap()
+            .decision,
+        Decision::NoEligibleCandidate
+    );
     assert_eq!(
         conflict.candidates[1].eligibility,
         Err(Rejection::ConflictingKmiEvidence)
@@ -375,7 +383,7 @@ fn ambiguous_kmi_is_never_selected_by_uname_hint_or_catalog_order() {
             report.candidates[1].eligibility,
             Err(Rejection::AmbiguousKmi)
         );
-        assert_eq!(report.decision, Decision::NoEligibleCandidate);
+        assert_eq!(report.decision, Decision::Select(B::Kpm));
         device.ownership = Ownership::Resident(B::Kmod);
         let report = assess(&manifest, &device, policy(), &support()).unwrap();
         // Ambiguous replacement artifacts cannot select a new load, but do not
@@ -577,21 +585,21 @@ fn fixed_choice_has_no_cross_family_substitution_and_residency_still_wins() {
     for backend in [B::Kpm, B::Zygisk, B::Kmod] {
         let choice = BackendChoice::Fixed { backend };
         assert_eq!(
-            assess_choice(&manifest(), &d, &requirements, &support(), choice)
+            assess_choice(&manifest(), &d, &requirements, &support(), choice, None)
                 .unwrap()
                 .decision,
             Decision::Select(backend)
         );
         d.ownership = Ownership::Resident(B::Kmod);
         assert_eq!(
-            assess_choice(&manifest(), &d, &requirements, &support(), choice)
+            assess_choice(&manifest(), &d, &requirements, &support(), choice, None)
                 .unwrap()
                 .decision,
             Decision::ReconcileResident(B::Kmod)
         );
         d.ownership = Ownership::Unknown;
         assert_eq!(
-            assess_choice(&manifest(), &d, &requirements, &support(), choice)
+            assess_choice(&manifest(), &d, &requirements, &support(), choice, None)
                 .unwrap()
                 .decision,
             Decision::BlockedOwnership
@@ -605,7 +613,8 @@ fn fixed_choice_has_no_cross_family_substitution_and_residency_still_wins() {
             &d,
             &requirements,
             &support(),
-            BackendChoice::Fixed { backend: B::Kpm }
+            BackendChoice::Fixed { backend: B::Kpm },
+            None
         )
         .unwrap()
         .decision,

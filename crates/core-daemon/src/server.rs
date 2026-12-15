@@ -1509,6 +1509,7 @@ impl CoreState {
             );
             return;
         }
+        env.previous_kernel = store.journal.previous_kernel(&boot_id);
         if let Some(record) = &store.journal.backend_choice
             && record.requested_in_boot != boot_id
         {

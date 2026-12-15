@@ -581,16 +581,13 @@ impl PreparedBackendChoice {
                 reason: "builtin_backend_requires_kernel_change".into(),
             });
         }
-        let eligible = self.preview.assessment.candidates.iter().any(|c| {
-            let wanted = match request.choice {
-                BackendChoice::Auto => {
-                    matches!(c.backend, NativeBackend::Builtin | NativeBackend::Kmod)
-                }
-                BackendChoice::Fixed { backend } => c.backend == backend,
-            };
-            wanted && c.eligibility.is_ok()
-        });
-        if !eligible {
+        if crate::payloads::selection::preferred(
+            &self.preview.assessment.candidates,
+            request.choice,
+            None,
+        )
+        .is_none()
+        {
             return Err(SubmitError::Rejected {
                 reason: "backend_choice_not_eligible_for_complete_policy".into(),
             });

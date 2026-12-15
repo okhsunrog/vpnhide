@@ -120,6 +120,7 @@ fn native_none(state: &CoreState, root: &std::path::Path) {
         payload_override: None,
         bundle_identity: None,
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
+        previous_kernel: None,
         withdrawal: None,
         loader: None,
     };
@@ -1272,6 +1273,7 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
         payload_override: None,
         bundle_identity: None,
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
+        previous_kernel: None,
         withdrawal: None,
         loader: None,
     };
@@ -1672,6 +1674,7 @@ fn startup_env(root: &std::path::Path) -> crate::native_boot::NativeEnv {
         payload_override: None,
         bundle_identity: None,
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
+        previous_kernel: None,
         withdrawal: None,
         loader: None,
     }

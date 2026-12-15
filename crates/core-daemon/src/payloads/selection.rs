@@ -1,7 +1,8 @@
 //! Pure eligibility and deterministic selection. No filesystem, runtime probes or effects.
 //! Probe adapters must supply positive evidence; manager names are not capabilities.
 
-use vpnhide_core_rpc::NativeBackend;
+use crate::native_boot::LoadableKernelBackend;
+use vpnhide_core_rpc::{BackendChoice, NativeBackend};
 
 use super::{Abi, Manifest, PayloadKind};
 
@@ -102,6 +103,31 @@ pub struct Assessment {
     pub decision: Decision,
 }
 
+/// Rank only eligible candidates. A previous selection breaks ties in Auto,
+/// never overriding ownership, Builtin or the user's explicit preference.
+pub(crate) fn preferred(
+    candidates: &[Candidate],
+    choice: BackendChoice,
+    previous: Option<LoadableKernelBackend>,
+) -> Option<NativeBackend> {
+    let eligible = |backend: &NativeBackend| {
+        candidates
+            .iter()
+            .any(|c| c.backend == *backend && c.eligibility.is_ok())
+    };
+    match choice {
+        BackendChoice::Fixed { backend } => Some(backend).filter(eligible),
+        BackendChoice::Auto => {
+            use NativeBackend::{Builtin, Kmod, Kpm};
+            let order = match previous {
+                Some(LoadableKernelBackend::Kpm) => [Builtin, Kpm, Kmod],
+                Some(LoadableKernelBackend::Kmod) | None => [Builtin, Kmod, Kpm],
+            };
+            order.into_iter().find(eligible)
+        }
+    }
+}
+
 /// Select only on clean ownership. Residency is not proof of health or permission to
 /// adopt; a separate journaled lifecycle reconciles it before permitting another load.
 /// The manifest must be validated before calling; invalid manifests yield an error.
@@ -137,7 +163,8 @@ pub fn assess_projected(
         device,
         requirements,
         support,
-        vpnhide_core_rpc::BackendChoice::Auto,
+        BackendChoice::Auto,
+        None,
     )
 }
 
@@ -146,7 +173,8 @@ pub fn assess_choice(
     device: &Capabilities,
     requirements: &[(NativeBackend, Policy)],
     support: &[(NativeBackend, Support)],
-    choice: vpnhide_core_rpc::BackendChoice,
+    choice: BackendChoice,
+    previous: Option<LoadableKernelBackend>,
 ) -> std::io::Result<Assessment> {
     manifest.validate()?;
     let kmi = super::kmi::resolve_with_modules(
@@ -227,20 +255,8 @@ pub fn assess_choice(
     let decision = match device.ownership {
         Ownership::Resident(backend) => Decision::ReconcileResident(backend),
         Ownership::Unknown | Ownership::Foreign => Decision::BlockedOwnership,
-        Ownership::Clear => candidates
-            .iter()
-            // Auto admits one kernel candidate. Eligibility of KPM/Zygisk is
-            // still reported for explicit choices, never an implicit fallback.
-            .find(|c| {
-                let requested = match choice {
-                    vpnhide_core_rpc::BackendChoice::Auto => {
-                        matches!(c.backend, NativeBackend::Builtin | NativeBackend::Kmod)
-                    }
-                    vpnhide_core_rpc::BackendChoice::Fixed { backend } => c.backend == backend,
-                };
-                requested && c.eligibility.is_ok()
-            })
-            .map(|c| Decision::Select(c.backend))
+        Ownership::Clear => preferred(&candidates, choice, previous)
+            .map(Decision::Select)
             .unwrap_or(Decision::NoEligibleCandidate),
     };
     Ok(Assessment {

@@ -748,6 +748,23 @@ impl Journal {
                 .any(|entry| !entry.held_phases().is_empty())
     }
 
+    pub(crate) fn previous_kernel(&self, boot: &str) -> Option<LoadableKernelBackend> {
+        let attempt = self.native_startup.as_ref()?;
+        if attempt.boot_id == boot || attempt.uncertain() {
+            return None;
+        }
+        let result = attempt.completed.as_ref()?;
+        let selection = result.selection?;
+        if result.status.outcome != crate::native_boot::selected_outcome(selection) {
+            return None;
+        }
+        match selection.backend {
+            NativeBackend::Kpm => Some(LoadableKernelBackend::Kpm),
+            NativeBackend::Kmod => Some(LoadableKernelBackend::Kmod),
+            NativeBackend::Builtin | NativeBackend::Zygisk => None,
+        }
+    }
+
     pub fn native_startup_uncertain(&self) -> bool {
         self.native_startup
             .as_ref()

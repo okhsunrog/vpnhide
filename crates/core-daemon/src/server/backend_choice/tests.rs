@@ -103,6 +103,21 @@ fn fixture() -> (tempfile::TempDir, Arc<CoreState>, PreparedBackendChoice) {
     (root, state, prepared)
 }
 
+#[test]
+fn auto_accepts_a_kpm_only_preview_but_never_overrides_an_ownership_hold() {
+    let (_root, state, mut prepared) = fixture();
+    let auto = BackendChoiceRequest {
+        choice: BackendChoice::Auto,
+        ..request()
+    };
+    prepared.preview.assessment.candidates[0].backend = NativeBackend::Kpm;
+    prepared.check(&auto).unwrap();
+    assert!(prepared.check(&request()).is_err());
+    prepared.preview.ownership = Ownership::Unknown;
+    assert!(prepared.check(&auto).is_err());
+    state.shutdown();
+}
+
 fn execute(
     state: &Arc<CoreState>,
     op: OperationId,

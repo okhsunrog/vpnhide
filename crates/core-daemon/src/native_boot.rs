@@ -73,6 +73,8 @@ pub struct NativeEnv {
     /// Device-local desired family, supplied by the writer for a new boot.
     /// Existing same-boot durable decisions are restored independently.
     pub(crate) backend_choice: vpnhide_core_rpc::BackendChoice,
+    /// Previous boot only. Never a same-boot restoration pin.
+    pub(crate) previous_kernel: Option<LoadableKernelBackend>,
     pub(crate) withdrawal:
         Option<crate::maintenance::zygisk_projection::withdrawal::observation::WithdrawalBootProof>,
     pub(crate) loader: Option<std::sync::Arc<crate::zygisk_loader::LoaderRegistry>>,
@@ -97,6 +99,7 @@ impl NativeEnv {
             payload_override: None,
             bundle_identity: None,
             backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
+            previous_kernel: None,
             withdrawal: None,
             loader: None,
         })
@@ -952,7 +955,7 @@ impl NativeBoot {
     }
 }
 
-fn selected_outcome(selection: Selection) -> NativeBootOutcome {
+pub(crate) fn selected_outcome(selection: Selection) -> NativeBootOutcome {
     NativeBootOutcome::Selected {
         backend: selection.backend,
         mode: selection.mode,

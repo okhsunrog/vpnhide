@@ -54,7 +54,7 @@ The top-level status is derived from these facts. It is not a fifth source of tr
 | Scenario | Current implementation | Agreed direction |
 |---|---|---|
 | Save and restart | Ordinary APK field changes return directly. Specialized commands retain IDs. Only current-worker delivery is published. | [0006](rfcs/0006-core-state.md) removes ordinary history. Restore from current intent, observe the recipient, then apply what is needed. |
-| Native selection | Fresh Auto considers Builtin and kmod. A compatible Builtin takes precedence while preserving the saved preference. | [0007](rfcs/0007-native-lifecycle.md) retains a working choice, prioritizes Builtin, allows eligible KPM and limits fallback. |
+| Native selection | Auto prefers Builtin and retains a compatible kmod or KPM across boots. Fresh selection ranks kmod ahead of KPM. | [0007](rfcs/0007-native-lifecycle.md) retains a working choice, prioritizes Builtin, allows eligible KPM and limits fallback. |
 | Self-test | Current code has a coverage matrix, some replacement controls, a broad fingerprint and incomplete Zygisk support. | [0008](rfcs/0008-self-test-and-dashboard.md) scopes success, invalidation and user feedback. |
 | Update | The app compares its version to the latest tag. CI pairs artifacts and embeds an exact Core descriptor. RPC requires equality. | [0009](rfcs/0009-release-and-compatibility.md) gives changed components the release number and retains unchanged signed artifacts. |
 | Old installation | Import adapters, a manager installer and some lifecycle transitions exist. | [0009](rfcs/0009-release-and-compatibility.md#installation-and-migration) requires a verified direct upgrade path. No assumption that the adapters complete it. |

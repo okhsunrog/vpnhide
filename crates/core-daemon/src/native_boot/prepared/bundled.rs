@@ -332,6 +332,7 @@ impl Prepared {
             &requirements,
             support,
             env.backend_choice,
+            env.previous_kernel,
         )
         .map_err(|e| e.to_string())?;
         let evidence = selection_evidence::capture(&env, &catalog, capabilities, &assessment)?;
@@ -1192,6 +1193,7 @@ mod tests {
             payload_override: None,
             bundle_identity: None,
             backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
+            previous_kernel: None,
             withdrawal: None,
             loader: None,
         };
@@ -1235,6 +1237,103 @@ mod tests {
     }
     fn support() -> Vec<(NativeBackend, Support)> {
         vec![(NativeBackend::Kmod, compiled(KERNEL_HOOK_MASK, 65536, true))]
+    }
+
+    #[test]
+    fn auto_rechecks_previous_kernel_against_the_new_catalog_and_runtime() {
+        use crate::journal::{self, Journal, NativeStartup, NativeStartupResult};
+        use crate::native_boot::{NativeBoot, Selection, selected_outcome};
+        use vpnhide_core_rpc::{BackendChoice, SelectionMode};
+        let (temp, mut env, root, config, packages, mut caps) = fixture();
+        let selection = Selection {
+            backend: NativeBackend::Kpm,
+            mode: SelectionMode::Loaded,
+            filesystem_hiding: Some(false),
+        };
+        let mut status = NativeBoot::blocked(env.clone(), 1, "fixture".into()).status;
+        status.outcome = selected_outcome(selection);
+        let mut stored = Journal {
+            native_startup: Some(NativeStartup {
+                boot_id: status.boot_id.clone(),
+                config_revision: 1,
+                filesystem_hiding: false,
+                intent: None,
+                repair_op: None,
+                completed: Some(NativeStartupResult {
+                    status,
+                    selection: Some(selection),
+                    rejection: None,
+                }),
+            }),
+            ..Default::default()
+        };
+        let path = temp.path().join("operations.json");
+        journal::write_atomic(&path, &stored).unwrap();
+        let saved = journal::read(&path).unwrap();
+        assert_eq!(saved.previous_kernel("boot-a"), None);
+        fs::write(&env.boot_id_path, "boot-b").unwrap();
+        env.previous_kernel = saved.previous_kernel("boot-b");
+        assert_eq!(env.previous_kernel, Some(LoadableKernelBackend::Kpm));
+        stored.native_startup.as_mut().unwrap().completed = None;
+        assert_eq!(stored.previous_kernel("boot-b"), None);
+
+        let mut support = support();
+        support.push((
+            NativeBackend::Kpm,
+            compiled(
+                KERNEL_HOOK_MASK | KPM_HOOK_MASK,
+                (vpnhide_protocol::KPM_ARGS_LEN - 1) as u32,
+                true,
+            ),
+        ));
+        let bind = |env: &NativeEnv, caps: &Capabilities| {
+            Prepared::bind_bundle(
+                env.clone(),
+                false,
+                facts(),
+                None,
+                root.clone(),
+                verified_catalog(&root).unwrap(),
+                &config,
+                &packages,
+                caps,
+                &support,
+            )
+            .map(|p| p.intent.action)
+        };
+        caps.kpm = Runtime::Ready;
+        assert_eq!(
+            bind(&env, &caps).unwrap(),
+            TransitionAction::Load(LoadableKernelBackend::Kpm)
+        );
+        env.backend_choice = BackendChoice::Fixed {
+            backend: NativeBackend::Kmod,
+        };
+        assert_eq!(
+            bind(&env, &caps).unwrap(),
+            TransitionAction::Load(LoadableKernelBackend::Kmod)
+        );
+        env.backend_choice = BackendChoice::Auto;
+        for unavailable in [
+            Runtime::Absent,
+            Runtime::AuthenticationRequired,
+            Runtime::Unsupported,
+            Runtime::Unknown,
+        ] {
+            caps.kpm = unavailable;
+            assert_eq!(
+                bind(&env, &caps).unwrap(),
+                TransitionAction::Load(LoadableKernelBackend::Kmod)
+            );
+        }
+        caps.module_loading = Runtime::Unsupported;
+        assert!(bind(&env, &caps).is_err());
+        env.previous_kernel = Some(LoadableKernelBackend::Kmod);
+        caps.kpm = Runtime::Ready;
+        assert_eq!(
+            bind(&env, &caps).unwrap(),
+            TransitionAction::Load(LoadableKernelBackend::Kpm)
+        );
     }
 
     #[test]

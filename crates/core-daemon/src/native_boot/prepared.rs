@@ -529,6 +529,7 @@ mod tests {
             payload_override: None,
             bundle_identity: None,
             backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
+            previous_kernel: None,
             withdrawal: None,
             loader: None,
         };

@@ -292,8 +292,9 @@ The verified bundled catalog and complete UID inventory freeze backend/payload/
 policy projections before journaled effects. Builtin and bundled alternatives
 are assessed for actual applicability; coexisting payload files are not a conflict.
 Actual incompatible residents or unknown load effects stop unsafe progression.
-Current fresh Auto considers Builtin and kmod without an automatic family
-switch. See [0007](rfcs/0007-native-lifecycle.md) for the agreed changes.
+Auto reads the previous completed selection from the existing startup record.
+It rechecks eligibility before favoring that kernel backend. Compatible Builtin
+takes precedence. See [0007](rfcs/0007-native-lifecycle.md).
 The private journal owns startup attempts and specialized recovery evidence.
 Runtime owns current policy delivery. `native_boot.json` records the startup
 decision for debugging. Ordinary delivery does not rewrite it. See [Core](core-architecture.md)

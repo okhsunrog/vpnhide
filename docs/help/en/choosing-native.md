@@ -51,7 +51,10 @@ automatically. If you had selected a different backend, the app shows that
 Built-in is active and keeps your choice for a later kernel. You can clear the
 saved preference by choosing Auto.
 
-For a new selection, Auto considers Built-in and then Kmod. Core does not
+After Built-in, Auto keeps the previous Kmod or KPM backend if it still works
+with the current kernel and settings. For a fresh selection, Auto prefers
+Kmod and considers KPM only when its required runtime is already set up.
+Core does not
 automatically try another family after a failed activation. Zygisk requires
 explicit confirmation of its injection and detection risks. Preparing its
 files does not confirm protection. You can decline a migration offer and
