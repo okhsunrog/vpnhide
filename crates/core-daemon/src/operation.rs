@@ -140,7 +140,7 @@ pub struct RealPhaseRunner {
     pub native: Option<std::cell::RefCell<crate::native_boot::NativeBoot>>,
     pub recover_startup: bool,
     startup: std::cell::RefCell<Option<crate::native_boot::prepared::Prepared>>,
-    startup_result: std::cell::RefCell<Option<crate::journal::NativeStartupResult>>,
+    unresolved_load: std::cell::Cell<bool>,
     /// A wire admission already projected for this backend (the Save capacity check), so
     /// the Native phase does not resolve packages twice. Ignored for any other backend.
     pub native_wire: Option<(vpnhide_core_rpc::NativeBackend, String)>,
@@ -180,7 +180,7 @@ impl RealPhaseRunner {
             native: None,
             recover_startup: false,
             startup: std::cell::RefCell::new(None),
-            startup_result: std::cell::RefCell::new(None),
+            unresolved_load: Default::default(),
             native_wire: None,
             prepared_native: std::cell::RefCell::new(None),
             native_delivery: Default::default(),
@@ -301,18 +301,17 @@ impl RealPhaseRunner {
     pub(crate) fn take_prepared_startup(&self) -> Option<crate::native_boot::prepared::Prepared> {
         self.startup.borrow_mut().take()
     }
-    pub(crate) fn install_startup(&self, boot: crate::native_boot::NativeBoot) {
-        *self.startup_result.borrow_mut() = Some(crate::journal::NativeStartupResult {
-            status: boot.status.clone(),
-            selection: boot.selection,
-            rejection: None,
-        });
+    pub(crate) fn install_startup(&self, boot: crate::native_boot::NativeBoot, rejected: bool) {
+        // Only a load attempted by this command can leave its effect unknown.
+        self.unresolved_load.set(
+            matches!(
+                boot.status.outcome,
+                vpnhide_core_rpc::NativeBootOutcome::LoadFailed { .. }
+            ) && !rejected,
+        );
         if let Some(handle) = &self.native {
             *handle.borrow_mut() = boot;
         }
-    }
-    pub(crate) fn startup_rejected(&self, result: crate::journal::NativeStartupResult) {
-        *self.startup_result.borrow_mut() = Some(result);
     }
 
     /// Freeze the actual recipient and UID-resolved wire before journaling Native
@@ -462,25 +461,11 @@ impl PhaseRunner for RealPhaseRunner {
                 };
                 let mut boot = native.borrow_mut();
                 // JournalPhaseHook has already completed the shared attempt executor.
-                let retried_authentication = self.startup_result.borrow().is_some();
                 let Some(backend) = boot.selected() else {
                     return match &boot.status.outcome {
                         // Nothing native to configure: the phase is trivially satisfied.
                         vpnhide_core_rpc::NativeBootOutcome::NoBackend => PhaseOutcome::Confirmed,
-                        vpnhide_core_rpc::NativeBootOutcome::LoadFailed { .. }
-                            if retried_authentication =>
-                        {
-                            if self
-                                .startup_result
-                                .borrow()
-                                .as_ref()
-                                .is_some_and(|r| r.rejection.is_some())
-                            {
-                                PhaseOutcome::FailedKnown
-                            } else {
-                                PhaseOutcome::Unknown
-                            }
-                        }
+                        _ if self.unresolved_load.get() => PhaseOutcome::Unknown,
                         other => {
                             // Scan/auth/list refusals stopped before load or
                             // config dispatch. Their observation can remain

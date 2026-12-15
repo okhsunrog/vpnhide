@@ -13,10 +13,12 @@
 use std::borrow::Cow;
 
 use vpnhide_activator::{
-    PackageUidMap, PortsApplyResult, PortsFamilyResult, PortsRuleset, apply_ports_rules_families,
-    parse_pm_packages, project_ports_with_resolver, write_ports_core_owner_marker,
+    PackageUidMap, PortsApplyResult, PortsFamilyResult, PortsRuleset, parse_pm_packages,
+    project_ports_with_resolver, write_ports_core_owner_marker,
 };
-use vpnhide_core_rpc::{CanonicalConfig, FamilyApplyOutcome, PhaseOutcome, PortsFamilyReport};
+#[cfg(test)]
+use vpnhide_core_rpc::CanonicalConfig;
+use vpnhide_core_rpc::{FamilyApplyOutcome, PhaseOutcome, PortsFamilyReport};
 
 #[cfg(test)]
 use crate::config_file;
@@ -88,18 +90,6 @@ pub(crate) fn project(
         .map_err(|error| format!("ports projection failed: {error}"))
 }
 
-/// Apply projected rules and claim ownership.
-pub fn apply(rules: &PortsRuleset) -> (PhaseOutcome, PortsFamilyReport) {
-    let (outcome, report, _) = apply_detailed(rules);
-    (outcome, report)
-}
-
-/// Like [`apply`], also returning a one-line detail (families plus the apply log tail)
-/// for the published Ports status.
-pub fn apply_detailed(rules: &PortsRuleset) -> (PhaseOutcome, PortsFamilyReport, String) {
-    summarize(apply_ports_rules_families(rules))
-}
-
 fn summarize(result: PortsApplyResult) -> (PhaseOutcome, PortsFamilyReport, String) {
     // Claim ownership even on partial success so legacy uninstall cannot wipe
     // remnants core is responsible for.
@@ -127,25 +117,10 @@ fn summarize(result: PortsApplyResult) -> (PhaseOutcome, PortsFamilyReport, Stri
     (overall_phase(&result), report, detail)
 }
 
-/// Full Ports phase: resolve → project → apply.
-pub fn run_ports_phase(candidate: &CanonicalConfig) -> (PhaseOutcome, PortsFamilyReport) {
-    let (outcome, report, _) = run_ports_phase_detailed(candidate);
-    (outcome, report)
-}
-
-/// [`run_ports_phase`] plus the published detail line.
-pub fn run_ports_phase_detailed(
-    candidate: &CanonicalConfig,
-) -> (PhaseOutcome, PortsFamilyReport, String) {
-    let projection = crate::runtime::PortsProjection::resolve(candidate);
-    let (outcome, report, detail, _) = apply_projection(projection.as_ref());
-    (outcome, report, detail)
-}
-
 /// Shared delivery for direct Saves, boot and specialized commands. Only
 /// the latter need the legacy phase and family receipt.
 pub(crate) fn deliver(
-    projection: Result<&crate::runtime::PortsProjection, &crate::runtime::ProjectionFailure>,
+    projection: Result<&crate::runtime::PortsProjection, &vpnhide_core_rpc::ApplyError>,
     source: vpnhide_core_rpc::PortsSource,
     netd_ready: Option<bool>,
 ) -> (
@@ -153,53 +128,43 @@ pub(crate) fn deliver(
     PortsFamilyReport,
     vpnhide_core_rpc::PortsRuntime,
 ) {
-    let (outcome, report, detail, mut runtime) = apply_projection(projection);
+    let prepared = match projection {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            crate::alog::info(&format!(
+                "ports: {source:?} projection failed: {:?}",
+                *error
+            ));
+            return (
+                PhaseOutcome::FailedKnown,
+                PortsFamilyReport {
+                    ipv4: FamilyApplyOutcome::NotAttempted,
+                    ipv6: FamilyApplyOutcome::NotAttempted,
+                    target_count: 0,
+                },
+                vpnhide_core_rpc::PortsRuntime::both(vpnhide_core_rpc::ApplyState::Unavailable(
+                    *error,
+                )),
+            );
+        }
+    };
+    let (outcome, report, detail) = summarize(prepared.apply());
+    let mut runtime = prepared.delivery(&report);
     crate::alog::info(&format!(
         "ports: {source:?} pass ipv4={:?} ipv6={:?} targets={}",
         report.ipv4, report.ipv6, report.target_count
     ));
-    if projection.is_ok() {
-        runtime.last_attempt = Some(vpnhide_core_rpc::PortsAttempt {
-            source,
-            target_count: report.target_count,
-            netd_ready,
-            detail,
-            at_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0),
-        });
-    }
+    runtime.last_attempt = Some(vpnhide_core_rpc::PortsAttempt {
+        source,
+        target_count: report.target_count,
+        netd_ready,
+        detail,
+        at_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+    });
     (outcome, report, runtime)
-}
-
-fn apply_projection(
-    projection: Result<&crate::runtime::PortsProjection, &crate::runtime::ProjectionFailure>,
-) -> (
-    PhaseOutcome,
-    PortsFamilyReport,
-    String,
-    vpnhide_core_rpc::PortsRuntime,
-) {
-    match projection {
-        Ok(prepared) => {
-            let (outcome, report, detail) = summarize(prepared.apply());
-            let runtime = prepared.delivery(&report);
-            (outcome, report, detail, runtime)
-        }
-        Err(error) => (
-            PhaseOutcome::FailedKnown,
-            PortsFamilyReport {
-                ipv4: FamilyApplyOutcome::NotAttempted,
-                ipv6: FamilyApplyOutcome::NotAttempted,
-                target_count: 0,
-            },
-            error.detail.clone(),
-            vpnhide_core_rpc::PortsRuntime::both(vpnhide_core_rpc::ApplyState::Unavailable(
-                error.reason,
-            )),
-        ),
-    }
 }
 
 /// netd rebuilds its baseline chains during boot. Wait (at most `max` seconds) until
@@ -797,7 +762,12 @@ fi
         ipv6_fail_stubs(dir.as_path());
         let marker = dir.as_path().join("owner");
 
-        let (outcome, report) = run_ports_phase(&CanonicalConfig::default());
+        let projection = crate::runtime::PortsProjection::resolve(&CanonicalConfig::default());
+        let (outcome, report, _) = deliver(
+            projection.as_ref(),
+            vpnhide_core_rpc::PortsSource::Edit,
+            None,
+        );
 
         assert_eq!(outcome, PhaseOutcome::FailedKnown);
         assert_eq!(report.ipv4, FamilyApplyOutcome::Confirmed);
@@ -814,7 +784,12 @@ fi
         dual_ok_stubs(dir.as_path());
         let marker = dir.as_path().join("owner");
 
-        let (outcome, report) = run_ports_phase(&CanonicalConfig::default());
+        let projection = crate::runtime::PortsProjection::resolve(&CanonicalConfig::default());
+        let (outcome, report, _) = deliver(
+            projection.as_ref(),
+            vpnhide_core_rpc::PortsSource::Edit,
+            None,
+        );
 
         assert_eq!(outcome, PhaseOutcome::Confirmed);
         assert_eq!(report.ipv4, FamilyApplyOutcome::Confirmed);
@@ -849,11 +824,25 @@ fi
                 ..Default::default()
             },
         );
-        let (outcome, report, detail) = run_ports_phase_detailed(&cfg);
+        let projection = crate::runtime::PortsProjection::resolve(&cfg);
+        let (outcome, report, runtime) = deliver(
+            projection.as_ref(),
+            vpnhide_core_rpc::PortsSource::Edit,
+            None,
+        );
         assert_eq!(outcome, PhaseOutcome::FailedKnown);
         assert_eq!(report.ipv4, FamilyApplyOutcome::NotAttempted);
         assert_eq!(report.ipv6, FamilyApplyOutcome::NotAttempted);
-        assert!(detail.contains("UID dump unreadable"));
+        assert!(
+            resolve_uid_map(&crate::runtime::ProjectionInputs::new(&cfg))
+                .is_err_and(|message| message.contains("UID dump unreadable"))
+        );
+        assert_eq!(
+            runtime,
+            vpnhide_core_rpc::PortsRuntime::both(vpnhide_core_rpc::ApplyState::Unavailable(
+                vpnhide_core_rpc::ApplyError::PackageInventory
+            ))
+        );
         assert_eq!(fs::read_to_string(previous).unwrap(), "previous protection");
     }
 

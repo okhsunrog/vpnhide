@@ -193,7 +193,9 @@ the selected family and, for kernel control nodes, the observed device/inode.
 Ports uses separate digests of the projected IPv4 and IPv6 rules and the netd
 socket identity when observable. `PortsRuntime` also owns the last attempt's
 source, target count, netd readiness, log detail and time. Only the two family
-states determine delivery. A firewall update cannot republish startup Native
+states determine delivery. Save, boot and specialized commands share
+[one delivery path](../crates/core-daemon/src/ports.rs). Only specialized
+commands put the family report in an operation record. A firewall update cannot republish startup Native
 facts over a newer observation. A time or log change does not invalidate
 diagnostics. An unchanged confirmed family can be skipped
 when the other needs repair. If removing the final Ports target fails,

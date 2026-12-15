@@ -141,11 +141,6 @@ impl<'a> ProjectionInputs<'a> {
     }
 }
 
-pub(crate) struct ProjectionFailure {
-    pub reason: ApplyError,
-    pub detail: String,
-}
-
 pub(crate) struct PortsProjection {
     pub rules: PortsRuleset,
     pub previous: PortsRuntime,
@@ -153,20 +148,13 @@ pub(crate) struct PortsProjection {
     pub ipv6: PortsPolicyId,
 }
 impl PortsProjection {
-    pub fn resolve(candidate: &CanonicalConfig) -> Result<Self, ProjectionFailure> {
+    pub fn resolve(candidate: &CanonicalConfig) -> Result<Self, ApplyError> {
         Self::project(&ProjectionInputs::new(candidate))
     }
-    pub fn project(inputs: &ProjectionInputs<'_>) -> Result<Self, ProjectionFailure> {
+    pub fn project(inputs: &ProjectionInputs<'_>) -> Result<Self, ApplyError> {
         let packages =
-            crate::ports::resolve_uid_map(inputs).map_err(|detail| ProjectionFailure {
-                reason: ApplyError::PackageInventory,
-                detail,
-            })?;
-        let rules =
-            crate::ports::project(inputs, &packages).map_err(|detail| ProjectionFailure {
-                reason: ApplyError::Projection,
-                detail,
-            })?;
+            crate::ports::resolve_uid_map(inputs).map_err(|_| ApplyError::PackageInventory)?;
+        let rules = crate::ports::project(inputs, &packages).map_err(|_| ApplyError::Projection)?;
         Ok(Self::new(rules, netd_identity()))
     }
     fn new(rules: PortsRuleset, netd: Option<(u64, u64)>) -> Self {

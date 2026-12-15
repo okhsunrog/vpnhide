@@ -2576,16 +2576,13 @@ impl PhaseHook for JournalPhaseHook<'_> {
             let boot = crate::native_boot::transition::activate(prepared, self, epoch, explicit)
                 .inspect_err(|_| self.state.activation_interrupted())?;
             self.state.install_native_boot(boot.clone());
-            self.runner.install_startup(boot);
-            // Preserve the final attempt's typed rejection for phase attribution.
-            if let Some(result) = self
+            let rejected = self
                 .journal
                 .native_startup
                 .as_ref()
-                .and_then(|a| a.completed.clone())
-            {
-                self.runner.startup_rejected(result);
-            }
+                .and_then(|a| a.completed.as_ref())
+                .is_some_and(|result| result.rejection.is_some());
+            self.runner.install_startup(boot, rejected);
         }
         if phase == ConfigPhase::Cleanup
             && self

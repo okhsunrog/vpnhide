@@ -491,12 +491,11 @@ impl CoreState {
                     Some(Ok(projection))
                 }
                 Err(error)
-                    if refresh
-                        && prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
+                    if refresh && prior == PortsRuntime::both(ApplyState::Unavailable(error)) =>
                 {
                     None
                 }
-                Err(error) => Some(Err(error.reason)),
+                Err(error) => Some(Err(error)),
             }
         } else {
             None
