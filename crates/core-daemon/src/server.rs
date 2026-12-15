@@ -635,21 +635,30 @@ impl CoreState {
     fn publish_progress(&self, journal: &Journal) {
         let mut store = self.engine.store.lock().expect("config mutex");
         store.journal = journal.clone();
-        for entry in &journal.operations {
-            if entry.record.phases.iter().any(|phase| {
+        // Only the active command can advance intent or report delivery.
+        let active = journal
+            .operations
+            .iter()
+            .find(|e| e.record.settled.is_none());
+        if let Some(entry) = active
+            && entry.record.phases.iter().any(|phase| {
                 phase.phase == ConfigPhase::Persist && phase.outcome == PhaseOutcome::Confirmed
-            }) && let Some(admission) = &entry.admission
-                && admission.commit_revision > store.config_revision
-            {
-                store.config = if entry.command == Some(journal::CommandIntent::FullReset) {
-                    None
-                } else {
-                    entry.candidate.clone()
-                };
-                store.config_revision = admission.commit_revision;
-            }
+            })
+            && let Some(admission) = &entry.admission
+            && admission.commit_revision > store.config_revision
+        {
+            store.config = if entry.command == Some(journal::CommandIntent::FullReset) {
+                None
+            } else {
+                entry.candidate.clone()
+            };
+            store.config_revision = admission.commit_revision;
         }
-        self.publish_store(&store);
+        self.publish_store_with(&store, |snapshot| {
+            if let Some(entry) = active.filter(|e| !e.is_revocation_only_repair()) {
+                Self::publish_delivery(snapshot, &entry.record, entry.native_intent.as_ref());
+            }
+        });
     }
 
     fn freeze_storage_fault(&self, store: &ConfigStore, op: OperationId, error: &std::io::Error) {
@@ -698,7 +707,53 @@ impl CoreState {
             true
         });
     }
+    fn publish_delivery(
+        snapshot: &mut vpnhide_core_rpc::StateSnapshot,
+        record: &OperationRecord,
+        intent: Option<&journal::NativeIntent>,
+    ) {
+        for phase in &record.phases {
+            if phase.outcome == PhaseOutcome::NotAttempted
+                || !matches!(
+                    phase.phase,
+                    ConfigPhase::Native | ConfigPhase::Ports | ConfigPhase::Secret
+                )
+            {
+                continue;
+            }
+            if phase.phase == ConfigPhase::Native {
+                crate::native_status::publish_delivery(
+                    &mut snapshot.native_view,
+                    record.op,
+                    snapshot.config_revision,
+                    phase.outcome,
+                    intent,
+                );
+                if phase.outcome != PhaseOutcome::Confirmed {
+                    snapshot.backend.applied = None;
+                }
+            }
+            snapshot.apply_evidence.retain(|e| e.phase != phase.phase);
+            snapshot
+                .apply_evidence
+                .push(vpnhide_core_rpc::ApplyEvidence {
+                    phase: phase.phase,
+                    desired_revision: snapshot.config_revision,
+                    op: record.op,
+                    outcome: phase.outcome,
+                });
+        }
+    }
+
     fn publish_store(&self, store: &ConfigStore) {
+        self.publish_store_with(store, |_| {});
+    }
+
+    fn publish_store_with(
+        &self,
+        store: &ConfigStore,
+        update: impl FnOnce(&mut vpnhide_core_rpc::StateSnapshot),
+    ) {
         self.publisher.update(|snapshot| {
             snapshot.backend_choice = Some(backend_choice::status(&store.journal));
             snapshot.maintenance = store
@@ -756,34 +811,7 @@ impl CoreState {
                     .as_ref()
                     .is_some_and(|work| work.blocks_runtime());
             snapshot.held_resources = store.journal.held_resources();
-            for entry in &store.journal.operations {
-                if entry.is_revocation_only_repair() {
-                    continue;
-                }
-                let revision = entry
-                    .admission
-                    .as_ref()
-                    .map_or(store.config_revision, |admission| admission.commit_revision);
-                for phase in &entry.record.phases {
-                    if matches!(
-                        phase.phase,
-                        ConfigPhase::Native | ConfigPhase::Ports | ConfigPhase::Secret
-                    ) && phase.outcome != PhaseOutcome::NotAttempted
-                    {
-                        snapshot
-                            .apply_evidence
-                            .retain(|evidence| evidence.phase != phase.phase);
-                        snapshot
-                            .apply_evidence
-                            .push(vpnhide_core_rpc::ApplyEvidence {
-                                phase: phase.phase,
-                                desired_revision: revision,
-                                op: entry.record.op,
-                                outcome: phase.outcome,
-                            });
-                    }
-                }
-            }
+            update(snapshot);
             if store
                 .journal
                 .zygisk_revocation
@@ -800,17 +828,15 @@ impl CoreState {
                     .as_ref()
                     .expect("matching revoked grant")
                     .operation;
-                snapshot.apply_evidence.retain(|e| {
-                    e.phase != ConfigPhase::Native
-                        || (e.op != grant
-                            && !store
-                                .journal
-                                .get(e.op)
-                                .and_then(|entry| entry.native_intent.as_ref())
-                                .is_some_and(|intent| {
-                                    intent.backend == vpnhide_core_rpc::NativeBackend::Zygisk
-                                }))
-                });
+                if snapshot.native_view.delivery.as_ref().is_some_and(|d| {
+                    d.operation == grant
+                        || d.backend == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
+                }) {
+                    snapshot.native_view.delivery = None;
+                    snapshot
+                        .apply_evidence
+                        .retain(|e| e.phase != ConfigPhase::Native);
+                }
                 if snapshot.backend.applied == Some(vpnhide_core_rpc::NativeBackend::Zygisk) {
                     snapshot.backend.applied = None;
                 }
@@ -2450,6 +2476,8 @@ impl CoreState {
             settled: Some(outcome.settled),
             ports: ports_report.clone(),
         };
+        // Settlement may immediately prune this command, even with zero retention.
+        let intent = store.journal.get(op).and_then(|e| e.native_intent.clone());
         if let Some(journal_path) = &self.journal_path {
             let pending = store.journal.clone();
             let revision_for_journal = store.config_revision;
@@ -2545,25 +2573,8 @@ impl CoreState {
         }
 
         *self.engine.store.lock().expect("config mutex") = store.clone();
-        self.publish_store(&store);
-        let revision = store.config_revision;
-        // Publish while still owning the mutation lane so a later accepted edit
-        // cannot publish first and then be overwritten by this older snapshot.
-        self.publisher.update(|snapshot| {
-            if outcome.persisted {
-                snapshot.config = if spec.reset { None } else { Some(next) };
-                snapshot.config_revision = revision;
-            }
-            snapshot
-                .operations_in_flight
-                .retain(|running| *running != op);
-            snapshot.mutation_held = snapshot.storage_fault.is_some()
-                || store.journal.has_unknown()
-                || store
-                    .journal
-                    .replacement
-                    .as_ref()
-                    .is_some_and(|work| work.blocks_runtime());
+        self.publish_store_with(&store, |snapshot| {
+            Self::publish_delivery(snapshot, &record, intent.as_ref());
         });
         let native_ok = outcome
             .phases

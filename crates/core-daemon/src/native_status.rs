@@ -78,8 +78,7 @@ fn attempt_view(attempt: &NativeStartup) -> NativeAttemptView {
     }
 }
 
-/// Only this owner reads durable attempts and wire identities. Receipt pruning
-/// may make delivery identity unknown; it never erases desired required coverage.
+/// Startup ownership can outlive this worker. Delivery must come from a live apply.
 pub(crate) fn publish_journal(view: &mut NativeReadModel, journal: &Journal) {
     view.attempts = journal
         .native_attempts
@@ -87,36 +86,25 @@ pub(crate) fn publish_journal(view: &mut NativeReadModel, journal: &Journal) {
         .map(|history| attempt_view(&history.attempt))
         .chain(journal.native_startup.iter().map(attempt_view))
         .collect();
-    view.delivery = journal
-        .operations
-        .iter()
-        .rev()
-        .filter_map(|entry| {
-            let intent = entry.native_intent.as_ref();
-            let phase = entry
-                .record
-                .phases
-                .iter()
-                .find(|phase| phase.phase == ConfigPhase::Native)?;
-            // Ignore a skipped phase, but never skip a newer failed attempt merely
-            // because preparation failed before producing its wire intent.
-            if phase.outcome == PhaseOutcome::NotAttempted && intent.is_none() {
-                return None;
-            }
-            Some(NativeDeliveryView {
-                backend: intent.map(|intent| intent.backend),
-                operation: entry.record.op,
-                config_revision: entry
-                    .admission
-                    .as_ref()
-                    .map_or(0, |admission| admission.commit_revision),
-                outcome: phase.outcome,
-                wire_sha256: intent
-                    .map(|intent| format!("{:x}", Sha256::digest(intent.wire.as_bytes()))),
-            })
-        })
-        .next();
 }
+
+/// Record one live transition, independent of whether its receipt is retained.
+pub(crate) fn publish_delivery(
+    view: &mut NativeReadModel,
+    operation: OperationId,
+    config_revision: u64,
+    outcome: PhaseOutcome,
+    intent: Option<&crate::journal::NativeIntent>,
+) {
+    view.delivery = Some(NativeDeliveryView {
+        backend: intent.map(|i| i.backend),
+        operation,
+        config_revision,
+        outcome,
+        wire_sha256: intent.map(|i| format!("{:x}", Sha256::digest(i.wire.as_bytes()))),
+    });
+}
+
 fn family(backend: NativeBackend) -> NativeHookFamily {
     match backend {
         NativeBackend::Kmod => NativeHookFamily::Kmod,
@@ -583,43 +571,6 @@ mod tests {
         );
         assert!(!snapshot.native_view.process_coverage_complete);
     }
-    fn native_entry(
-        id: u64,
-        outcome: PhaseOutcome,
-        has_intent: bool,
-    ) -> crate::journal::JournalEntry {
-        crate::journal::JournalEntry {
-            maintenance: None,
-            maintenance_report: None,
-            command: None,
-            superseded_by: None,
-            superseded_phases: vec![],
-            finalized_unknown: false,
-            admission: Some(crate::journal::Admission {
-                from_revision: 7,
-                commit_revision: 7,
-                writes: vec![],
-            }),
-            base: BaseRef { revision: 7 },
-            edit: ConfigEdit::RepairActivation,
-            candidate: None,
-            native_intent: has_intent.then(|| crate::journal::NativeIntent {
-                backend: NativeBackend::Builtin,
-                wire: "frozen-wire".into(),
-                zygisk_module: None,
-                zygisk_authorization: None,
-            }),
-            record: OperationRecord {
-                op: OperationId(id),
-                phases: vec![PhaseRecord {
-                    phase: ConfigPhase::Native,
-                    outcome,
-                }],
-                settled: Some(outcome),
-                ports: None,
-            },
-        }
-    }
     #[test]
     fn failed_same_revision_repair_without_wire_never_revives_an_older_confirmed_delivery() {
         for outcome in [
@@ -628,14 +579,7 @@ mod tests {
             PhaseOutcome::Running,
         ] {
             let mut snapshot = state(NativeBackend::Builtin);
-            let journal = Journal {
-                operations: vec![
-                    native_entry(1, PhaseOutcome::Confirmed, true),
-                    native_entry(2, outcome, false),
-                ],
-                ..Default::default()
-            };
-            publish_journal(&mut snapshot.native_view, &journal);
+            publish_delivery(&mut snapshot.native_view, OperationId(2), 7, outcome, None);
             refresh(&mut snapshot);
             let delivery = snapshot.native_view.delivery.as_ref().unwrap();
             assert_eq!(delivery.operation, OperationId(2));
@@ -649,18 +593,18 @@ mod tests {
         }
     }
     #[test]
-    fn pruned_receipts_withdraw_delivery_proof_without_erasing_desired_required_hooks() {
+    fn pruning_receipts_preserves_current_worker_delivery_and_required_hooks() {
         let mut snapshot = state(NativeBackend::Builtin);
         refresh(&mut snapshot);
         let required = snapshot.native_view.required_hooks;
         publish_journal(&mut snapshot.native_view, &Journal::default());
         refresh(&mut snapshot);
         assert_eq!(snapshot.native_view.required_hooks, required);
-        assert_eq!(snapshot.native_view.delivery, None);
         assert_eq!(
-            snapshot.native_view.setup,
-            NativeSetupHealth::DeliveryUnknown
+            snapshot.native_view.delivery.unwrap().operation,
+            OperationId(3)
         );
+        assert_eq!(snapshot.native_view.setup, NativeSetupHealth::SetupReady);
     }
     #[test]
     fn observed_only_runtime_does_not_borrow_bundled_payload_provenance_from_a_previous_attempt() {

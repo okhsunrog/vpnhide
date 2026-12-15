@@ -1,6 +1,6 @@
 # Core architecture
 
-**Implementation reference** at `aafda94c`. Read the [architecture map](architecture.md)
+**Implementation reference.** Read the [architecture map](architecture.md)
 and [0006](rfcs/0006-core-state.md) before extending this implementation. The
 ordinary command journal still exists. Its planned retirement changes both
 the writer and its consumers. The [December snapshot](archive/2026-12-15-core-architecture.md)
@@ -72,8 +72,11 @@ degraded read-only state. Do not delete the journal as a recovery procedure.
 
 Current coupling to remove under 0006:
 
-- [Native delivery](../crates/core-daemon/src/native_status.rs) is derived from
-  recent Native phases. [Ports UI](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreDashboardData.kt)
+- [Native delivery](../crates/core-daemon/src/native_status.rs) and Ports evidence
+  now come from live phase progress and completion within one worker epoch.
+  Restart retains command lookup and ownership but starts without delivery
+  evidence. Pruning command history does not revoke a current apply.
+  [Ports UI](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreDashboardData.kt)
   matches a receipt to the entire config revision. The writer may reapply both
   channels on changes unrelated to either.
 - A retained uncertain Zygisk install can block ordinary edits and Repair.

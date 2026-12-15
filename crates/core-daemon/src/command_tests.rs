@@ -2295,7 +2295,6 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
     });
     applied.record.phases[0].outcome = PhaseOutcome::Confirmed;
     applied.record.settled = Some(PhaseOutcome::Confirmed);
-    stored.upsert(applied);
     config_file::write_atomic(
         &root.path().join("config.json"),
         &CanonicalConfig::default(),
@@ -2320,7 +2319,9 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
     }
     state.publish_native_boot(Some(NativeBackend::Builtin));
     let store = state.engine.store.lock().unwrap().clone();
-    state.publish_store(&store);
+    state.publish_store_with(&store, |snapshot| {
+        CoreState::publish_delivery(snapshot, &applied.record, applied.native_intent.as_ref());
+    });
     let snapshot = state.snapshot();
     assert_eq!(snapshot.backend.applied, Some(NativeBackend::Builtin));
     assert!(
@@ -2392,5 +2393,36 @@ fn staged_family_waits_for_device_boot_and_survives_daemon_restart() {
         None,
         "missing managed bundle never substitutes another family"
     );
+    state.shutdown();
+}
+
+#[test]
+fn recovery_does_not_publish_a_previous_workers_delivery_as_current() {
+    let root = tempfile::tempdir().unwrap();
+    let config = CanonicalConfig::default();
+    config_file::write_atomic(&root.path().join("config.json"), &config).unwrap();
+    let mut stored = Journal {
+        issued_through: 2,
+        config_revision: 3,
+        ..Default::default()
+    };
+    for (op, phase) in [(1, ConfigPhase::Native), (2, ConfigPhase::Ports)] {
+        let mut entry = uncertain(op, phase, config.clone(), 3);
+        entry.finalized_unknown = false;
+        entry.record.phases[0].outcome = PhaseOutcome::Confirmed;
+        entry.record.settled = Some(PhaseOutcome::Confirmed);
+        stored.upsert(entry);
+    }
+    journal::write_atomic(&root.path().join("operations.json"), &stored).unwrap();
+    let state = load(root.path(), 22);
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.config_revision, 3);
+    assert_eq!(snapshot.operations.len(), 2);
+    assert!(
+        snapshot.apply_evidence.is_empty(),
+        "{:?}",
+        snapshot.apply_evidence
+    );
+    assert!(snapshot.native_view.delivery.is_none());
     state.shutdown();
 }
