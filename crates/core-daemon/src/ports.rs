@@ -226,21 +226,50 @@ pub fn wait_for_netd(max: std::time::Duration) -> bool {
     }
 }
 
-/// Lock for tests that mutate PATH / VPNHIDE_PORTS* (process-global).
 #[cfg(test)]
 pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
-    tests::PATH_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Run only the named test with private helpers and ownership markers.
+#[cfg(test)]
+pub(crate) fn isolated_fixture(use_dump: bool) -> Option<std::path::PathBuf> {
+    const ROOT: &str = "VPNHIDE_PORTS_TEST_ROOT";
+    if let Some(root) = std::env::var_os(ROOT) {
+        return Some(root.into());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut paths = vec![root.to_owned()];
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args([
+            "--exact",
+            std::thread::current().name().unwrap(),
+            "--nocapture",
+        ])
+        .env_clear()
+        .env("TMPDIR", root)
+        .env(ROOT, root)
+        .env("VPNHIDE_CORE_OWNER_DIR", root.join("native-owner"))
+        .env("VPNHIDE_PORTS_OWNER_MARKER", root.join("owner"))
+        .env("VPNHIDE_TEST_RULES", root.join("rules"))
+        .env(PORTS_ENV, "1")
+        .env("PATH", std::env::join_paths(paths).unwrap());
+    if use_dump {
+        child.env(PORTS_PM_DUMP_ENV, root.join("uids"));
+    }
+    assert!(child.status().unwrap().success());
+    None
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::Mutex;
     use std::{fs, path::Path};
-
-    // Host iptables stubs are process-global via PATH; serialize tests that mutate it.
-    pub(crate) static PATH_LOCK: Mutex<()> = Mutex::new(());
 
     fn write_stub_bin(dir: &Path, name: &str, script: &str) {
         let path = dir.join(name);
@@ -272,33 +301,13 @@ esac
         );
     }
 
-    fn ipv6_fail_stubs(dir: &Path) {
+    pub(crate) fn ipv6_fail_stubs(dir: &Path) {
         dual_ok_stubs(dir);
         write_stub_bin(
             dir,
             "ip6tables-restore",
             "#!/bin/sh\ncat >/dev/null; exit 1\n",
         );
-    }
-
-    fn with_path<R>(dir: &Path, f: impl FnOnce() -> R) -> R {
-        let _guard = PATH_LOCK.lock().unwrap();
-        // SAFETY: serialized by PATH_LOCK; restored below.
-        let old = std::env::var_os("PATH");
-        let new_path = format!(
-            "{}:{}",
-            dir.display(),
-            old.as_ref()
-                .map(|s| s.to_string_lossy())
-                .unwrap_or_default()
-        );
-        unsafe { std::env::set_var("PATH", &new_path) };
-        let out = f();
-        match old {
-            Some(v) => unsafe { std::env::set_var("PATH", v) },
-            None => unsafe { std::env::remove_var("PATH") },
-        }
-        out
     }
 
     #[test]
@@ -308,8 +317,10 @@ esac
             boot::{BootApplyStatus, reapply_ports},
         };
         use vpnhide_core_rpc::{AppConfig, ApplyError, ApplyState, PortsSource};
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
+        let Some(dir) = isolated_fixture(true) else {
+            return;
+        };
+        let root = dir.as_path();
         dual_ok_stubs(root);
         let marker = root.join("owner");
         let config = root.join("settings.json");
@@ -325,97 +336,86 @@ esac
         );
         config_file::write_atomic(&config, &cfg).unwrap();
         fs::write(&dump, "package:org.example.boot uid:10101\n").unwrap();
-        with_path(root, || {
-            // SAFETY: with_path serializes changes to the process environment.
-            unsafe {
-                std::env::set_var(PORTS_ENV, "1");
-                std::env::set_var(PORTS_PM_DUMP_ENV, &dump);
-                std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", &marker);
-            }
-            let load = |epoch| {
-                CoreState::load_with_journal(
-                    Publisher::new(epoch, Default::default()),
-                    config.clone(),
-                    Some(journal.clone()),
-                    None,
-                )
-                .unwrap()
-            };
-            let state = load(12);
-            let original = fs::read(&journal).unwrap();
-            // The startup scan saw no modules. A newer observation must survive
-            // a completely unrelated firewall publication.
-            let env = crate::native_boot::NativeEnv::from_env(Some(root.join("missing"))).unwrap();
-            state.install_native_boot(crate::native_boot::NativeBoot::no_backend(env, 12));
-            state.publisher.update(|s| {
-                s.runtime.native.observation.owner = vpnhide_core_rpc::ObservedOwner::Absent;
-                s.runtime.native.observation.installed = vec![vpnhide_core_rpc::NativeBackend::Kpm];
-            });
-            let observation = state.snapshot().runtime.native.observation;
-            let first = reapply_ports(&state, PortsSource::Boot, Some(true));
-            assert!(first.is_applied_ok() && first.op.is_none());
-            assert_eq!(state.snapshot().runtime.native.observation, observation);
-            let initial = state.snapshot().runtime.ports;
-            assert!(matches!(initial.ipv4, ApplyState::Applied(_)));
-            // netd may have flushed both chains without changing any input.
-            fs::remove_file(&marker).unwrap();
-            let retry = reapply_ports(&state, PortsSource::BootRetry, None);
-            assert!(retry.is_applied_ok() && retry.op.is_none() && marker.exists());
-            assert_eq!(
-                initial.last_attempt.as_ref().unwrap().source,
-                PortsSource::Boot
-            );
-            let retried = state.snapshot().runtime.ports;
-            assert_eq!(initial.ipv4, retried.ipv4);
-            assert_eq!(initial.ipv6, retried.ipv6);
-            assert_eq!(retried.last_attempt.unwrap().source, PortsSource::BootRetry);
-            // The delayed pass must resolve the new UID, not replay the first ruleset.
-            fs::write(&dump, "package:org.example.boot uid:10222\n").unwrap();
-            assert!(reapply_ports(&state, PortsSource::BootRetry, None).is_applied_ok());
-            let updated = state.snapshot().runtime.ports;
-            assert_ne!(updated.ipv4, initial.ipv4);
-            assert_ne!(updated.ipv6, initial.ipv6);
-            assert_eq!(fs::read(&journal).unwrap(), original);
-            assert!(state.snapshot().operations.is_empty());
-            state.shutdown();
-            let restarted = load(13);
-            assert_eq!(restarted.snapshot().runtime.ports, Default::default());
-            ipv6_fail_stubs(root);
-            let failed = reapply_ports(&restarted, PortsSource::Boot, Some(false));
-            assert_eq!(failed.status, BootApplyStatus::PortsIncomplete);
-            assert!(failed.op.is_none());
-            let partial = restarted.snapshot().runtime.ports;
-            assert_eq!(partial.ipv4, updated.ipv4);
-            assert_eq!(
-                partial.ipv6,
-                ApplyState::Failed(ApplyError::FirewallRejected)
-            );
-            fs::remove_file(&dump).unwrap();
-            fs::remove_file(&marker).unwrap();
-            let missing = reapply_ports(&restarted, PortsSource::BootRetry, None);
-            assert_eq!(missing.status, BootApplyStatus::PortsIncomplete);
-            assert_eq!(
-                restarted.snapshot().runtime.ports.ipv4,
-                ApplyState::Unavailable(ApplyError::PackageInventory)
-            );
-            assert!(!marker.exists());
-            assert_eq!(fs::read(&journal).unwrap(), original);
-            assert_eq!(config_file::read(&config).unwrap(), Some(cfg));
-            restarted.shutdown();
-            unsafe {
-                std::env::remove_var(PORTS_ENV);
-                std::env::remove_var(PORTS_PM_DUMP_ENV);
-                std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER");
-            }
+        let load = |epoch| {
+            CoreState::load_with_journal(
+                Publisher::new(epoch, Default::default()),
+                config.clone(),
+                Some(journal.clone()),
+                None,
+            )
+            .unwrap()
+        };
+        let state = load(12);
+        let original = fs::read(&journal).unwrap();
+        // The startup scan saw no modules. A newer observation must survive
+        // a completely unrelated firewall publication.
+        let env = crate::native_boot::NativeEnv::from_env(Some(root.join("missing"))).unwrap();
+        state.install_native_boot(crate::native_boot::NativeBoot::no_backend(env, 12));
+        state.publisher.update(|s| {
+            s.runtime.native.observation.owner = vpnhide_core_rpc::ObservedOwner::Absent;
+            s.runtime.native.observation.installed = vec![vpnhide_core_rpc::NativeBackend::Kpm];
         });
+        let observation = state.snapshot().runtime.native.observation;
+        let first = reapply_ports(&state, PortsSource::Boot, Some(true));
+        assert!(first.is_applied_ok() && first.op.is_none());
+        assert_eq!(state.snapshot().runtime.native.observation, observation);
+        let initial = state.snapshot().runtime.ports;
+        assert!(matches!(initial.ipv4, ApplyState::Applied(_)));
+        // netd may have flushed both chains without changing any input.
+        fs::remove_file(&marker).unwrap();
+        let retry = reapply_ports(&state, PortsSource::BootRetry, None);
+        assert!(retry.is_applied_ok() && retry.op.is_none() && marker.exists());
+        assert_eq!(
+            initial.last_attempt.as_ref().unwrap().source,
+            PortsSource::Boot
+        );
+        let retried = state.snapshot().runtime.ports;
+        assert_eq!(initial.ipv4, retried.ipv4);
+        assert_eq!(initial.ipv6, retried.ipv6);
+        assert_eq!(retried.last_attempt.unwrap().source, PortsSource::BootRetry);
+        // The delayed pass must resolve the new UID, not replay the first ruleset.
+        fs::write(&dump, "package:org.example.boot uid:10222\n").unwrap();
+        assert!(reapply_ports(&state, PortsSource::BootRetry, None).is_applied_ok());
+        let updated = state.snapshot().runtime.ports;
+        assert_ne!(updated.ipv4, initial.ipv4);
+        assert_ne!(updated.ipv6, initial.ipv6);
+        assert_eq!(fs::read(&journal).unwrap(), original);
+        assert!(state.snapshot().operations.is_empty());
+        state.shutdown();
+        let restarted = load(13);
+        assert_eq!(restarted.snapshot().runtime.ports, Default::default());
+        ipv6_fail_stubs(root);
+        let failed = reapply_ports(&restarted, PortsSource::Boot, Some(false));
+        assert_eq!(failed.status, BootApplyStatus::PortsIncomplete);
+        assert!(failed.op.is_none());
+        let partial = restarted.snapshot().runtime.ports;
+        assert_eq!(partial.ipv4, updated.ipv4);
+        assert_eq!(
+            partial.ipv6,
+            ApplyState::Failed(ApplyError::FirewallRejected)
+        );
+        fs::remove_file(&dump).unwrap();
+        fs::remove_file(&marker).unwrap();
+        let missing = reapply_ports(&restarted, PortsSource::BootRetry, None);
+        assert_eq!(missing.status, BootApplyStatus::PortsIncomplete);
+        assert_eq!(
+            restarted.snapshot().runtime.ports.ipv4,
+            ApplyState::Unavailable(ApplyError::PackageInventory)
+        );
+        assert!(!marker.exists());
+        assert_eq!(fs::read(&journal).unwrap(), original);
+        assert_eq!(config_file::read(&config).unwrap(), Some(cfg));
+        restarted.shutdown();
     }
 
     #[test]
     fn uid_replacement_and_single_family_loss_reconcile_without_a_save() {
         use crate::{CoreState, Publisher, config_file, runtime::Changes};
         use vpnhide_core_rpc::{AppConfig, ApplyError, ApplyState};
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
+        let Some(dir) = isolated_fixture(true) else {
+            return;
+        };
+        let root = dir.as_path();
         dual_ok_stubs(root);
         for (bin, family) in [("iptables-restore", "v4"), ("ip6tables-restore", "v6")] {
             write_stub_bin(
@@ -436,62 +436,49 @@ esac
         config_file::write_atomic(&file, &cfg).unwrap();
         let dump = root.join("uids");
         fs::write(&dump, "package:org.example.one uid:10101\n").unwrap();
-        with_path(root, || {
-            // SAFETY: with_path serializes the environment for this fixture.
-            unsafe {
-                std::env::set_var(PORTS_ENV, "1");
-                std::env::set_var(PORTS_PM_DUMP_ENV, &dump);
-                std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", root.join("owner"));
-            }
-            let state = CoreState::load(Publisher::new(44, Default::default()), file.clone(), None)
-                .unwrap();
-            let refresh = |changes| {
-                state
-                    .reconcile_observation(state.watch_input().unwrap(), changes)
-                    .unwrap()
-            };
-            let packages = || Changes {
-                packages: true,
-                ..Default::default()
-            };
-            refresh(packages());
-            let first = state.watch_input().unwrap();
-            let content = |name: &str| fs::read_to_string(root.join(name)).unwrap();
-            let v4 = content("v4");
-            let v6 = content("v6");
-            assert!(v4.contains("10101"));
-            refresh(packages());
-            assert_eq!(content("v4"), v4);
-            refresh(Changes {
-                ipv6: true,
-                ..Default::default()
-            });
-            assert_eq!(content("v4"), v4);
-            assert_eq!(content("v6"), v6.repeat(2));
-            fs::write(&dump, "package:org.example.one uid:10222\n").unwrap();
-            refresh(packages());
-            assert!(content("v4").contains("10222"));
-            assert!(content("v6").contains("10222"));
-            assert_ne!(first.runtime.ports, state.snapshot().runtime.ports);
-            assert!(state.reconcile_observation(first, packages()).is_err());
-            let installed = content("v4");
-            fs::remove_file(&dump).unwrap();
-            refresh(packages());
-            assert_eq!(content("v4"), installed);
-            assert_eq!(
-                state.snapshot().runtime.ports.ipv4,
-                ApplyState::Unavailable(ApplyError::PackageInventory)
-            );
-            assert_eq!(state.config_revision(), 1);
-            assert_eq!(state.snapshot().config, Some(cfg));
-            assert!(state.snapshot().operations.is_empty());
-            state.shutdown();
-            unsafe {
-                std::env::remove_var(PORTS_ENV);
-                std::env::remove_var(PORTS_PM_DUMP_ENV);
-                std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER");
-            }
+        let state =
+            CoreState::load(Publisher::new(44, Default::default()), file.clone(), None).unwrap();
+        let refresh = |changes| {
+            state
+                .reconcile_observation(state.watch_input().unwrap(), changes)
+                .unwrap()
+        };
+        let packages = || Changes {
+            packages: true,
+            ..Default::default()
+        };
+        refresh(packages());
+        let first = state.watch_input().unwrap();
+        let content = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+        let v4 = content("v4");
+        let v6 = content("v6");
+        assert!(v4.contains("10101"));
+        refresh(packages());
+        assert_eq!(content("v4"), v4);
+        refresh(Changes {
+            ipv6: true,
+            ..Default::default()
         });
+        assert_eq!(content("v4"), v4);
+        assert_eq!(content("v6"), v6.repeat(2));
+        fs::write(&dump, "package:org.example.one uid:10222\n").unwrap();
+        refresh(packages());
+        assert!(content("v4").contains("10222"));
+        assert!(content("v6").contains("10222"));
+        assert_ne!(first.runtime.ports, state.snapshot().runtime.ports);
+        assert!(state.reconcile_observation(first, packages()).is_err());
+        let installed = content("v4");
+        fs::remove_file(&dump).unwrap();
+        refresh(packages());
+        assert_eq!(content("v4"), installed);
+        assert_eq!(
+            state.snapshot().runtime.ports.ipv4,
+            ApplyState::Unavailable(ApplyError::PackageInventory)
+        );
+        assert_eq!(state.config_revision(), 1);
+        assert_eq!(state.snapshot().config, Some(cfg));
+        assert!(state.snapshot().operations.is_empty());
+        state.shutdown();
     }
 
     #[test]
@@ -507,32 +494,10 @@ esac
         };
         const STATUS: &str =
             "vpnhide 1 status\nbackend 0x4\nkver 0x60100\nhooks 0x3ff\nerror 0x0\n";
-        // Keep the fake package service out of unrelated tests in this process.
-        let Some(root) = std::env::var_os("VPNHIDE_UID_TEST_ROOT") else {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path();
-            let _guard = test_env_lock();
-            let mut paths = vec![root.to_owned()];
-            paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    std::thread::current().name().unwrap(),
-                    "--nocapture",
-                ])
-                .env("VPNHIDE_UID_TEST_ROOT", root)
-                .env("VPNHIDE_CORE_OWNER_DIR", root.join("native-owner"))
-                .env("VPNHIDE_PORTS_OWNER_MARKER", root.join("owner"))
-                .env(PORTS_ENV, "1")
-                .env_remove(PORTS_PM_DUMP_ENV)
-                .env("PATH", std::env::join_paths(paths).unwrap())
-                .status()
-                .unwrap();
-            drop(_guard);
-            assert!(status.success());
+        let Some(dir) = isolated_fixture(false) else {
             return;
         };
-        let root = Path::new(&root);
+        let root = dir.as_path();
         dual_ok_stubs(root);
         for (bin, family) in [("iptables-restore", "v4"), ("ip6tables-restore", "v6")] {
             write_stub_bin(
@@ -733,17 +698,13 @@ fi
 
     #[test]
     fn partial_ipv6_failure_reports_families_honestly() {
-        let dir = tempfile::tempdir().unwrap();
-        ipv6_fail_stubs(dir.path());
-        let marker = dir.path().join("ports_owned");
+        let Some(dir) = isolated_fixture(true) else {
+            return;
+        };
+        ipv6_fail_stubs(dir.as_path());
+        let marker = dir.as_path().join("owner");
 
-        let (outcome, report) = with_path(dir.path(), || {
-            // SAFETY: PATH_LOCK held by with_path.
-            unsafe { std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", &marker) };
-            let out = run_ports_phase(&CanonicalConfig::default());
-            unsafe { std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER") };
-            out
-        });
+        let (outcome, report) = run_ports_phase(&CanonicalConfig::default());
 
         assert_eq!(outcome, PhaseOutcome::FailedKnown);
         assert_eq!(report.ipv4, FamilyApplyOutcome::Confirmed);
@@ -754,16 +715,13 @@ fi
 
     #[test]
     fn both_families_ok_confirms() {
-        let dir = tempfile::tempdir().unwrap();
-        dual_ok_stubs(dir.path());
-        let marker = dir.path().join("ports_owned");
+        let Some(dir) = isolated_fixture(true) else {
+            return;
+        };
+        dual_ok_stubs(dir.as_path());
+        let marker = dir.as_path().join("owner");
 
-        let (outcome, report) = with_path(dir.path(), || {
-            unsafe { std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", &marker) };
-            let out = run_ports_phase(&CanonicalConfig::default());
-            unsafe { std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER") };
-            out
-        });
+        let (outcome, report) = run_ports_phase(&CanonicalConfig::default());
 
         assert_eq!(outcome, PhaseOutcome::Confirmed);
         assert_eq!(report.ipv4, FamilyApplyOutcome::Confirmed);
@@ -773,8 +731,10 @@ fi
 
     #[test]
     fn failed_uid_scan_never_dispatches_firewall_mutations() {
-        let dir = tempfile::tempdir().unwrap();
-        let previous = dir.path().join("rules");
+        let Some(dir) = isolated_fixture(true) else {
+            return;
+        };
+        let previous = dir.as_path().join("rules");
         fs::write(&previous, "previous protection").unwrap();
         for binary in [
             "iptables",
@@ -783,7 +743,7 @@ fi
             "ip6tables-restore",
         ] {
             write_stub_bin(
-                dir.path(),
+                dir.as_path(),
                 binary,
                 "#!/bin/sh\nprintf overwritten >\"$VPNHIDE_TEST_RULES\"\nexit 0\n",
             );
@@ -796,19 +756,7 @@ fi
                 ..Default::default()
             },
         );
-        let (outcome, report, detail) = with_path(dir.path(), || {
-            // SAFETY: process env is serialized by with_path's PATH_LOCK.
-            unsafe {
-                std::env::set_var(PORTS_PM_DUMP_ENV, dir.path().join("unreadable-pm"));
-                std::env::set_var("VPNHIDE_TEST_RULES", &previous);
-            }
-            let result = run_ports_phase_detailed(&cfg);
-            unsafe {
-                std::env::remove_var(PORTS_PM_DUMP_ENV);
-                std::env::remove_var("VPNHIDE_TEST_RULES");
-            }
-            result
-        });
+        let (outcome, report, detail) = run_ports_phase_detailed(&cfg);
         assert_eq!(outcome, PhaseOutcome::FailedKnown);
         assert_eq!(report.ipv4, FamilyApplyOutcome::NotAttempted);
         assert_eq!(report.ipv6, FamilyApplyOutcome::NotAttempted);
@@ -818,15 +766,15 @@ fi
 
     #[test]
     fn project_resolves_uids_from_pm_dump() {
-        let _guard = PATH_LOCK.lock().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let dump = dir.path().join("pm.txt");
+        let Some(dir) = isolated_fixture(true) else {
+            return;
+        };
+        let dump = dir.as_path().join("uids");
         fs::write(
             &dump,
             "package:com.example.app uid:10123\npackage:com.other uid:10456\n",
         )
         .unwrap();
-        unsafe { std::env::set_var(PORTS_PM_DUMP_ENV, &dump) };
 
         let mut cfg = CanonicalConfig::default();
         cfg.apps.insert(
@@ -842,6 +790,5 @@ fi
         assert_eq!(rules.target_count, 1);
         assert!(rules.ipv4.contains("10123"));
         assert!(!rules.ipv4.contains("10456"));
-        unsafe { std::env::remove_var(PORTS_PM_DUMP_ENV) };
     }
 }

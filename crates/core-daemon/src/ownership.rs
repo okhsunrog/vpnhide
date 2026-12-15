@@ -137,15 +137,11 @@ pub fn claim_before_native(backend: vpnhide_core_rpc::NativeBackend) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vpnhide_activator::PORTS_OWNER_MARKER_ENV;
     #[test]
     fn claim_and_is_owned_roundtrip() {
-        let _g = crate::ports::test_env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        unsafe {
-            std::env::set_var(CORE_OWNER_DIR_ENV, dir.path());
-            std::env::set_var(PORTS_OWNER_MARKER_ENV, dir.path().join("ports_owned"));
-        }
+        let Some(_) = crate::ports::isolated_fixture(false) else {
+            return;
+        };
         assert!(!is_owned(OwnedResource::Config));
         claim(OwnedResource::Config).unwrap();
         assert!(is_owned(OwnedResource::Config));
@@ -155,24 +151,19 @@ mod tests {
         assert!(is_owned(OwnedResource::Zygisk));
         claim(OwnedResource::Ports).unwrap();
         assert!(is_owned(OwnedResource::Ports));
-        unsafe {
-            std::env::remove_var(CORE_OWNER_DIR_ENV);
-            std::env::remove_var(PORTS_OWNER_MARKER_ENV);
-        }
     }
 
     #[test]
     fn adopt_claims_on_absent_and_present_not_unsupported() {
-        let _g = crate::ports::test_env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        unsafe { std::env::set_var(CORE_OWNER_DIR_ENV, dir.path()) };
-
-        let absent = dir.path().join("missing.json");
+        let Some(dir) = crate::ports::isolated_fixture(false) else {
+            return;
+        };
+        let absent = dir.join("missing.json");
         assert_eq!(adopt_config_on_start(&absent).unwrap(), ConfigLoad::Absent);
         assert!(is_owned(OwnedResource::Config));
         let _ = fs::remove_file(marker_path(OwnedResource::Config));
 
-        let present = dir.path().join("ok.json");
+        let present = dir.join("ok.json");
         fs::write(
             &present,
             r#"{"version":1,"debug":false,"apps":{},"settings":{}}"#,
@@ -185,7 +176,7 @@ mod tests {
         assert!(is_owned(OwnedResource::Config));
         let _ = fs::remove_file(marker_path(OwnedResource::Config));
 
-        let foreign = dir.path().join("v2.json");
+        let foreign = dir.join("v2.json");
         fs::write(&foreign, r#"{"version":99,"apps":{},"settings":{}}"#).unwrap();
         match adopt_config_on_start(&foreign).unwrap() {
             ConfigLoad::UnsupportedVersion { version: 99 } => {}
@@ -195,7 +186,5 @@ mod tests {
             !is_owned(OwnedResource::Config),
             "must not claim ownership of an uninterpretable file"
         );
-
-        unsafe { std::env::remove_var(CORE_OWNER_DIR_ENV) };
     }
 }

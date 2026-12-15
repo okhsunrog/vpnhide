@@ -3809,54 +3809,14 @@ mod tests {
     }
 
     #[tokio::test]
-    #[allow(clippy::await_holding_lock)]
     async fn ports_phase_reports_partial_families_on_record() {
-        use std::os::unix::fs::PermissionsExt;
-        let _guard = crate::ports::test_env_lock();
-
-        let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let write_stub = |name: &str, body: &str| {
-            let p = bin.join(name);
-            std::fs::write(&p, body).unwrap();
-            let mut perms = std::fs::metadata(&p).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&p, perms).unwrap();
+        let Some(bin) = crate::ports::isolated_fixture(true) else {
+            return;
         };
-        // IPv4 ok; IPv6 restore fails — honest partial.
-        let tables = r#"#!/bin/sh
-case "$*" in
-  *"-C OUTPUT"*) exit 1 ;;
-  *) exit 0 ;;
-esac
-"#;
-        write_stub("iptables", tables);
-        write_stub("ip6tables", tables);
-        write_stub("iptables-restore", "#!/bin/sh\ncat >/dev/null; exit 0\n");
-        write_stub("ip6tables-restore", "#!/bin/sh\ncat >/dev/null; exit 1\n");
-
-        let marker = dir.path().join("ports_owned");
-        let pm_dump = dir.path().join("pm.txt");
-        std::fs::write(&pm_dump, "package:com.example.app uid:10123\n").unwrap();
-        let old_path = std::env::var_os("PATH");
-        let new_path = format!(
-            "{}:{}",
-            bin.display(),
-            old_path
-                .as_ref()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        );
-        // SAFETY: PATH_LOCK held for this test.
-        unsafe {
-            std::env::set_var("PATH", &new_path);
-            std::env::set_var("VPNHIDE_PORTS", "1");
-            std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", &marker);
-            std::env::set_var("VPNHIDE_PORTS_PM_DUMP", &pm_dump);
-        }
-
-        let config_path = dir.path().join("cfg.json");
+        crate::ports::tests::ipv6_fail_stubs(&bin);
+        let marker = bin.join("owner");
+        std::fs::write(bin.join("uids"), "package:com.example.app uid:10123\n").unwrap();
+        let config_path = bin.join("cfg.json");
         let state = CoreState::load(
             Publisher::new(1, StateSnapshot::default()),
             config_path,
@@ -3950,16 +3910,6 @@ esac
         assert_eq!(result.ports, None);
         assert!(!marker.exists(), "unrelated edit must not rewrite Ports");
         assert_eq!(server.state.snapshot().runtime.ports, runtime);
-
-        unsafe {
-            std::env::remove_var("VPNHIDE_PORTS");
-            std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER");
-            std::env::remove_var("VPNHIDE_PORTS_PM_DUMP");
-            match old_path {
-                Some(v) => std::env::set_var("PATH", v),
-                None => std::env::remove_var("PATH"),
-            }
-        }
     }
 
     #[tokio::test]
