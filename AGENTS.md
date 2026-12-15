@@ -57,6 +57,10 @@ Monorepo for hiding VPN interfaces from selected Android apps. Runtime component
 
 ## Workflow rules
 
+- Follow the [RPC development policy](docs/development.md#rpc-during-local-development).
+  Group incompatible edits during a host-only series. Check compatibility
+  before separate installation or distribution. Do not bump RPC per edit.
+
 - Use `uv run` for Python, `uv add` and `cargo add` for dependencies. Prefer Rust
   edition 2024. For JS/TS use Vite+ (`vp` and `vpx`). Keep normal build caches.
   Use the designated disk-backed task directory for temporary artifacts.

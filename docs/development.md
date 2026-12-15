@@ -347,6 +347,23 @@ are not fixture entry points. Host process tests retain crash/delay hooks; Andro
 binaries compile those hooks out. These choices do not isolate arbitrary host OS access.
 See [IPC authorization](core-ipc-auth.md) for validation and preparation rules.
 
+## RPC during local development
+
+The current handshake requires equal APK and Core protocol numbers. Editing a
+file, running a build or committing an internal refactor does not require a
+new number. Keep both ends together during an unpublished host-only series.
+Build them from the same revision. Two intermediate snapshots can disagree
+on the wire even if their development numbers match.
+
+Before either end can be installed or distributed independently, compare the
+actual request, response and state contracts with the previous installable
+pair. If they cannot interoperate safely, advance the shared RPC generation
+once for the incompatible set and verify that a mixed pair refuses unsafe
+operations. Do not reuse a number already assigned to an incompatible
+installable build. Compatible changes need no bump. The public release
+sequence, storage formats and [future negotiation](rfcs/0009-release-and-compatibility.md#compatibility-boundaries)
+are separate decisions.
+
 ## Android application identity
 
 All build types, including `dev`, use main's application ID
