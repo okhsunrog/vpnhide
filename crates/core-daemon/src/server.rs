@@ -1296,17 +1296,6 @@ impl CoreState {
         store.journal.has_unknown()
     }
 
-    /// Only Native startup may require a durable authorization or load.
-    pub(crate) fn repair_native_at_boot(
-        &self,
-        op: OperationId,
-        base: BaseRef,
-    ) -> Result<Accepted, SubmitError> {
-        self.call_writer(move |state| {
-            state.execute_durable(op, base, DurableAction::DeliverNative, None, None)
-        })?
-    }
-
     /// Resolve current intent on the writer even for the delayed safety pass.
     /// netd can rebuild its chains without changing the rules or socket identity.
     pub(crate) fn apply_ports_at_boot(
@@ -1828,7 +1817,7 @@ impl CoreState {
         let edit = &action.take_edit();
         let lease = matches!(action, DurableAction::Capture { .. });
         let reset = matches!(action, DurableAction::FullReset);
-        let automatic = matches!(action, DurableAction::DeliverNative);
+        let automatic = matches!(action, DurableAction::AuthorizeNative);
         if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
             return Err(SubmitError::Unavailable);
         }

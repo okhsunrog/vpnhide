@@ -1330,13 +1330,12 @@ fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
                     && !held.contains(&resource)
                     && !(resource == ConfigPhase::Native && bits & 2 != 0);
                 assert_eq!(
-                    report.op.is_some(),
-                    allowed && resource == ConfigPhase::Native,
+                    report.op, None,
                     "bits={bits}, expired={expired}, {resource:?}: {report:?}"
                 );
                 if !allowed {
                     assert_eq!(report.status, crate::boot::BootApplyStatus::HeldUnknown);
-                } else if resource == ConfigPhase::Ports {
+                } else {
                     assert_eq!(report.status, crate::boot::BootApplyStatus::NoIntent);
                 }
                 // Host runtime writers are disabled: this checks real admission,
@@ -1345,10 +1344,8 @@ fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
                     assert_eq!(state.get_operation_record(old.op), Some(old));
                 }
                 let saved = journal::read(&root.path().join("operations.json")).unwrap();
-                if resource == ConfigPhase::Ports {
-                    assert_eq!(saved.issued_through, journal.issued_through);
-                    assert_eq!(saved.operations.len(), journal.operations.len());
-                }
+                assert_eq!(saved.issued_through, journal.issued_through);
+                assert_eq!(saved.operations.len(), journal.operations.len());
                 for old in &journal.operations {
                     assert_eq!(saved.get(old.record.op).unwrap().record, old.record);
                     assert!(
@@ -1512,6 +1509,74 @@ fn startup_env(root: &std::path::Path) -> crate::native_boot::NativeEnv {
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
         withdrawal: None,
         loader: None,
+    }
+}
+
+#[test]
+fn kernel_boot_reconciles_the_current_recipient_without_policy_receipts() {
+    use vpnhide_core_rpc::{ApplyError, ApplyState, NativeBackend};
+    let _env = crate::ports::test_env_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let env = startup_env(root);
+    let journal = root.join("operations.json");
+    let file = root.join("config.json");
+    let status = "vpnhide 1 status\nbackend 0x4\nkver 0x0\nhooks 0x3ff\nerror 0x0\n";
+    config_file::write_atomic(&file, &Default::default()).unwrap();
+    for epoch in [1, 2] {
+        std::fs::write(&env.ctl, status).unwrap();
+        let state = CoreState::load_with_journal(
+            Publisher::new(epoch, Default::default()),
+            file.clone(),
+            Some(journal.clone()),
+            Some(env.ctl.clone()),
+        )
+        .unwrap();
+        state.start_native_boot(env.clone(), epoch);
+        let before = fs::read(&journal).unwrap();
+        let startup_copy = fs::read(&env.state_file).unwrap();
+        assert!(
+            journal::read(&journal)
+                .unwrap()
+                .native_startup
+                .unwrap()
+                .completed
+                .is_some()
+        );
+        assert_eq!(state.snapshot().runtime.native.policy, ApplyState::Unknown);
+        let delivered = crate::boot::reapply_native(&state);
+        assert!(delivered.is_applied_ok(), "{delivered:?}");
+        assert_eq!(delivered.op, None);
+        let confirmed = state.snapshot().runtime.native.policy;
+        assert!(
+            matches!(confirmed, ApplyState::Applied(id) if id.backend == NativeBackend::Builtin)
+        );
+        assert!(
+            fs::read_to_string(&env.ctl)
+                .unwrap()
+                .starts_with("vpnhide 2 config\n")
+        );
+
+        // An identical recipient should get no second write. A new inode
+        // belongs to a different owner here and must be checked before use.
+        fs::write(&env.ctl, status).unwrap();
+        assert!(crate::boot::reapply_native(&state).is_applied_ok());
+        assert_eq!(fs::read_to_string(&env.ctl).unwrap(), status);
+        let other = status.replace("0x4", "0x1");
+        fs::write(root.join("other"), &other).unwrap();
+        fs::rename(root.join("other"), &env.ctl).unwrap();
+        let failure = crate::boot::reapply_native(&state);
+        assert!(!failure.is_applied_ok());
+        assert_eq!(failure.op, None);
+        assert_eq!(fs::read_to_string(&env.ctl).unwrap(), other);
+        assert_eq!(
+            state.snapshot().runtime.native.policy,
+            ApplyState::Failed(ApplyError::NativeRejected)
+        );
+        assert!(state.snapshot().operations.is_empty());
+        assert_eq!(fs::read(&journal).unwrap(), before);
+        assert_eq!(fs::read(&env.state_file).unwrap(), startup_copy);
+        state.shutdown();
     }
 }
 

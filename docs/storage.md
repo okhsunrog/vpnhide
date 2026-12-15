@@ -294,8 +294,9 @@ are assessed for actual applicability; coexisting payload files are not a confli
 Actual incompatible residents or unknown load effects stop unsafe progression.
 Current fresh Auto considers Builtin and kmod without an automatic family
 switch. See [0007](rfcs/0007-native-lifecycle.md) for the agreed changes.
-The private journal currently owns attempt and delivery evidence.
-`native_boot.json` is diagnostic output. See [Core](core-architecture.md)
+The private journal owns startup attempts and specialized recovery evidence.
+Runtime owns current policy delivery. `native_boot.json` records the startup
+decision for debugging. Ordinary delivery does not rewrite it. See [Core](core-architecture.md)
 and [module lifecycle](core-module-lifecycle.md).
 
 The main package carries one passive Zygisk pair. Explicit confirmed selection

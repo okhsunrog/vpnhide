@@ -6,7 +6,7 @@ use vpnhide_core_rpc::{ConfigToggle, LegacyImportMode};
 
 pub(super) enum DurableAction {
     Repair,
-    DeliverNative,
+    AuthorizeNative,
     PrepareSelfTargets {
         edit: ConfigEdit,
         persist_only: bool,
@@ -43,7 +43,7 @@ impl DurableAction {
     /// how pre-cutover Repair and capture records are recognized.
     pub(super) fn intent(&self) -> CommandIntent {
         match self {
-            Self::Repair | Self::DeliverNative | Self::Capture { .. } => CommandIntent::Edit,
+            Self::Repair | Self::AuthorizeNative | Self::Capture { .. } => CommandIntent::Edit,
             Self::PrepareSelfTargets { .. } => CommandIntent::PrepareSelfTargets,
             Self::SetSuperkey { remember, .. } => CommandIntent::SetSuperkey {
                 remember: *remember,
@@ -60,7 +60,7 @@ impl DurableAction {
 
     pub(super) fn take_edit(&mut self) -> ConfigEdit {
         match self {
-            Self::Repair | Self::DeliverNative | Self::CleanupLegacy => {
+            Self::Repair | Self::AuthorizeNative | Self::CleanupLegacy => {
                 ConfigEdit::RepairActivation
             }
             Self::Capture { enabled, .. } => ConfigEdit::Toggle {
@@ -102,7 +102,7 @@ impl DurableAction {
             | Self::CleanupLegacy => Some((ConfigPhase::Cleanup, RootEffect::DeleteLegacyConfig)),
             Self::FullReset => Some((ConfigPhase::Cleanup, RootEffect::FullReset)),
             Self::Repair
-            | Self::DeliverNative
+            | Self::AuthorizeNative
             | Self::PrepareSelfTargets { .. }
             | Self::Capture { .. }
             | Self::Import {
@@ -128,7 +128,7 @@ impl DurableAction {
         };
         match self {
             Self::CleanupLegacy => vec![Cleanup],
-            Self::DeliverNative => vec![Native],
+            Self::AuthorizeNative => vec![Native],
             Self::Repair => (readback || (!native && !ports))
                 .then_some(Persist)
                 .into_iter()
@@ -199,7 +199,7 @@ mod tests {
             [Persist, Native, Ports]
         );
         assert_eq!(
-            DurableAction::DeliverNative.phases(true, true, false, false),
+            DurableAction::AuthorizeNative.phases(true, true, false, false),
             [Native]
         );
     }

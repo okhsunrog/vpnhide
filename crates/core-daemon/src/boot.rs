@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use vpnhide_core_rpc::{BaseRef, OperationId, PhaseOutcome, PortsSource, SubmitError};
+use vpnhide_core_rpc::{ApplyState, NativePolicyId, OperationId, PortsSource, SubmitError};
 
 use crate::server::CoreState;
 
@@ -21,8 +21,8 @@ pub enum BootApplyStatus {
     HeldUnknown,
     /// The requested boot work completed.
     Applied,
-    /// Admitted but settled FailedKnown / Unknown / incomplete.
-    AppliedWithFailure { settled: PhaseOutcome },
+    /// Native status is kept in Runtime, even without an operation ID.
+    NativeIncomplete,
     /// At least one family was not confirmed. Typed details stay in Runtime.
     PortsIncomplete,
     /// Admission refused.
@@ -254,7 +254,6 @@ pub(crate) fn reapply_ports(
     source: PortsSource,
     ready: Option<bool>,
 ) -> BootApplyReport {
-    use vpnhide_core_rpc::ApplyState;
     let (status, detail) = match state.apply_ports_at_boot(source, ready) {
         Ok(None) => (BootApplyStatus::NoIntent, "no Ports work".to_owned()),
         Ok(Some(ports)) => {
@@ -293,76 +292,37 @@ pub(crate) fn reapply_ports(
     }
 }
 
+pub(crate) struct NativePass {
+    pub policy: ApplyState<NativePolicyId>,
+    pub op: Option<OperationId>,
+}
+
 pub(crate) fn reapply_native(state: &CoreState) -> BootApplyReport {
-    if !state.has_config() {
-        return BootApplyReport {
-            status: BootApplyStatus::NoIntent,
-            op: None,
-            detail: "no durable canonical config; boot apply skipped".into(),
-        };
-    }
-    let revision = state.config_revision();
-    let op = match state.issue_operation_id() {
-        Ok(op) => op,
-        Err(error) => {
-            return BootApplyReport {
-                status: BootApplyStatus::Refused {
-                    reason: format!("{error:?}"),
-                },
-                op: None,
-                detail: "could not allocate boot operation identity".into(),
+    let (status, op, detail) = match state.apply_native_at_boot() {
+        Ok(None) => (BootApplyStatus::NoIntent, None, "no Native work".into()),
+        Ok(Some(NativePass { policy, op })) => {
+            let status = match policy {
+                ApplyState::Applied(_) | ApplyState::RestartRequired { .. } => {
+                    BootApplyStatus::Applied
+                }
+                _ => BootApplyStatus::NativeIncomplete,
             };
+            (status, op, format!("Native error={:?}", policy.error()))
         }
-    };
-    match state.repair_native_at_boot(op, BaseRef { revision }) {
-        Ok(_) => {
-            let record = state.get_operation_record(op);
-            let settled = record
-                .as_ref()
-                .and_then(|r| r.settled)
-                .unwrap_or(PhaseOutcome::Unknown);
-            let phases = record
-                .as_ref()
-                .map(|r| {
-                    r.phases
-                        .iter()
-                        .map(|p| format!("{:?}={:?}", p.phase, p.outcome))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                })
-                .unwrap_or_default();
-            if settled == PhaseOutcome::Confirmed {
-                BootApplyReport {
-                    status: BootApplyStatus::Applied,
-                    op: Some(op),
-                    detail: format!("repair confirmed phases=[{phases}]"),
-                }
-            } else {
-                BootApplyReport {
-                    status: BootApplyStatus::AppliedWithFailure { settled },
-                    op: Some(op),
-                    detail: format!("repair settled={settled:?} phases=[{phases}]"),
-                }
-            }
-        }
-        Err(SubmitError::Unavailable) if state.has_unknown_hold() => BootApplyReport {
-            status: BootApplyStatus::HeldUnknown,
-            op: None,
-            detail: "boot repair depends on a held resource; explicit recovery required".into(),
-        },
-        Err(SubmitError::Unavailable) => BootApplyReport {
-            status: BootApplyStatus::NoIntent,
-            op: None,
-            detail: "RepairActivation unavailable (no config)".into(),
-        },
-        Err(e) => BootApplyReport {
-            status: BootApplyStatus::Refused {
-                reason: format!("{e:?}"),
+        Err(SubmitError::Busy) if state.has_unknown_hold() => (
+            BootApplyStatus::HeldUnknown,
+            None,
+            "Native depends on an unresolved resource".into(),
+        ),
+        Err(error) => (
+            BootApplyStatus::Refused {
+                reason: format!("{error:?}"),
             },
-            op: None,
-            detail: format!("boot repair refused: {e:?}"),
-        },
-    }
+            None,
+            "Native startup refused".into(),
+        ),
+    };
+    BootApplyReport { status, op, detail }
 }
 
 /// True when `VPNHIDE_BOOT_APPLY` is truthy (module service.sh sets this).

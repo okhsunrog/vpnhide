@@ -70,7 +70,6 @@ today's code does not establish a permanent durability requirement.
 
 | Adapter | Exit condition |
 |---|---|
-| Journaled Native delivery in the boot path | Reconcile an already running kernel recipient directly. Preserve unfinished loads, credentials, grant publication and ownership fences. |
 | Ordinary Repair and managed self-target command receipts | Route ordinary work through the writer's direct reconciliation path. Keep migration, ambiguous recovery and revocation evidence until their specific replacements pass. |
 | Full candidate copies in settled commands | Identify every restart, authority, deduplication and migration reader. Retain only the facts required for those readers. |
 | Separate backend fields, Native view and delivery evidence | Move runtime ownership into a single typed Native model. Derive wire and UI views from that model, including failures and restart scope. |
@@ -91,7 +90,8 @@ step. For each slice retire the old producers and their consumers together.
 | Field command retirement | Removed `CoreCommand::Edit`, client and FFI `submit_edit`, arbitrary boot edits, the Kotlin command wrapper and mock Save receipts. Keep the preview-only `CoreEdit` and the old disk reader. | Reject old Edit messages, exercise Save over a real socket, check explicit Import and Repair recovery. |
 | Editor conflicts | Removed the journal's field revision map and conflict floor, receipt pruning as an editor boundary, startup reconstruction of the field map and the unused operation map adapter. Keep a single bounded guard for the current epoch. | Merge disjoint edits, reject stale overlap, compact the index, read an old journal with outstanding work. |
 | Ports at boot | Removed the two boot operation IDs, receipt queries, journaled Ports repair plans and the no-writer placeholder operation. Save, boot and specialized commands share one Ports delivery function. | Both passes, forced reapply after netd resets, changed UID, unavailable inventory, partial failure, restart and retained holds. |
-| Specialized execution | Removed `CommandSpec`, `SubmitOptions`, `PlanKind`, caller-supplied phase lists, the effect vector and `execute_edit_opts`. Only [durable actions](crates/core-daemon/src/server/durable.rs) select phases. | Assert exact phase order for capture, cleanup, reset, credentials, explicit repair and automatic Native delivery. |
+| Native at boot | Removed automatic operation allocation, phase execution and terminal lookup for an already selected kernel backend. Startup still records ownership and load attempts. Only grant publication and pending authentication request a dedicated Native operation. | Check two worker epochs, identical delivery, changed control owner, retained and expired holds, no updates to startup evidence during policy delivery. |
+| Specialized execution | Removed `CommandSpec`, `SubmitOptions`, `PlanKind`, caller-supplied phase lists, the effect vector and `execute_edit_opts`. Only [durable actions](crates/core-daemon/src/server/durable.rs) select phases. | Assert exact phase order for capture, cleanup, reset, credentials, explicit recovery and Native authorization. |
 | Remaining journal consumers | Remove terminal lookup dependencies and retained candidate copies after migrating the specific recovery readers. | Keep explicit recovery for ownership, install, grants, credentials, cleanup, leases, reset and migration. Fault-test each replacement before deletion. |
 
 ## Diagnostic self-test simplification

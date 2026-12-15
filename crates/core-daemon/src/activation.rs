@@ -31,73 +31,115 @@ use vpnhide_protocol::{Status, parse_status_fields};
 
 use crate::config_file;
 
-/// Deliver `wire` to this boot's selected backend. The outcome is the phase outcome; the
-/// error text (when any) is what the published status reports.
-pub fn deliver_to_selected(
-    env: &crate::native_boot::NativeEnv,
-    backend: NativeBackend,
-    wire: &str,
-) -> (vpnhide_core_rpc::PhaseOutcome, Result<(), String>) {
-    deliver_with_authorization(env, backend, wire, None)
+/// A policy rejection is distinct from loss of the reply after dispatch.
+/// Only the recovery journal and legacy delivery view still need phase values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    Confirmed,
+    Rejected,
+    Uncertain,
 }
 
-pub fn deliver_with_authorization(
+impl Delivery {
+    pub fn phase(self) -> vpnhide_core_rpc::PhaseOutcome {
+        use vpnhide_core_rpc::PhaseOutcome;
+        match self {
+            Self::Confirmed => PhaseOutcome::Confirmed,
+            Self::Rejected => PhaseOutcome::FailedKnown,
+            Self::Uncertain => PhaseOutcome::Unknown,
+        }
+    }
+
+    pub fn policy(
+        self,
+        policy: vpnhide_core_rpc::NativePolicyId,
+    ) -> vpnhide_core_rpc::ApplyState<vpnhide_core_rpc::NativePolicyId> {
+        use vpnhide_core_rpc::{ApplyError, ApplyState};
+        match self {
+            Self::Confirmed => ApplyState::Applied(policy),
+            Self::Rejected => ApplyState::Failed(ApplyError::NativeRejected),
+            Self::Uncertain => ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown),
+        }
+    }
+}
+
+enum DeliveryError {
+    Rejected(String),
+    Uncertain(String),
+}
+
+pub(crate) fn deliver(
+    boot: &mut crate::native_boot::NativeBoot,
+    backend: NativeBackend,
+    wire: &str,
+    authorization: Option<&crate::journal::ZygiskAuthorizationIntent>,
+) -> Delivery {
+    if boot.selected() != Some(backend) {
+        return Delivery::Rejected;
+    }
+    if let Err(e) = crate::ownership::claim_before_native(backend) {
+        eprintln!("core: native ownership claim failed: {e}");
+    }
+    let (outcome, result) = match send_policy(&boot.env, backend, wire, authorization) {
+        Ok(()) => (Delivery::Confirmed, Ok(())),
+        Err(DeliveryError::Rejected(reason)) => (Delivery::Rejected, Err(reason)),
+        Err(DeliveryError::Uncertain(reason)) => (
+            Delivery::Uncertain,
+            Err(format!("outcome unknown: {reason}")),
+        ),
+    };
+    boot.record_delivery(result);
+    outcome
+}
+
+fn send_policy(
     env: &crate::native_boot::NativeEnv,
     backend: NativeBackend,
     wire: &str,
     authorization: Option<&crate::journal::ZygiskAuthorizationIntent>,
-) -> (vpnhide_core_rpc::PhaseOutcome, Result<(), String>) {
-    use vpnhide_core_rpc::PhaseOutcome;
-    let failed = |e: String| (PhaseOutcome::FailedKnown, Err(e));
+) -> Result<(), DeliveryError> {
+    use DeliveryError::{Rejected, Uncertain};
     if authorization.is_some() && backend != NativeBackend::Zygisk {
-        return failed("Zygisk authorization cannot accompany another backend".into());
+        return Err(Rejected(
+            "Zygisk authorization cannot accompany another backend".into(),
+        ));
     }
     match backend {
         NativeBackend::Kmod | NativeBackend::Builtin => {
-            match deliver_native(&env.ctl, backend, wire) {
-                Ok(()) => (PhaseOutcome::Confirmed, Ok(())),
-                Err(e) => failed(e),
-            }
+            deliver_native(&env.ctl, backend, wire).map_err(Rejected)
         }
         NativeBackend::Kpm => {
-            let Some(lock) = env.kpm_lock.as_deref() else {
-                return failed("KPM management is not enabled".into());
-            };
-            // Selection is fixed for the boot; a kernel backend that appeared since
-            // (manual insmod) would make two live hook sets, so refuse rather than add one.
+            let lock = env
+                .kpm_lock
+                .as_deref()
+                .ok_or_else(|| Rejected("KPM management is not enabled".into()))?;
             if let Ok(status) = read_status(&env.ctl) {
-                return failed(format!(
+                return Err(Rejected(format!(
                     "kernel backend 0x{:x} appeared after this boot's KPM selection",
                     status.backend
-                ));
+                )));
             }
-            let client = match vpnhide_activator::CoreKpm::connect(lock) {
-                Ok(Some(client)) => client,
-                Ok(None) => return failed("KernelPatch runtime is gone".into()),
-                Err(e) => return failed(e.to_string()),
-            };
-            match client.configure_once(&env.ctl, wire) {
-                Ok(()) => (PhaseOutcome::Confirmed, Ok(())),
-                Err(vpnhide_activator::KpmConfigError::BeforeDispatch(e)) => failed(e),
-                Err(vpnhide_activator::KpmConfigError::Unknown(e)) => {
-                    (PhaseOutcome::Unknown, Err(format!("outcome unknown: {e}")))
-                }
-            }
+            let client = vpnhide_activator::CoreKpm::connect(lock)
+                .map_err(|error| Rejected(error.to_string()))?
+                .ok_or_else(|| Rejected("KernelPatch runtime is gone".into()))?;
+            client
+                .configure_once(&env.ctl, wire)
+                .map_err(|error| match error {
+                    vpnhide_activator::KpmConfigError::BeforeDispatch(e) => Rejected(e),
+                    vpnhide_activator::KpmConfigError::Unknown(e) => Uncertain(e),
+                })
         }
         NativeBackend::Zygisk => {
-            let Some(dir) = env.module_dir(NativeBackend::Zygisk) else {
-                return failed("no Zygisk module directory".into());
-            };
-            let target = match crate::zygisk::ZygiskTarget::open(&dir) {
-                Ok(target) => target,
-                Err(e) => return failed(e),
-            };
-            if let Err(e) = crate::backend::check_zygisk_dispatch(&env.ctl) {
-                return failed(e);
-            }
+            let dir = env
+                .module_dir(NativeBackend::Zygisk)
+                .ok_or_else(|| Rejected("no Zygisk module directory".into()))?;
+            let target = crate::zygisk::ZygiskTarget::open(&dir).map_err(Rejected)?;
+            crate::backend::check_zygisk_dispatch(&env.ctl).map_err(Rejected)?;
             let result = if let Some(authorization) = authorization {
                 if target.identity().ok() != Some(authorization.directory_identity) {
-                    return failed("Zygisk recipient changed after durable admission".into());
+                    return Err(Rejected(
+                        "Zygisk recipient changed after durable admission".into(),
+                    ));
                 }
                 target.publish_authorized(&vpnhide_protocol::zygisk_activation::Authorization {
                     boot_id: authorization.boot_id.clone(),
@@ -107,13 +149,10 @@ pub fn deliver_with_authorization(
             } else {
                 target.publish(wire)
             };
-            match result {
-                Ok(()) => (PhaseOutcome::Confirmed, Ok(())),
-                Err(crate::zygisk::PublishError::BeforeWrite(e)) => failed(e),
-                Err(crate::zygisk::PublishError::Unknown(e)) => {
-                    (PhaseOutcome::Unknown, Err(format!("outcome unknown: {e}")))
-                }
-            }
+            result.map_err(|error| match error {
+                crate::zygisk::PublishError::BeforeWrite(e) => Rejected(e),
+                crate::zygisk::PublishError::Unknown(e) => Uncertain(e),
+            })
         }
     }
 }

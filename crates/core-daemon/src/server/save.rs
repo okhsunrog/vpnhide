@@ -1,23 +1,31 @@
 //! Ordinary field edits. A save has one caller and one direct reply. The
 //! canonical rename is its only commit point. Recovery reads the file afresh.
 use super::*;
-use crate::operation::PhaseRunner;
 use crate::runtime::{Inventory, PortsProjection};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, ConfigAppField, ConfigSetField, ConfigToggle, NativeBackend,
     NativePolicyId, PortsRuntime, SaveError, SaveRequest, SaveResult,
 };
 
+/// Limit each request to its own recipients. Boot must not touch the firewall
+/// before netd is ready, and observation never creates a Zygisk grant.
+enum Reconcile<'a> {
+    Save(Option<&'a ConfigEdit>),
+    Observed(&'a crate::runtime::Changes),
+    BootNative,
+}
+
 pub(super) enum NativePlan {
     Deliver(NativeBackend, String),
     Unavailable(ApplyError),
+    OverCapacity(vpnhide_core_rpc::NativeCapacityReport),
 }
 
 impl NativePlan {
     pub(super) fn wire(self) -> Option<(NativeBackend, String)> {
         match self {
             Self::Deliver(backend, wire) => Some((backend, wire)),
-            Self::Unavailable(_) => None,
+            Self::Unavailable(_) | Self::OverCapacity(_) => None,
         }
     }
 }
@@ -87,7 +95,7 @@ impl CoreState {
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
         let changed = current != next;
-        self.reconcile(next, changed.then_some(&edit), revision, None)
+        self.reconcile(next, revision, Reconcile::Save(changed.then_some(&edit)))
     }
 
     pub(crate) fn reconcile_observation(
@@ -163,7 +171,11 @@ impl CoreState {
             }
             let config = current.config.ok_or(SubmitError::Unavailable)?;
             state
-                .reconcile(config, None, current.config_revision, Some(&changes))
+                .reconcile(
+                    config,
+                    current.config_revision,
+                    Reconcile::Observed(&changes),
+                )
                 .map(|_| ())
         })?
     }
@@ -174,10 +186,9 @@ impl CoreState {
             .as_deref()
             .ok_or(SaveError::StorageUnavailable)?;
         crate::recovery::maybe_crash_for_test("save-before-write");
-        let runner = RealPhaseRunner::new(Some(path.to_owned()), None);
-        match runner.run(ConfigPhase::Persist, candidate) {
-            PhaseOutcome::Confirmed => {}
-            PhaseOutcome::Unknown => {
+        match config_file::commit(path, candidate) {
+            Ok(()) => {}
+            Err(error) if config_file::is_post_rename_error(&error) => {
                 if config_file::read(path).ok().flatten().as_ref() != Some(candidate)
                     || config_file::sync_after_rename(
                         path.parent().unwrap_or_else(|| std::path::Path::new(".")),
@@ -195,6 +206,61 @@ impl CoreState {
         }
         crate::recovery::maybe_crash_for_test("save-after-rename");
         Ok(())
+    }
+
+    /// Boot ownership and module-load recovery already ran. A running
+    /// kernel receiver needs only the current projection, just like a Save.
+    pub(crate) fn apply_native_at_boot(
+        &self,
+    ) -> Result<Option<crate::boot::NativePass>, SubmitError> {
+        use vpnhide_core_rpc::recovery::permits_boot_phase;
+        self.call_writer(|state| {
+            let snapshot = state.snapshot();
+            if snapshot.storage_fault.is_some() || snapshot.startup_error.is_some() {
+                return Err(SubmitError::Unavailable);
+            }
+            let Some(config) = snapshot.config else {
+                return Ok(None);
+            };
+            if snapshot.maintenance_guard.blocks_runtime()
+                || !permits_boot_phase(ConfigPhase::Native, &snapshot.held_resources)
+            {
+                return Err(SubmitError::Busy);
+            }
+            if !state.native_enabled() {
+                return Ok(None);
+            }
+            let authorization = state.native_handle().is_some_and(|handle| {
+                let boot = handle.lock().expect("native boot");
+                boot.pending_authentication() || boot.selected() == Some(NativeBackend::Zygisk)
+            });
+            let revision = snapshot.config_revision;
+            let op = if authorization {
+                let op = state.issue_operation_id_direct()?;
+                state.execute_durable(
+                    op,
+                    BaseRef { revision },
+                    DurableAction::AuthorizeNative,
+                    None,
+                    None,
+                )?;
+                Some(op)
+            } else {
+                state
+                    .reconcile(config, revision, Reconcile::BootNative)
+                    .map_err(|error| match error {
+                        SaveError::Refused(error) => error,
+                        SaveError::StorageUnavailable | SaveError::PersistenceUncertain => {
+                            SubmitError::Unavailable
+                        }
+                    })?;
+                None
+            };
+            Ok(Some(crate::boot::NativePass {
+                policy: state.snapshot().runtime.native.policy,
+                op,
+            }))
+        })?
     }
 
     /// A Save must fit both the current and any staged recipient. A
@@ -276,17 +342,21 @@ impl CoreState {
     fn reconcile(
         &self,
         next: CanonicalConfig,
-        commit: Option<&ConfigEdit>,
         mut revision: u64,
-        refresh: Option<&crate::runtime::Changes>,
+        cause: Reconcile<'_>,
     ) -> Result<SaveResult, SaveError> {
         let snapshot = self.snapshot();
+        let commit = match cause {
+            Reconcile::Save(edit) => edit,
+            _ => None,
+        };
+        let refresh = match cause {
+            Reconcile::Observed(changes) => Some(changes),
+            _ => None,
+        };
         let old = snapshot.config.as_ref().ok_or(SubmitError::Unavailable)?;
-        let mut runner =
-            RealPhaseRunner::new_with_ports(None, self.kmod_ctl_path.clone(), self.ports_enabled());
-        runner.native = self.native_handle();
-        let selected = runner
-            .native
+        let handle = self.native_handle();
+        let selected = handle
             .as_ref()
             .and_then(|n| n.lock().expect("native boot").selected());
         // Intent only matters when there is no recipient. A live receiver
@@ -310,11 +380,14 @@ impl CoreState {
         });
         let native = if refresh_native
             && self.native_enabled()
-            && (native_requested || selected.is_some())
+            && (native_requested || selected.is_some() || matches!(cause, Reconcile::BootNative))
         {
             let plan = match self.plan_native(&next, &inventory, native_requested) {
                 Ok(plan) => plan,
                 Err(err) if native_requested => return Err(err.into()),
+                Err(SubmitError::NativeCapacityExceeded(report)) => {
+                    NativePlan::OverCapacity(report)
+                }
                 Err(_) => NativePlan::Unavailable(ApplyError::Projection),
             };
             match &plan {
@@ -344,7 +417,9 @@ impl CoreState {
         let prior = snapshot.runtime.ports;
         let refresh_ports =
             refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6 || prior.waiting_for_packages());
-        let ports = if snapshot.held_resources.contains(&ConfigPhase::Ports) {
+        let ports = if matches!(cause, Reconcile::BootNative) {
+            None
+        } else if snapshot.held_resources.contains(&ConfigPhase::Ports) {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
@@ -420,7 +495,7 @@ impl CoreState {
                 Ok(projection) => {
                     let (_, _, runtime) = crate::ports::deliver(
                         Ok(&projection),
-                        runner.native.as_ref(),
+                        handle.as_ref(),
                         vpnhide_core_rpc::PortsSource::Edit,
                         None,
                     );
@@ -432,7 +507,7 @@ impl CoreState {
             status
         });
         let native = native.map(|plan| {
-            let status = self.reconcile_native(&mut runner, plan, &next, ticket, revision);
+            let status = self.reconcile_native(handle.as_ref(), plan, ticket, revision);
             self.publisher.update(|s| s.runtime.native.policy = status);
             self.snapshot().runtime.native.policy
         });
@@ -456,9 +531,8 @@ impl CoreState {
 
     fn reconcile_native(
         &self,
-        runner: &mut RealPhaseRunner,
+        handle: Option<&operation::NativeBootHandle>,
         plan: NativePlan,
-        next: &CanonicalConfig,
         ticket: u64,
         revision: u64,
     ) -> ApplyState<NativePolicyId> {
@@ -479,16 +553,23 @@ impl CoreState {
         if self.dispatch_fence.load(Ordering::SeqCst) != ticket {
             return ApplyState::Unavailable(ApplyError::DispatchCancelled);
         }
-        let Some(backend) = runner
-            .native
-            .as_ref()
-            .and_then(|n| n.lock().expect("native boot").selected())
-        else {
+        let Some(handle) = handle else {
+            return ApplyState::Unavailable(ApplyError::NativeUnavailable);
+        };
+        let Some(backend) = handle.lock().expect("native boot").selected() else {
             return ApplyState::Unavailable(ApplyError::NativeUnavailable);
         };
         let (owner, wire) = match plan {
             NativePlan::Deliver(owner, wire) => (owner, wire),
             NativePlan::Unavailable(reason) => return ApplyState::Unavailable(reason),
+            NativePlan::OverCapacity(report) => {
+                handle
+                    .lock()
+                    .expect("native boot")
+                    .record_capacity_exceeded(report);
+                self.publish_native_boot(None);
+                return ApplyState::Failed(ApplyError::Projection);
+            }
         };
         if owner != backend {
             return ApplyState::Unavailable(ApplyError::ReceiverChanged);
@@ -502,7 +583,7 @@ impl CoreState {
                 .execute_durable(
                     op,
                     BaseRef { revision },
-                    DurableAction::DeliverNative,
+                    DurableAction::AuthorizeNative,
                     None,
                     None,
                 )
@@ -512,11 +593,14 @@ impl CoreState {
             }
             return self.snapshot().runtime.native.policy;
         }
-        let (_, wire) = runner.native_wire.insert((backend, wire));
-        let policy = self.native_identity(backend, wire);
-        let outcome = runner.run(ConfigPhase::Native, next);
-        let (_, wire) = runner.native_wire.as_ref().expect("projected wire");
-        if self.native_identity(backend, wire) != policy {
+        let policy = self.native_identity(backend, &wire);
+        let outcome = crate::activation::deliver(
+            &mut handle.lock().expect("native boot"),
+            backend,
+            &wire,
+            None,
+        );
+        if self.native_identity(backend, &wire) != policy {
             return ApplyState::Uncertain(ApplyError::ReceiverChanged);
         }
         self.publisher.update(|s| {
@@ -524,12 +608,14 @@ impl CoreState {
                 &mut s.native_view,
                 None,
                 revision,
-                outcome,
-                Some((backend, wire)),
+                outcome.phase(),
+                Some((backend, &wire)),
             );
-            s.runtime.native.policy = crate::runtime::native_outcome(outcome, Some(policy));
+            s.runtime.native.policy = outcome.policy(policy);
         });
-        self.publish_native_boot((outcome == PhaseOutcome::Confirmed).then_some(backend));
+        self.publish_native_boot(
+            (outcome == crate::activation::Delivery::Confirmed).then_some(backend),
+        );
         self.snapshot().runtime.native.policy
     }
 }

@@ -448,14 +448,7 @@ impl PhaseRunner for RealPhaseRunner {
                             Err(_) => PhaseOutcome::FailedKnown,
                         };
                     }
-                    // Best-effort fence: host sandboxes may lack /data/adb. A
-                    // claim records inventory ownership; failure
-                    // must not block Persist itself.
-                    if let Err(e) = crate::ownership::claim(crate::ownership::OwnedResource::Config)
-                    {
-                        eprintln!("core: config ownership claim failed: {e}");
-                    }
-                    match config_file::write_atomic(path, candidate) {
+                    match config_file::commit(path, candidate) {
                         Ok(()) => PhaseOutcome::Confirmed,
                         Err(error) if config_file::is_post_rename_error(&error) => {
                             PhaseOutcome::Unknown
@@ -515,22 +508,16 @@ impl PhaseRunner for RealPhaseRunner {
                     _ => crate::activation::project_native_wire(candidate, backend),
                 };
                 match projected {
-                    Ok(wire) => {
-                        if let Err(e) = crate::ownership::claim_before_native(backend) {
-                            eprintln!("core: native ownership claim failed: {e}");
-                        }
-                        let (outcome, result) = crate::activation::deliver_with_authorization(
-                            &boot.env,
-                            backend,
-                            &wire,
-                            prepared
-                                .as_ref()
-                                .and_then(|result| result.as_ref().ok())
-                                .and_then(|intent| intent.zygisk_authorization.as_ref()),
-                        );
-                        boot.record_delivery(result);
-                        outcome
-                    }
+                    Ok(wire) => crate::activation::deliver(
+                        &mut boot,
+                        backend,
+                        &wire,
+                        prepared
+                            .as_ref()
+                            .and_then(|result| result.as_ref().ok())
+                            .and_then(|intent| intent.zygisk_authorization.as_ref()),
+                    )
+                    .phase(),
                     // Refused whole: nothing reaches the backend, which keeps its
                     // previous policy. Never a truncated, partial target set.
                     Err(crate::activation::ProjectionError::Capacity(report)) => {

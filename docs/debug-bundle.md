@@ -191,6 +191,10 @@ These reads do not run a suite or prove protection.
 | Network forensics | `network_addr`, `network_routes`, `network_rules`, `network_operstate`, `connectivity_dump`, `proc_net_*` |
 | Root/package inventory | `snapshot_shell_uid`, `app_scan_diagnostics`, and explicitly included `pm_packages`/`pm_users` |
 
+`core_native_boot` is the diagnostic copy of the startup decision. Check
+its boot ID. Later Native and Ports deliveries update live Runtime and leave
+this file alone. Use the typed Core fields for the current result.
+
 Builtin telemetry uses `kmod_state` with backend identity4; a historical
 `vpnhide_builtin` directory is not a separate current builtin runtime. Read the
 current [state map](state.md) and collector source for exact paths and lifetimes.

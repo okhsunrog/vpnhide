@@ -70,6 +70,15 @@ pub fn read(path: &Path) -> io::Result<Option<CanonicalConfig>> {
     }
 }
 
+/// Shared commit point for direct saves and operations with special recovery.
+/// The marker is best-effort inventory. Its absence cannot veto a config write.
+pub(crate) fn commit(path: &Path, config: &CanonicalConfig) -> io::Result<()> {
+    if let Err(error) = crate::ownership::claim(crate::ownership::OwnedResource::Config) {
+        eprintln!("core: config ownership claim failed: {error}");
+    }
+    write_atomic(path, config)
+}
+
 /// Serialize and write the config atomically (temp in the same dir → `rename`), mode `0640`.
 /// The rename is the commit point, so a reader (LSPosed, the activator, a restarting core)
 /// never sees a half-written file. Android publication requires `root:system` and

@@ -129,11 +129,10 @@ Successful resolution ends the retry. See [observation inputs](../crates/core-da
   without any editable payload. `Import` is the explicit broad replacement.
   The old journal entry format stays readable for recovery. The remaining
   [durable actions](../crates/core-daemon/src/server/durable.rs) define their
-  own plan. Explicit Repair can reapply Native and Ports. Automatic Native
-  delivery can only target Native. Reset finishes with cleanup, and credentials
-  keep the secret outside the journal. Ordinary field edits and the two boot
-  Ports passes never request a durable plan. Current Native startup, grants,
-  logging restoration and maintenance still have dedicated recovery needs.
+  own plan. Explicit Repair can reapply Native and Ports. Reset finishes with
+  cleanup, and credentials keep the secret outside the journal. Startup
+  ownership, loads, grants, pending authentication, logging restoration and
+  maintenance still have dedicated recovery needs.
 
 ### Save write cost
 
@@ -157,7 +156,14 @@ launches the worker with bounded restart policy. The worker takes singleton
 locks, loads state and supervises the [app socket](../crates/core-daemon/src/app_socket.rs).
 Startup waits for PackageManager, prepares the managed target, checks pending
 maintenance and native ownership, selects a backend and applies policy.
-The two Ports passes run on the writer without creating operations or
+[Automatic Native delivery](../crates/core-daemon/src/boot.rs) runs on the
+writer. For an already selected kernel recipient it uses the same policy
+comparison and dispatch as Save. It checks startup holds before making any
+changes. It neither allocates an operation nor reads a terminal receipt.
+Zygisk authorization and pending KPM authentication keep specialized recovery.
+The diagnostic startup file stays unchanged across ordinary policy deliveries.
+
+The two Ports passes also run on the writer without creating operations or
 looking up receipts. Both resolve current settings and package UIDs. As in
 [1.3.1](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/crates/activator/src/lifecycle.rs#L650-L680),
 the second pass runs after 30 seconds and forces both families because netd

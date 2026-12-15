@@ -934,7 +934,6 @@ impl NativeBoot {
             }
         };
         self.status.updated_at_ms = now_ms();
-        self.persist();
     }
 
     /// The config no longer fits the selected backend (Repair or boot delivery). Nothing
@@ -953,15 +952,15 @@ impl NativeBoot {
             report,
         };
         self.status.updated_at_ms = now_ms();
-        self.persist();
     }
 
     pub fn record_ports(&mut self, ports: PortsStatus) {
         self.status.ports = Some(ports);
         self.status.updated_at_ms = now_ms();
-        self.persist();
     }
 
+    /// Diagnostic copy of the startup decision only. Ordinary policy and
+    /// firewall outcomes live in the worker epoch.
     fn persist(&self) {
         let body = Persisted {
             status: self.status.clone(),
