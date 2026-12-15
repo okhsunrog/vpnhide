@@ -306,14 +306,24 @@ pub use vpnhide_native_policy::NativeHookFamily as NativeBackend;
 /// delivery can never manufacture an observation.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct NativeObservation {
-    pub runtime_conflict: bool,
-    pub observed_freshness: ObservationFreshness,
-    pub runtime_status: Option<NativeRuntimeStatus>,
-    pub observation_error: Option<String>,
-    /// A secondary inventory error can coexist with current kernel telemetry.
+    pub owner: ObservedOwner,
+    /// KPM can be unreadable while a current kernel owner is fully observable.
     pub kpm_observation_error: Option<String>,
-    pub active: Option<NativeBackend>,
     pub installed: Vec<NativeBackend>,
+}
+
+/// One observation must not simultaneously claim absence, a live identity
+/// and a conflicting status from another backend.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ObservedOwner {
+    #[default]
+    Never,
+    Absent,
+    Live(NativeRuntimeStatus),
+    KpmWithoutTelemetry,
+    KernelUnavailable(String),
+    KpmUnavailable,
+    Conflict,
 }
 
 /// How a selected native backend came to be running.
@@ -984,10 +994,13 @@ mod tests {
                             native: NativeRuntime {
                                 observation: NativeObservation {
                                     kpm_observation_error: Some("KPM inventory unavailable".into()),
-                                    observed_freshness: ObservationFreshness::Current,
-                                    active: Some(NativeBackend::Builtin),
+                                    owner: ObservedOwner::Live(NativeRuntimeStatus {
+                                        backend: NativeBackend::Builtin,
+                                        kernel_version: 1,
+                                        installed_hooks: 3,
+                                        status_error: 0,
+                                    }),
                                     installed: vec![NativeBackend::Builtin, NativeBackend::Zygisk],
-                                    ..Default::default()
                                 },
                                 boot: Some(sample_boot(sample_outcomes()[0].clone())),
                                 ..Default::default()

@@ -261,8 +261,7 @@ fn filesystem(snapshot: &StateSnapshot) -> NativeFilesystemSetup {
         };
     }
     let Some(installed) = observation
-        .runtime_status
-        .as_ref()
+        .status()
         .filter(|status| status.backend == backend)
         .map(|status| status.installed_hooks & Hook::FilesystemIfacePaths.bit() != 0)
     else {
@@ -311,9 +310,9 @@ impl crate::StateSnapshot {
             boot: native.boot.clone(),
             selected: native.selected().map(|backend| source_for(self, backend)),
             applied: native.applied(),
-            observation: obs.observed_freshness,
+            observation: obs.freshness(),
             observed: obs.current(),
-            observation_error: obs.observation_error.clone(),
+            observation_error: obs.error().map(str::to_owned),
             kpm_observation_error: obs.kpm_observation_error.clone(),
             attempts: native.attempts.clone(),
             delivery: native.delivery(),
@@ -321,10 +320,7 @@ impl crate::StateSnapshot {
             legacy_installed: obs.installed.clone(),
             ..Default::default()
         };
-        view.runtime = obs
-            .runtime_status
-            .clone()
-            .filter(|status| Some(status.backend) == view.observed);
+        view.runtime = obs.status().cloned();
         view.displayed = view
             .selected
             .clone()

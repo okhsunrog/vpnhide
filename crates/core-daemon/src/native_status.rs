@@ -183,9 +183,7 @@ mod tests {
         let required = desired_hooks(&config, backend);
         let mut native = selected_fixture(backend);
         native.observation = NativeObservation {
-            active: Some(backend),
-            observed_freshness: ObservationFreshness::Current,
-            runtime_status: Some(NativeRuntimeStatus {
+            owner: ObservedOwner::Live(NativeRuntimeStatus {
                 backend,
                 kernel_version: 0x60100,
                 installed_hooks: required,
@@ -209,6 +207,13 @@ mod tests {
             ..Default::default()
         }
     }
+    fn status_mut(snapshot: &mut StateSnapshot) -> &mut NativeRuntimeStatus {
+        let ObservedOwner::Live(status) = &mut snapshot.runtime.native.observation.owner else {
+            panic!("test requires a live receiver")
+        };
+        status
+    }
+
     #[test]
     fn current_state_joins_the_live_owner_and_observation_without_replaying_boot_history() {
         let mut native = NativeRuntime::default();
@@ -245,7 +250,7 @@ mod tests {
             matches!(native.state(), NativeState::Running(active) if active.implementation == selected)
         );
         native.observe(NativeObservation {
-            observed_freshness: ObservationFreshness::Current,
+            owner: ObservedOwner::Absent,
             ..Default::default()
         });
         assert_eq!(
@@ -254,7 +259,7 @@ mod tests {
         );
         assert_eq!(native.applied(), None);
         native.observe(NativeObservation {
-            active: Some(NativeBackend::Kpm),
+            owner: ObservedOwner::KpmWithoutTelemetry,
             ..native.observation.clone()
         });
         assert_eq!(
@@ -263,7 +268,12 @@ mod tests {
         );
         assert_eq!(native.applied(), None);
         native.observe(NativeObservation {
-            active: Some(NativeBackend::Builtin),
+            owner: ObservedOwner::Live(NativeRuntimeStatus {
+                backend: NativeBackend::Builtin,
+                kernel_version: 1,
+                installed_hooks: 1,
+                status_error: 0,
+            }),
             kpm_observation_error: Some("unreadable inventory".into()),
             ..native.observation.clone()
         });
@@ -321,14 +331,7 @@ mod tests {
         assert_eq!(view.missing_hooks, Some(0));
         assert!(!view.process_coverage_complete);
         let required = view.required_hooks;
-        snapshot
-            .runtime
-            .native
-            .observation
-            .runtime_status
-            .as_mut()
-            .unwrap()
-            .installed_hooks = 0;
+        status_mut(&mut snapshot).installed_hooks = 0;
         refresh(&mut snapshot);
         assert_eq!(snapshot.native_view().required_hooks, required);
         assert_eq!(
@@ -352,8 +355,8 @@ mod tests {
                         ApplyState::Failed(ApplyError::NativeRejected)
                 }
                 3 => {
-                    snapshot.runtime.native.observation.observed_freshness =
-                        ObservationFreshness::Unknown
+                    snapshot.runtime.native.observation.owner =
+                        ObservedOwner::KernelUnavailable("read failed".into())
                 }
                 4 => snapshot.runtime.native.receiver_mut().unwrap().policy = ApplyState::Unknown,
                 _ => {
@@ -372,14 +375,7 @@ mod tests {
     #[test]
     fn builtin_filesystem_is_policy_gated_and_missing_optional_coverage_is_not_hidden() {
         let mut snapshot = state(NativeBackend::Builtin);
-        snapshot
-            .runtime
-            .native
-            .observation
-            .runtime_status
-            .as_mut()
-            .unwrap()
-            .installed_hooks |= Hook::FilesystemIfacePaths.bit();
+        status_mut(&mut snapshot).installed_hooks |= Hook::FilesystemIfacePaths.bit();
         refresh(&mut snapshot);
         assert_eq!(
             snapshot.native_view().filesystem,
@@ -392,14 +388,7 @@ mod tests {
             .settings
             .optional_features
             .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
-        snapshot
-            .runtime
-            .native
-            .observation
-            .runtime_status
-            .as_mut()
-            .unwrap()
-            .installed_hooks &= !Hook::FilesystemIfacePaths.bit();
+        status_mut(&mut snapshot).installed_hooks &= !Hook::FilesystemIfacePaths.bit();
         refresh(&mut snapshot);
         assert_eq!(
             snapshot.native_view().setup,
@@ -417,8 +406,7 @@ mod tests {
     #[test]
     fn zygisk_publication_with_no_legacy_module_is_not_absence_or_global_hook_success() {
         let mut snapshot = state(NativeBackend::Zygisk);
-        snapshot.runtime.native.observation.active = None;
-        snapshot.runtime.native.observation.runtime_status = None;
+        snapshot.runtime.native.observation.owner = ObservedOwner::Absent;
         refresh(&mut snapshot);
         assert_eq!(
             snapshot.native_view().selected.as_ref().unwrap().backend,
@@ -505,15 +493,7 @@ mod tests {
     #[test]
     fn conflicting_observed_family_cannot_supply_selected_policy_coverage() {
         let mut snapshot = state(NativeBackend::Builtin);
-        snapshot.runtime.native.observation.active = Some(NativeBackend::Kpm);
-        snapshot
-            .runtime
-            .native
-            .observation
-            .runtime_status
-            .as_mut()
-            .unwrap()
-            .backend = NativeBackend::Kpm;
+        status_mut(&mut snapshot).backend = NativeBackend::Kpm;
         refresh(&mut snapshot);
         assert_eq!(
             snapshot.native_view().setup,

@@ -76,10 +76,7 @@ fn merge_backend_observation(
     observation: BackendObservation,
 ) -> bool {
     let mut observed = observation.status;
-    if current.observation.runtime_conflict
-        && !observation.conflict_excluded
-        && !observed.runtime_conflict
-    {
+    if current.observation.conflict() && !observation.conflict_excluded && !observed.conflict() {
         crate::backend::mark_runtime_conflict(&mut observed);
     }
     current.observe(observed)
@@ -146,7 +143,7 @@ mod tests {
         let mut native = vpnhide_core_rpc::NativeRuntime {
             boot: Some(boot.clone()),
             observation: NativeObservation {
-                active: Some(NativeBackend::Kpm),
+                owner: vpnhide_core_rpc::ObservedOwner::KpmWithoutTelemetry,
                 ..Default::default()
             },
             ..crate::native_status::selected_fixture(NativeBackend::Kpm)
@@ -154,15 +151,15 @@ mod tests {
         let observed = || BackendObservation {
             status: NativeObservation {
                 installed: vec![NativeBackend::Kpm],
-                observed_freshness: ObservationFreshness::Unknown,
+                owner: vpnhide_core_rpc::ObservedOwner::KpmUnavailable,
                 ..Default::default()
             },
             conflict_excluded: false,
         };
         assert!(merge_backend_observation(&mut native, observed()));
-        assert_eq!(native.observation.active, None);
+        assert_eq!(native.observation.current(), None);
         assert_eq!(
-            native.observation.observed_freshness,
+            native.observation.freshness(),
             ObservationFreshness::Unknown
         );
         assert!(!merge_backend_observation(&mut native, observed()));
@@ -173,13 +170,19 @@ mod tests {
 
     #[test]
     fn a_confirmed_conflict_requires_positive_evidence_to_clear() {
-        use vpnhide_core_rpc::{NativeBackend, NativeObservation, ObservationFreshness};
+        use vpnhide_core_rpc::{NativeBackend, NativeObservation};
         let mut current = vpnhide_core_rpc::NativeRuntime::default();
         crate::backend::mark_runtime_conflict(&mut current.observation);
         let observed = |error, conflict_excluded| BackendObservation {
             status: NativeObservation {
-                active: Some(NativeBackend::Builtin),
-                observed_freshness: ObservationFreshness::Current,
+                owner: vpnhide_core_rpc::ObservedOwner::Live(
+                    vpnhide_core_rpc::NativeRuntimeStatus {
+                        backend: NativeBackend::Builtin,
+                        kernel_version: 1,
+                        installed_hooks: 3,
+                        status_error: 0,
+                    },
+                ),
                 kpm_observation_error: error,
                 ..Default::default()
             },
@@ -189,13 +192,13 @@ mod tests {
             &mut current,
             observed(Some("KPM unreadable".into()), false)
         ));
-        assert!(current.observation.runtime_conflict);
-        assert_eq!(current.observation.active, None);
+        assert!(current.observation.conflict());
+        assert_eq!(current.observation.current(), None);
         assert!(merge_backend_observation(
             &mut current,
             observed(None, true)
         ));
-        assert!(!current.observation.runtime_conflict);
-        assert_eq!(current.observation.active, Some(NativeBackend::Builtin));
+        assert!(!current.observation.conflict());
+        assert_eq!(current.observation.current(), Some(NativeBackend::Builtin));
     }
 }

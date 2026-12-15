@@ -352,8 +352,7 @@ esac
             let env = crate::native_boot::NativeEnv::from_env(Some(root.join("missing"))).unwrap();
             state.install_native_boot(crate::native_boot::NativeBoot::no_backend(env, 12));
             state.publisher.update(|s| {
-                s.runtime.native.observation.observed_freshness =
-                    vpnhide_core_rpc::ObservationFreshness::Current;
+                s.runtime.native.observation.owner = vpnhide_core_rpc::ObservedOwner::Absent;
                 s.runtime.native.observation.installed = vec![vpnhide_core_rpc::NativeBackend::Kpm];
             });
             let observation = state.snapshot().runtime.native.observation;
@@ -618,16 +617,11 @@ fi
         boot.status.live = vec![backend];
         state.install_native_boot(boot);
         assert_eq!(
-            state
-                .snapshot()
-                .runtime
-                .native
-                .observation
-                .observed_freshness,
+            state.snapshot().runtime.native.observation.freshness(),
             ObservationFreshness::Never
         );
         let observed = crate::backend::detect(&ctl, root);
-        assert_eq!(observed.active, Some(backend));
+        assert_eq!(observed.current(), Some(backend));
         state
             .publisher
             .update(|s| s.runtime.native.observation = observed);
@@ -710,7 +704,7 @@ fi
         fs::write(&ctl, STATUS).unwrap();
         state.publisher.update(|s| {
             s.runtime.native.observation = vpnhide_core_rpc::NativeObservation {
-                observed_freshness: ObservationFreshness::Unknown,
+                owner: vpnhide_core_rpc::ObservedOwner::KernelUnavailable("offline".into()),
                 ..Default::default()
             };
         });

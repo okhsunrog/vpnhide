@@ -14,9 +14,7 @@
 use std::path::Path;
 
 use vpnhide_activator::{BUILTIN_BACKEND_ID, CoreKpm, KMOD_BACKEND_ID, KpmRuntimeObservation};
-use vpnhide_core_rpc::{
-    NativeBackend, NativeObservation, NativeRuntimeStatus, ObservationFreshness,
-};
+use vpnhide_core_rpc::{NativeBackend, NativeObservation, NativeRuntimeStatus, ObservedOwner};
 
 /// The production module root; each backend installs a directory (or artifact) under it.
 pub const MODULES_ROOT: &str = "/data/adb/modules";
@@ -51,30 +49,29 @@ fn combine_runtime(
     kpm: Option<KpmRuntimeObservation>,
 ) -> BackendObservation {
     use KpmRuntimeObservation::{Absent, Present, Unknown};
-    let kernel_absent =
-        kernel.observed_freshness == ObservationFreshness::Current && kernel.active.is_none();
+    let kernel_absent = matches!(kernel.owner, ObservedOwner::Absent);
     let conflict_excluded = kernel_absent || matches!(&kpm, Some(Absent));
     match kpm {
         None | Some(Absent) => {}
         Some(Unknown(detail)) => {
             if kernel_absent {
-                kernel.observed_freshness = ObservationFreshness::Unknown;
+                kernel.owner = ObservedOwner::KpmUnavailable;
             }
             kernel.kpm_observation_error = Some(detail);
         }
         Some(Present(status)) => {
-            if kernel.active.is_some() {
+            if kernel.current().is_some() {
                 mark_runtime_conflict(&mut kernel);
             }
             match status {
                 Ok(status) if kernel_absent => {
                     let status = runtime_status(NativeBackend::Kpm, status);
-                    set_runtime_observation(&mut kernel, Ok(Some(status)));
+                    kernel.owner = ObservedOwner::Live(status);
                 }
                 Ok(_) => {}
                 Err(detail) => {
                     if kernel_absent {
-                        kernel.active = Some(NativeBackend::Kpm);
+                        kernel.owner = ObservedOwner::KpmWithoutTelemetry;
                     }
                     kernel.kpm_observation_error = Some(detail);
                 }
@@ -88,8 +85,7 @@ fn combine_runtime(
 }
 
 pub(crate) fn mark_runtime_conflict(status: &mut NativeObservation) {
-    status.runtime_conflict = true;
-    set_runtime_observation(status, Err("conflicting kernel and KPM identities".into()));
+    status.owner = ObservedOwner::Conflict;
 }
 
 pub fn kernel_modules_from_env() -> Option<std::path::PathBuf> {
@@ -123,26 +119,6 @@ fn observe_kernel_status(ctl: &Path) -> Result<Option<NativeRuntimeStatus>, Stri
 fn observe_kernel(ctl: &Path) -> Result<Option<NativeBackend>, String> {
     observe_kernel_status(ctl).map(|status| status.map(|status| status.backend))
 }
-fn set_runtime_observation(
-    target: &mut NativeObservation,
-    observation: Result<Option<NativeRuntimeStatus>, String>,
-) {
-    match observation {
-        Ok(status) => {
-            target.observed_freshness = ObservationFreshness::Current;
-            target.active = status.as_ref().map(|status| status.backend);
-            target.runtime_status = status;
-            target.observation_error = None;
-        }
-        Err(error) => {
-            target.observed_freshness = ObservationFreshness::Unknown;
-            target.active = None;
-            target.runtime_status = None;
-            target.observation_error = Some(error);
-        }
-    }
-}
-
 /// Projection can wait for PackageManager. Recheck root facts immediately before
 /// publishing Zygisk so a newly live kernel/KPM owner prevents conflicting policy.
 pub fn check_zygisk_dispatch(ctl: &Path) -> Result<(), String> {
@@ -195,18 +171,22 @@ pub fn detect(ctl_path: &Path, modules_root: &Path) -> NativeObservation {
     .filter(|&b| modules_root.join(module_dir(b)).exists())
     .collect();
 
-    let mut status = NativeObservation {
+    NativeObservation {
         installed,
-        ..Default::default()
-    };
-    set_runtime_observation(&mut status, observed);
-    status
+        owner: match observed {
+            Ok(Some(status)) => ObservedOwner::Live(status),
+            Ok(None) => ObservedOwner::Absent,
+            Err(error) => ObservedOwner::KernelUnavailable(error),
+        },
+        kpm_observation_error: None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+    use vpnhide_core_rpc::ObservationFreshness;
 
     fn write_status(dir: &Path, backend_hex: &str) -> std::path::PathBuf {
         let path = dir.join("vpnhide_ctl");
@@ -234,9 +214,9 @@ mod tests {
             let observed =
                 combine_runtime(kernel.clone(), Some(KpmRuntimeObservation::Present(status)));
             assert!(!observed.conflict_excluded);
-            assert!(observed.status.runtime_conflict);
-            assert_eq!(observed.status.active, None);
-            assert_eq!(observed.status.runtime_status, None);
+            assert!(observed.status.conflict());
+            assert_eq!(observed.status.current(), None);
+            assert_eq!(observed.status.status(), None);
             let mut snapshot = vpnhide_core_rpc::StateSnapshot {
                 runtime: vpnhide_core_rpc::Runtime {
                     native: vpnhide_core_rpc::NativeRuntime {
@@ -263,25 +243,19 @@ mod tests {
         let unavailable = || Some(KpmRuntimeObservation::Unknown("unrecognized ABI".into()));
         let observed = combine_runtime(kernel.clone(), unavailable());
         assert!(!observed.conflict_excluded);
-        assert_eq!(
-            observed.status.observed_freshness,
-            ObservationFreshness::Current
-        );
-        assert_eq!(observed.status.runtime_status, kernel.runtime_status);
-        assert_eq!(observed.status.active, Some(NativeBackend::Builtin));
+        assert_eq!(observed.status.freshness(), ObservationFreshness::Current);
+        assert_eq!(observed.status.status(), kernel.status());
+        assert_eq!(observed.status.current(), Some(NativeBackend::Builtin));
         assert_eq!(
             observed.status.kpm_observation_error.as_deref(),
             Some("unrecognized ABI")
         );
-        assert!(!observed.status.runtime_conflict);
+        assert!(!observed.status.conflict());
 
         fs::remove_file(&ctl).unwrap();
         let observed = combine_runtime(detect(&ctl, dir.path()), unavailable());
-        assert_eq!(
-            observed.status.observed_freshness,
-            ObservationFreshness::Unknown
-        );
-        assert_eq!(observed.status.active, None);
+        assert_eq!(observed.status.freshness(), ObservationFreshness::Unknown);
+        assert_eq!(observed.status.current(), None);
     }
 
     #[test]
@@ -295,12 +269,9 @@ mod tests {
             ))),
         );
         assert!(observed.conflict_excluded);
-        assert_eq!(
-            observed.status.observed_freshness,
-            ObservationFreshness::Current
-        );
-        assert_eq!(observed.status.active, Some(NativeBackend::Kpm));
-        assert_eq!(observed.status.runtime_status, None);
+        assert_eq!(observed.status.freshness(), ObservationFreshness::Current);
+        assert_eq!(observed.status.current(), Some(NativeBackend::Kpm));
+        assert_eq!(observed.status.status(), None);
         assert_eq!(
             observed.status.kpm_observation_error.as_deref(),
             Some("no status adapter")
@@ -316,7 +287,7 @@ mod tests {
         fs::create_dir_all(modules.join("vpnhide_zygisk")).unwrap();
 
         let status = detect(&ctl, &modules);
-        assert_eq!(status.active, Some(NativeBackend::Builtin));
+        assert_eq!(status.current(), Some(NativeBackend::Builtin));
         assert_eq!(
             status.installed,
             vec![NativeBackend::Builtin, NativeBackend::Zygisk]
@@ -327,7 +298,7 @@ mod tests {
     fn absent_node_is_no_active_backend() {
         let dir = tempfile::tempdir().unwrap();
         let status = detect(&dir.path().join("nope"), &dir.path().join("modules"));
-        assert_eq!(status.active, None);
+        assert_eq!(status.current(), None);
         assert!(status.installed.is_empty());
     }
 
@@ -337,7 +308,8 @@ mod tests {
         let ctl = write_status(dir.path(), "99"); // unknown backend id
         let status = detect(&ctl, &dir.path().join("modules"));
         assert_eq!(
-            status.active, None,
+            status.current(),
+            None,
             "a foreign live backend is never mapped to ours"
         );
     }

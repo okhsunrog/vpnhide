@@ -136,7 +136,10 @@ on its own never binds a recipient. A pending record from disk cannot become
 a running start. A confirmed loss or conflict invalidates the affected
 delivery in the same publication, including attempts that reappear later with
 the same family name. An unavailable secondary KPM read does not withdraw a
-current kernel observation.
+current kernel observation. `ObservedOwner` distinguishes a missing owner, a
+complete live status, KPM inventory without telemetry, query errors and a
+conflict. A telemetry record owns its backend identity. A reader cannot pair
+one backend's hook mask with another backend's name.
 
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
 policy and receiver on the writer. Native uses a digest of the projected wire,

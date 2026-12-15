@@ -34,9 +34,40 @@ impl crate::NativeBootStatus {
 
 impl crate::NativeObservation {
     pub fn current(&self) -> Option<crate::NativeBackend> {
-        (self.observed_freshness == crate::ObservationFreshness::Current && !self.runtime_conflict)
-            .then_some(self.active)
-            .flatten()
+        use crate::ObservedOwner::*;
+        match &self.owner {
+            Live(status) => Some(status.backend),
+            KpmWithoutTelemetry => Some(crate::NativeBackend::Kpm),
+            Never | Absent | KernelUnavailable(_) | KpmUnavailable | Conflict => None,
+        }
+    }
+
+    pub fn status(&self) -> Option<&crate::NativeRuntimeStatus> {
+        match &self.owner {
+            crate::ObservedOwner::Live(status) => Some(status),
+            _ => None,
+        }
+    }
+
+    pub fn freshness(&self) -> crate::ObservationFreshness {
+        use crate::{ObservationFreshness as F, ObservedOwner::*};
+        match self.owner {
+            Never => F::Never,
+            Live(_) | KpmWithoutTelemetry | Absent => F::Current,
+            KernelUnavailable(_) | KpmUnavailable | Conflict => F::Unknown,
+        }
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        match &self.owner {
+            crate::ObservedOwner::KernelUnavailable(reason) => Some(reason),
+            crate::ObservedOwner::Conflict => Some("conflicting kernel and KPM identities"),
+            _ => None,
+        }
+    }
+
+    pub fn conflict(&self) -> bool {
+        matches!(self.owner, crate::ObservedOwner::Conflict)
     }
 }
 
@@ -145,7 +176,7 @@ impl NativeRuntime {
             NativeBackend, NativeBootOutcome as Boot, ObservationFreshness, ZygiskTargets,
         };
         use NativeState::*;
-        if self.observation.runtime_conflict {
+        if self.observation.conflict() {
             return Conflict(BackendConflict::MultipleOwners);
         }
         if let NativeBinding::Starting(backend) = self.binding {
@@ -169,8 +200,8 @@ impl NativeRuntime {
                     _ => {}
                 }
             } else {
-                match self.observation.observed_freshness {
-                    ObservationFreshness::Current if self.observation.active.is_none() => {
+                match self.observation.freshness() {
+                    ObservationFreshness::Current if self.observation.current().is_none() => {
                         return Inactive(InactiveReason::ReceiverLost);
                     }
                     ObservationFreshness::Unknown => return Unknown(ObservationProblem::Runtime),

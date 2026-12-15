@@ -270,7 +270,8 @@ async fn exercise(case: &str) {
         Policy::Published => {
             assert_eq!(boot.zygisk_targets, ZygiskTargets::Published, "{case}");
             assert_eq!(
-                published.snapshot.runtime.native.observation.active, None,
+                published.snapshot.runtime.native.observation.current(),
+                None,
                 "{case}: file publication does not prove injection"
             );
             let wire = fs::read_to_string(&policy).unwrap();

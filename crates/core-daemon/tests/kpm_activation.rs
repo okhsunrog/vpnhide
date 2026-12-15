@@ -414,8 +414,7 @@ async fn exercise(case: &str) {
                 .runtime
                 .native
                 .observation
-                .runtime_status
-                .as_ref()
+                .status()
                 .map(|s| s.backend),
             Some(NativeBackend::Kpm),
             "{case}"

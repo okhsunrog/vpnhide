@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 #[cfg(test)]
-use vpnhide_core_rpc::ObservationFreshness;
+use vpnhide_core_rpc::ObservedOwner;
 use vpnhide_diagnostic_model::*;
 use vpnhide_loader_ipc::image::{self, ProcessIdentity};
 
@@ -138,7 +138,6 @@ fn policy_digest(snapshot: &vpnhide_core_rpc::StateSnapshot) -> String {
 fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, String) {
     let native = &snapshot.runtime.native;
     let backend = &native.observation;
-    let active = backend.current();
     // KPM read errors are reported separately. They do not withdraw a current
     // kernel observation. A confirmed conflict does affect attribution.
     let boot = native.boot.as_ref().map(|boot| {
@@ -158,10 +157,7 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
         )
     });
     let runtime = (
-        backend.runtime_conflict,
-        backend.observed_freshness,
-        &backend.runtime_status,
-        &backend.observation_error,
+        &backend.owner,
         native.selected(),
         matches!(
             native.policy(),
@@ -169,7 +165,6 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
                 | vpnhide_core_rpc::ApplyState::RestartRequired { .. }
                 | vpnhide_core_rpc::ApplyState::Applying
         ),
-        active,
         &backend.installed,
         boot,
     );
@@ -426,7 +421,7 @@ impl Coordinator {
         if snapshot.startup_error.is_some()
             || snapshot.storage_fault.is_some()
             || snapshot.mutation_held
-            || snapshot.runtime.native.observation.runtime_conflict
+            || snapshot.runtime.native.observation.conflict()
             || !snapshot.operations_in_flight.is_empty()
             || snapshot.runtime.applying()
             || snapshot.config.is_none()
@@ -2146,32 +2141,33 @@ mod tests {
         assert!(state.snapshot().autonomous_diagnostics.unwrap().stale);
     }
     #[test]
-    fn clearing_an_unconfirmed_active_hint_preserves_the_diagnostic_context() {
+    fn stale_read_never_claims_an_active_owner_and_only_current_identity_changes_context() {
         let state = state();
         state.publisher.update(|s| {
-            s.runtime.native.observation.observed_freshness = ObservationFreshness::Unknown;
-            s.runtime.native.observation.observation_error =
-                Some("KPM inventory unavailable".into());
-            s.runtime.native.observation.active = Some(NativeBackend::Builtin);
+            s.runtime.native.observation.owner = ObservedOwner::KpmUnavailable;
+            s.runtime.native.observation.kpm_observation_error =
+                Some("unreadable inventory".into());
         });
         let before = fingerprint(&state, &state.snapshot());
-
-        state
-            .publisher
-            .update(|s| s.runtime.native.observation.active = None);
-        assert_eq!(fingerprint(&state, &state.snapshot()), before);
-
+        assert_eq!(state.snapshot().native_view().observed, None);
         state.publisher.update(|s| {
-            s.runtime.native.observation.active = Some(NativeBackend::Builtin);
-            s.runtime.native.observation.observed_freshness = ObservationFreshness::Current;
-            s.runtime.native.observation.observation_error = None;
+            s.runtime.native.observation.kpm_observation_error = Some("still unreadable".into())
+        });
+        assert_eq!(fingerprint(&state, &state.snapshot()), before);
+        state.publisher.update(|s| {
+            s.runtime.native.observation.owner =
+                ObservedOwner::Live(vpnhide_core_rpc::NativeRuntimeStatus {
+                    backend: NativeBackend::Builtin,
+                    kernel_version: 1,
+                    installed_hooks: 0x3ff,
+                    status_error: 0,
+                });
         });
         let current = fingerprint(&state, &state.snapshot());
         assert_ne!(current, before);
-
         state
             .publisher
-            .update(|s| s.runtime.native.observation.active = None);
+            .update(|s| s.runtime.native.observation.owner = ObservedOwner::Absent);
         assert_ne!(fingerprint(&state, &state.snapshot()), current);
     }
 
@@ -2257,10 +2253,8 @@ mod tests {
     fn kpm_observation_failure_keeps_builtin_context_but_conflict_blocks_admission() {
         let state = state();
         state.publisher.update(|s| {
-            s.runtime.native.observation.active = Some(NativeBackend::Builtin);
-            s.runtime.native.observation.observed_freshness = ObservationFreshness::Current;
-            s.runtime.native.observation.runtime_status =
-                Some(vpnhide_core_rpc::NativeRuntimeStatus {
+            s.runtime.native.observation.owner =
+                ObservedOwner::Live(vpnhide_core_rpc::NativeRuntimeStatus {
                     backend: NativeBackend::Builtin,
                     kernel_version: 1,
                     installed_hooks: 0x3ff,

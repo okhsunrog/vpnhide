@@ -151,7 +151,7 @@ fn project(config_arg: Option<String>) {
             .unwrap_or_else(|| Path::new(backend::MODULES_ROOT)),
         kpm_lock.as_deref(),
     );
-    let Some(runtime) = observed.status.runtime_status else {
+    let Some(runtime) = observed.status.status() else {
         eprintln!(
             "project: no compatible active native backend (kernel node: {})",
             ctl.display()
@@ -183,7 +183,8 @@ fn status(ctl: &str) {
     let observed = backend::detect(Path::new(ctl), Path::new(backend::MODULES_ROOT));
     println!(
         "active={:?} installed={:?}",
-        observed.active, observed.installed
+        observed.current(),
+        observed.installed
     );
 }
 
@@ -464,7 +465,7 @@ async fn dump(path: &str) {
             p.revision,
             p.snapshot.config.is_some(),
             p.snapshot.config.as_ref().map_or(0, |c| c.apps.len()),
-            p.snapshot.runtime.native.observation.active,
+            p.snapshot.runtime.native.observation.current(),
             p.snapshot.runtime.native.selected(),
             p.snapshot.runtime.native.applied(),
             p.snapshot.runtime.native.observation.installed,
