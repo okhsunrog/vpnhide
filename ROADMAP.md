@@ -55,6 +55,16 @@ reported VPN Hide loaded and the kernel module list contained no vpnhide_kmod.
 This verifies backend selection and delivery. See the [self-test results](#diagnostic-self-test-simplification)
 for the remaining KPM coverage gap.
 
+**Auto fallback, 16 December.** With KernelSU Next and KPatch-Next on the
+test Pixel, two isolated test builds dropped the first prepared file descriptor
+before loader dispatch. Core recorded the refusal, loaded the other family
+in the same boot and applied policy in both directions. Each transition passed
+two 22/22 runs. Restarting the worker preserved the attempt history and budget.
+The fault injection is absent from the source build. These tests cover
+pre-dispatch refusals. No signature rejection or ambiguous live load was
+induced on the device. Host and Linux ARM64 QEMU tests cover refusal evidence,
+persistence faults, late ownership changes and the two-attempt limit.
+
 Work on one end-to-end change at a time. Update the implementation reference
 as each change lands. The [open experiments](#open-experiments) can proceed
 independently when a suitable stand is available. Do not assume packaging B
