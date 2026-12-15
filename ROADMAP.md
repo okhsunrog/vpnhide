@@ -20,37 +20,28 @@ Versions here identify the baseline, not a compatibility rule for future release
 
 ### Where to resume
 
-The [review cases](docs/archive/2026-12-15-architecture-review.md) for stale
-delivery on restart and false Repair availability have host regressions. RPC50
-accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
-The host series also changes the reconciliation API. Check the combined
-wire changes once before installing either component separately, following
-the [development policy](docs/development.md#rpc-during-local-development).
-Host decoding confirmed a concrete incompatibility within unpublished RPC50.
-The `SaveResult` from `e864b395` lacks `settings_changed`, which the current
-decoder requires. Keep local builds paired and account for this break when
-assigning the next installable protocol number.
+The current [Core state](docs/rfcs/0006-core-state.md) cutover is closed.
+Keep reading journal schemas 1–23. Reopen state work for concrete failures.
+RPC50 accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
+The unpublished snapshot `e864b395` lacks `SaveResult.settings_changed` and
+cannot be mixed with this pair despite the same number. Follow the
+[development policy](docs/development.md#rpc-during-local-development)
+before separate distribution.
 
-An isolated ARM64 test of RPC49 on the Android slot passed three worker epochs with
-25 field Saves each, rejected stale epochs and a failed write in each epoch.
-A separate Ports test used a synthetic package inventory and firewall doubles.
-It exercised changed UIDs and a missing inventory on the phone. These tests
-did not install the new pair or change the system firewall.
-
-Keep intermediate architecture work on the host. After the cutover,
-verify the matching APK and Core together on the Android test slot, including
-a lost connection, managed Native hold and independent Ports. Do not clear the
-journal or install over an unknown owner to obtain a passing run.
-
-[Runtime](crates/core-rpc/src/runtime.rs) now owns Native policy and each Ports
-family. A host regression covers a missed UID change when PackageManager fails
-and returns a partial profile before it recovers. No second filesystem event,
-Save or journal update is needed. Qualify observed recipient changes, UID replacement and rule loss on a
-real Android setup. Measure the two bounded filter listings per observation
-with Ports targets and the cost of resolving UIDs at Save. Check whether
-device events can replace those reads. Finish retiring retained candidate
-consumers after qualifying their specialized replacements. Preserve current
-manager, grant, credential, logging and cleanup safeguards.
+**Android integration, 16 December.** Pixel 7 Pro, Android 17, KernelSU Next,
+bundled kmod, filesystem paths enabled. Debug APK `c0fdfb12` rejected a write
+against RPC47 without changing the file. The same APK worked with RPC50 Core
+`c0fdfb12` and `43ed9656` via full manager ZIPs with reboot. Checked worker
+executable hashes, journal 21 → 23, a Save with Native held and both Ports
+families applied, and boot recovery without clearing old operations.
+Two worker crashes recovered with the APK running and stopped. Killing the
+APK after persistence lost the reply and still left the requested policy
+applied. Removal and two reinstalls changed UIDs without another Save.
+Checked Native delivery digests against independently supplied package maps,
+kernel target counts and both firewall chains. A missing IPv6 rule was
+restored without an IPv4 rewrite. The self-test reported 22/22. This covers
+the tested kmod combination only. Signed distribution, live replacement,
+other managers and provider-specific tests remain separate.
 
 Work on one end-to-end change at a time. Update the implementation reference
 as each change lands. The [open experiments](#open-experiments) can proceed
@@ -59,7 +50,7 @@ or E is settled. Keep the 32-bit device experiment deferred.
 
 | Area | Current code | Next deliverable |
 |---|---|---|
-| [Core state](docs/rfcs/0006-core-state.md) | One writer, direct field Save, settled readback, typed per-recipient delivery, specialized receipts. | Complete recipient-based reconciliation and retire old command consumers. Check the transition on device. |
+| [Core state](docs/rfcs/0006-core-state.md) | One writer, direct field Save, settled readback, typed per-recipient delivery, specialized receipts. | Integration passed for the tested kmod pair. Keep specialized crash recovery and the historical reader. |
 | [Package settings](docs/config-coordinator.md) | Shared edits, role previews and UID capacity accounting. | Keep settings editable while a receiver is unavailable. Reconcile package/UID changes. Fix clearing an absent package in a draft ([377](https://github.com/okhsunrog/vpnhide/issues/377)). Preserve partial-profile selections. |
 | [Native selection](docs/rfcs/0007-native-lifecycle.md) | Auto considers Builtin and kmod. Manual choices exclude Builtin. The app shows a temporary Builtin override and preserves the preference. Startup attempts and ownership checks are durable. | Verify Builtin takeover on a real kernel change. Retain working kmod/KPM, allow eligible KPM in Auto, restrict fallback to established safe conditions. Explain automatic changes and KPM prerequisites. |
 | [KMI resolution](docs/rfcs/0001-automatic-gki-kmi-selection.md) | Signed catalog checks, passive evidence, isolated QEMU preflight. | Verify production resolution of ambiguous cases on final bytes. Do not treat the experimental oracle as production dispatch. |
@@ -135,8 +126,8 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 [0007](docs/rfcs/0007-native-lifecycle.md) governs new changes. Existing journal
 and manager safeguards remain necessary until their replacements are verified.
 Reproduced `ManagerOutcomeUnknown` followed by `Busy` on the test Pixel.
-The boot writer now handles an absent first installation after reboot. The underlying manager
-failure is unresolved. Capture a bounded non-secret cause, reconcile actual
+Verified recovery after a reboot with both runtime destinations absent.
+The original manager failure is unresolved. Capture a bounded non-secret cause, reconcile actual
 installation state and check that advertised recovery actions work. This is
 separate from the Magisk provider experiment.
 
