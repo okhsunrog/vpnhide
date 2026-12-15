@@ -35,7 +35,7 @@ impl BackendChoiceRecord {
 }
 
 pub(crate) fn validate_entries(journal: &super::Journal) -> bool {
-    use vpnhide_core_rpc::{ConfigEdit, ConfigPhase, PhaseOutcome};
+    use vpnhide_core_rpc::{ConfigPhase, PhaseOutcome};
     for entry in &journal.operations {
         if !crate::maintenance::zygisk_projection::install::valid_receipt(entry) {
             return false;
@@ -49,7 +49,7 @@ pub(crate) fn validate_entries(journal: &super::Journal) -> bool {
                     || a.commit_revision != entry.base.revision
                     || !a.writes.is_empty()
             })
-            || entry.edit.exact() != Some(&ConfigEdit::RepairActivation)
+            || !entry.valid_marker()
             || entry.candidate.is_some()
             || entry.native_intent.is_some()
             || entry.maintenance.is_some()
@@ -103,7 +103,7 @@ pub fn record_projection(
     base: vpnhide_core_rpc::BaseRef,
     work: &crate::maintenance::zygisk_projection::work::ProjectionWork,
 ) -> std::io::Result<()> {
-    use vpnhide_core_rpc::{ConfigEdit, ConfigPhase, OperationRecord, PhaseOutcome, PhaseRecord};
+    use vpnhide_core_rpc::{ConfigPhase, OperationRecord, PhaseOutcome, PhaseRecord};
     let invalid = || {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -192,7 +192,7 @@ pub fn record_projection(
         superseded_phases: vec![],
         finalized_unknown: work.outcome == PhaseOutcome::Unknown,
         base,
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: None,
         candidate: None,
         native_intent: None,
         record: OperationRecord {
@@ -216,7 +216,7 @@ pub fn record_withdrawal(
     base: vpnhide_core_rpc::BaseRef,
     work: &crate::maintenance::zygisk_projection::withdrawal::work::WithdrawalWork,
 ) -> std::io::Result<()> {
-    use vpnhide_core_rpc::{ConfigEdit, ConfigPhase, OperationRecord, PhaseOutcome, PhaseRecord};
+    use vpnhide_core_rpc::{ConfigPhase, OperationRecord, PhaseOutcome, PhaseRecord};
     let invalid = || {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -294,7 +294,7 @@ pub fn record_withdrawal(
         superseded_phases: vec![],
         finalized_unknown: work.outcome == PhaseOutcome::Unknown,
         base,
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: None,
         candidate: None,
         native_intent: None,
         record: OperationRecord {
@@ -390,7 +390,7 @@ mod tests {
                 superseded_phases: vec![],
                 finalized_unknown: false,
                 base: BaseRef { revision: 0 },
-                edit: ConfigEdit::RepairActivation.into(),
+                legacy_edit: Some(ConfigEdit::RepairActivation.into()),
                 candidate: None,
                 native_intent: None,
                 record: OperationRecord {

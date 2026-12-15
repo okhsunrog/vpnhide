@@ -1,7 +1,7 @@
 //! Private durable command journal.
 //!
 //! Separate from the LSPosed-facing canonical config file. This store preserves
-//! operation identity, original requests, phase progress, outcomes, and the
+//! operation identity, recovery inputs, phase progress, outcomes, and the
 //! config-revision counter across daemon restarts so recovery can fence
 //! unresolved work instead of inventing completion or replaying effects.
 //!
@@ -98,7 +98,9 @@ pub struct JournalEntry {
     #[serde(default)]
     pub finalized_unknown: bool,
     pub base: BaseRef,
-    pub edit: ReceiptValue<ConfigEdit>,
+    /// Only entries written by schemas 1–22 carry this historical input.
+    #[serde(default, rename = "edit", skip_serializing_if = "Option::is_none")]
+    pub legacy_edit: Option<ReceiptValue<ConfigEdit>>,
     /// Full while needed for recovery or a grant. A terminal fingerprint
     /// permits comparison only. Missing evidence cannot confirm a write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -112,8 +114,7 @@ pub struct JournalEntry {
 
 impl JournalEntry {
     pub(crate) fn is_revocation_only_repair(&self) -> bool {
-        self.command == Some(CommandIntent::Edit)
-            && self.edit.exact() == Some(&ConfigEdit::RepairActivation)
+        self.is_activation_recovery()
             && self.candidate.is_none()
             && self.native_intent.is_none()
             && self.record.phases.len() == 1
@@ -167,6 +168,13 @@ pub struct PendingPersist {
     pub reset: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CaptureChange {
+    Acquire,
+    Restore,
+    RetryRestore,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CommandIntent {
     AdoptInstallHandoff {
@@ -182,7 +190,18 @@ pub enum CommandIntent {
     StageCoreReplacement {
         request_sha256: String,
     },
+    /// Historical discriminator through schema 22.
     Edit,
+    RecoverActivation,
+    AuthorizeNative,
+    Capture {
+        enabled: bool,
+        change: CaptureChange,
+    },
+    ImportSettings {
+        cleanup_legacy: bool,
+        request_sha256: [u8; 32],
+    },
     SetSuperkey {
         remember: bool,
     },
@@ -1199,7 +1218,7 @@ pub fn read(path: &Path) -> io::Result<Journal> {
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "invalid compact command evidence",
+            "invalid command input for journal schema",
         ));
     }
     if !crate::maintenance::zygisk_projection::history::valid(&journal) {
@@ -1719,7 +1738,7 @@ pub(crate) fn admit_fixture(
         superseded_phases: vec![],
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: edit.into(),
+        legacy_edit: Some(edit.into()),
         candidate: Some(candidate.into()),
         native_intent: None,
         record: OperationRecord {
@@ -1889,7 +1908,7 @@ mod tests {
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 0 },
-            edit: edit_debug(true).into(),
+            legacy_edit: Some(edit_debug(true).into()),
             candidate: Some(
                 CanonicalConfig {
                     debug: true,
@@ -2121,7 +2140,7 @@ mod tests {
             entry.command = Some(CommandIntent::Import {
                 cleanup_legacy: false,
             });
-            entry.edit = edit.clone().into();
+            entry.legacy_edit = Some(edit.clone().into());
             entry.candidate = Some(actual.clone().into());
             old.upsert(entry);
         }
@@ -2139,10 +2158,16 @@ mod tests {
         assert_eq!(upgraded, reloaded);
         for id in 1..=8 {
             let entry = reloaded.get(OperationId(id)).unwrap();
-            assert!(entry.edit.matches(&edit));
-            assert!(!entry.edit.matches(&ConfigEdit::Replace {
-                config: actual.clone()
-            }));
+            assert!(entry.legacy_edit.as_ref().unwrap().matches(&edit));
+            assert!(
+                !entry
+                    .legacy_edit
+                    .as_ref()
+                    .unwrap()
+                    .matches(&ConfigEdit::Replace {
+                        config: actual.clone()
+                    })
+            );
             assert_eq!(entry.candidate(), None);
             assert!(entry.matches_candidate(Some(&actual)));
             assert!(!entry.matches_candidate(Some(&requested)));
@@ -2156,18 +2181,20 @@ mod tests {
         let mut entry = confirmed(1);
         entry.record.settled = None;
         entry.record.phases[0].outcome = PhaseOutcome::Running;
-        entry.edit = ConfigEdit::Replace {
-            config: entry.candidate().unwrap().clone(),
-        }
-        .into();
+        entry.legacy_edit = Some(
+            ConfigEdit::Replace {
+                config: entry.candidate().unwrap().clone(),
+            }
+            .into(),
+        );
         let mut pending = Journal::default();
         pending.upsert(entry);
         let mut next = pending.clone();
         let original = &pending.operations[0];
         let copy = &next.operations[0];
         assert!(std::ptr::eq(
-            original.edit.exact().unwrap(),
-            copy.edit.exact().unwrap()
+            original.legacy_edit.as_ref().unwrap().exact().unwrap(),
+            copy.legacy_edit.as_ref().unwrap().exact().unwrap()
         ));
         assert!(std::ptr::eq(
             original.candidate().unwrap(),
@@ -2184,10 +2211,43 @@ mod tests {
         done.record.settled = Some(PhaseOutcome::Confirmed);
         done.compact_inputs();
         assert!(done.candidate().is_none());
-        assert!(done.edit.exact().is_none());
+        assert!(done.legacy_edit.as_ref().unwrap().exact().is_none());
         assert_eq!(original.record.phases[0].outcome, PhaseOutcome::Running);
         assert!(original.candidate().is_some());
-        assert!(original.edit.exact().is_some());
+        assert!(original.legacy_edit.as_ref().unwrap().exact().is_some());
+    }
+
+    #[test]
+    fn legacy_and_current_recovery_evidence_cannot_be_mixed() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("operations.json");
+        let mut old = Journal {
+            version: 22,
+            ..Default::default()
+        };
+        let mut entry = confirmed(1);
+        entry.command = Some(CommandIntent::Edit);
+        entry.legacy_edit = Some(ConfigEdit::RepairActivation.into());
+        old.upsert(entry);
+        let mut raw = serde_json::to_value(old).unwrap();
+        let read_raw = |value: &serde_json::Value| {
+            fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+            read(&path)
+        };
+        assert!(read_raw(&raw).unwrap().operations[0].is_activation_recovery());
+        raw["operations"][0]["command"] = "RecoverActivation".into();
+        assert!(read_raw(&raw).is_err());
+        raw["version"] = JOURNAL_VERSION.into();
+        assert!(read_raw(&raw).is_err());
+        raw["operations"][0].as_object_mut().unwrap().remove("edit");
+        assert!(read_raw(&raw).unwrap().operations[0].is_activation_recovery());
+        raw["version"] = 22.into();
+        assert!(read_raw(&raw).is_err());
+        raw["version"] = JOURNAL_VERSION.into();
+        raw["operations"][0]["command"] = "AuthorizeNative".into();
+        assert!(!read_raw(&raw).unwrap().operations[0].is_activation_recovery());
+        raw["operations"][0]["command"] = "Edit".into();
+        assert!(read_raw(&raw).is_err());
     }
 
     #[test]
@@ -2237,7 +2297,7 @@ mod tests {
         let mut j = Journal::default();
         let mut e = confirmed(1);
         e.command = Some(CommandIntent::Edit);
-        e.edit = ConfigEdit::RepairActivation.into();
+        e.legacy_edit = Some(ConfigEdit::RepairActivation.into());
         e.record.phases[0].phase = ConfigPhase::Native;
         e.admission = Some(Admission {
             from_revision: 3,
@@ -2286,7 +2346,7 @@ mod tests {
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 1 },
-            edit: edit_debug(true).into(),
+            legacy_edit: Some(edit_debug(true).into()),
             candidate: Some(
                 CanonicalConfig {
                     debug: true,
@@ -2314,7 +2374,10 @@ mod tests {
         let e = j.get(OperationId(7)).unwrap();
         assert_eq!(e.record.phases[1].outcome, PhaseOutcome::Unknown);
         assert_eq!(e.record.settled, Some(PhaseOutcome::Unknown));
-        assert_eq!(e.edit.exact(), Some(&edit_debug(true)));
+        assert_eq!(
+            e.legacy_edit.as_ref().unwrap().exact(),
+            Some(&edit_debug(true))
+        );
     }
 
     #[test]
@@ -2341,10 +2404,12 @@ mod tests {
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 0 },
-            edit: ConfigEdit::Replace {
-                config: CanonicalConfig::default(),
-            }
-            .into(),
+            legacy_edit: Some(
+                ConfigEdit::Replace {
+                    config: CanonicalConfig::default(),
+                }
+                .into(),
+            ),
             candidate: Some(CanonicalConfig::default().into()),
             record: OperationRecord {
                 op: OperationId(99),
@@ -2386,7 +2451,10 @@ mod tests {
         reloaded.fence_unresolved();
         let e = reloaded.get(OperationId(1)).unwrap();
         assert_eq!(e.record.settled, Some(PhaseOutcome::Unknown));
-        assert_eq!(e.edit.exact(), Some(&edit_debug(true)));
+        assert_eq!(
+            e.legacy_edit.as_ref().unwrap().exact(),
+            Some(&edit_debug(true))
+        );
         assert!(
             e.record
                 .phases

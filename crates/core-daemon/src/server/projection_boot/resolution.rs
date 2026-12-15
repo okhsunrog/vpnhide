@@ -3,7 +3,7 @@
 use crate::journal::{Journal, projection_bootstrap::ProjectionBootstrap};
 use crate::native_boot::{NativeEnv, prepared::validate_bundle_binding_owned};
 use serde::{Deserialize, Serialize};
-use vpnhide_core_rpc::{ConfigEdit, ConfigPhase, OperationId, PhaseOutcome};
+use vpnhide_core_rpc::{ConfigPhase, OperationId, PhaseOutcome};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,8 +27,7 @@ impl BootstrapResolution {
             && match &self.withdrawal {
                 Some(readback) => readback.valid(self, journal),
                 None => journal.get(self.operation).is_some_and(|entry| {
-                    entry.command == Some(crate::journal::CommandIntent::Edit)
-                        && entry.edit.exact() == Some(&ConfigEdit::RepairActivation)
+                    entry.is_activation_recovery()
                         && entry
                             .record
                             .phases

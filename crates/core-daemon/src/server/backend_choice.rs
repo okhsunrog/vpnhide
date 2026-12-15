@@ -478,7 +478,7 @@ impl CoreState {
             superseded_phases: vec![],
             finalized_unknown: false,
             base,
-            edit: ConfigEdit::RepairActivation.into(),
+            legacy_edit: None,
             candidate: None,
             native_intent: None,
             record: OperationRecord {

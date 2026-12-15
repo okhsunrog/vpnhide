@@ -822,6 +822,10 @@ mod tests {
         recipient.image.descriptor.operation = 20;
         crate::journal::write_atomic(&path, &historical).unwrap();
         assert!(crate::journal::read(&path).is_err());
+        // The pre-23 backend choice carried a mandatory edit marker.
+        let op = journal.backend_choice.as_ref().unwrap().operation;
+        journal.get_mut(op).unwrap().legacy_edit =
+            Some(vpnhide_core_rpc::ConfigEdit::RepairActivation.into());
         journal.version = 17;
         crate::journal::write_atomic(&path, &journal).unwrap();
         assert!(crate::journal::read(&path).is_err());

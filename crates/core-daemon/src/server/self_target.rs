@@ -90,20 +90,29 @@ impl CoreState {
         }
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
-        let edit = ConfigEdit::Batch {
-            edits: config_edit::diff_fields(current, &next),
-        };
+        let mut writes = config_edit::changed_app_paths(current, &next);
+        let debug_changed = next.debug != current.debug;
+        if debug_changed {
+            writes.push(config_edit::toggle_path(
+                vpnhide_core_rpc::ConfigToggle::Debug,
+            ));
+        }
         self.engine
             .store
             .lock()
             .expect("config mutex")
             .edits
-            .check(base, snapshot.config_revision, &edit)?;
+            .check_paths(base, snapshot.config_revision, Some(&writes))?;
         let wait_for_startup = snapshot.runtime.native.selected().is_none();
         let cause = if boot || wait_for_startup || snapshot.maintenance_guard.blocks_runtime() {
-            Reconcile::PersistOnly(&edit)
+            Reconcile::PersistOnly(&writes)
         } else {
-            Reconcile::Save(Some(&edit))
+            Reconcile::Save {
+                writes: &writes,
+                native_requested: debug_changed
+                    || current.apps.get(APP_PACKAGE).map(|app| &app.native)
+                        != next.apps.get(APP_PACKAGE).map(|app| &app.native),
+            }
         };
         self.reconcile(next, snapshot.config_revision, cause)
             .map(Some)
@@ -178,13 +187,6 @@ impl CoreState {
             }
             apply(&current, candidate, ImportMode::Merge, APP_PACKAGE)
         };
-        let edit = if store.config.is_some() {
-            ConfigEdit::Batch {
-                edits: config_edit::diff_fields(&current, &next),
-            }
-        } else {
-            ConfigEdit::Replace { config: next }
-        };
         // The APK may open while boot waits for PM/loader readiness. Preparing
         // its managed role must not start an independent activation path.
         let persist_only = persist_only
@@ -194,7 +196,10 @@ impl CoreState {
         self.execute_durable(
             op,
             base,
-            DurableAction::ImportLegacyTargets { edit, persist_only },
+            DurableAction::ImportLegacyTargets {
+                config: next,
+                persist_only,
+            },
             Some(prepared.plan),
             admitted,
         )

@@ -10,11 +10,18 @@ use vpnhide_core_rpc::{
 /// Limit each request to its own recipients. Boot must not touch the firewall
 /// before netd is ready, and observation never creates a Zygisk grant.
 pub(super) enum Reconcile<'a> {
-    Save(Option<&'a ConfigEdit>),
-    Observed { native: bool, ports: bool },
+    Save {
+        writes: &'a [config_edit::FieldPath],
+        native_requested: bool,
+    },
+    Unchanged,
+    Observed {
+        native: bool,
+        ports: bool,
+    },
     BootNative,
     Repair,
-    PersistOnly(&'a ConfigEdit),
+    PersistOnly(&'a [config_edit::FieldPath]),
 }
 
 pub(super) enum NativePlan {
@@ -84,20 +91,30 @@ impl CoreState {
             }
             Ok(())
         })?;
-        let (next, revision, changed) = {
+        let writes = config_edit::write_set(&edit);
+        let (next, revision, cause) = {
             let store = self.engine.store.lock().expect("config mutex");
-            store.edits.check(base, store.config_revision, &edit)?;
+            store
+                .edits
+                .check_paths(base, store.config_revision, Some(&writes))?;
             let current = store.config.as_ref().ok_or(SubmitError::Unavailable)?;
             let mut next = apply_canonical_edit(current, &edit);
             if !store.journal.debug_leases.is_empty() {
                 next.debug = true;
             }
-            let changed = *current != next;
-            (next, store.config_revision, changed)
+            let cause = if *current == next {
+                Reconcile::Unchanged
+            } else {
+                Reconcile::Save {
+                    writes: &writes,
+                    native_requested: touches_native(&edit, current),
+                }
+            };
+            (next, store.config_revision, cause)
         };
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
-        self.reconcile(next, revision, Reconcile::Save(changed.then_some(&edit)))
+        self.reconcile(next, revision, cause)
     }
 
     pub(crate) fn reconcile_observation(
@@ -364,9 +381,11 @@ impl CoreState {
         cause: Reconcile<'_>,
     ) -> Result<SaveResult, SaveError> {
         let commit = match cause {
-            Reconcile::Save(edit) => edit,
-            Reconcile::PersistOnly(edit) => Some(edit),
-            Reconcile::BootNative | Reconcile::Repair | Reconcile::Observed { .. } => None,
+            Reconcile::Save { writes, .. } | Reconcile::PersistOnly(writes) => Some(writes),
+            Reconcile::Unchanged
+            | Reconcile::BootNative
+            | Reconcile::Repair
+            | Reconcile::Observed { .. } => None,
         };
         let refresh = matches!(cause, Reconcile::Observed { .. });
         let persist_only = matches!(cause, Reconcile::PersistOnly(_));
@@ -376,19 +395,16 @@ impl CoreState {
         let inputs = ProjectionInputs::new(&next);
         // Keep the publication borrowed only for the in-memory comparison.
         // PackageManager, control-node inspection and firewall work can block.
-        let (native_requested, selected, delivered) = self.publisher.inspect(|s| {
-            let requested = !persist_only
-                && commit.is_some_and(|edit| {
-                    s.config
-                        .as_ref()
-                        .is_none_or(|old| touches_native(edit, old))
-                });
-            (
-                requested,
-                s.runtime.native.selected(),
-                s.runtime.native.policy(),
-            )
-        });
+        let native_requested = matches!(
+            cause,
+            Reconcile::Save {
+                native_requested: true,
+                ..
+            }
+        );
+        let (selected, delivered) = self
+            .publisher
+            .inspect(|s| (s.runtime.native.selected(), s.runtime.native.policy()));
         let native = if !persist_only
             && !matches!(cause, Reconcile::Observed { native: false, .. })
             && self.native_enabled()
@@ -482,13 +498,13 @@ impl CoreState {
             });
         }
         let ticket = self.dispatch_fence.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(edit) = commit {
+        if let Some(writes) = commit {
             self.persist_settings(&next)?;
             let mut store = self.engine.store.lock().expect("config mutex");
             store.config = Some(next.clone());
             store.config_revision = revision;
             store.journal.config_revision = revision;
-            store.edits.record(&config_edit::write_set(edit), revision);
+            store.edits.record(writes, revision);
         }
         self.publisher.update(|s| {
             if commit.is_some() {

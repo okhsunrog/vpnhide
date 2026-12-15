@@ -1877,7 +1877,6 @@ impl CoreState {
             });
         }
         let intent = action.intent();
-        let edit = action.take_edit();
         let lease = matches!(action, DurableAction::Capture { .. });
         let reset = matches!(action, DurableAction::FullReset);
         let automatic = matches!(action, DurableAction::AuthorizeNative);
@@ -1891,16 +1890,11 @@ impl CoreState {
             // No secret or secret verifier is durable. Repeating a secret-bearing
             // request cannot establish payload identity; recover it by querying
             // the original receipt rather than claiming the new secret matched.
-            if matches!(intent, journal::CommandIntent::SetSuperkey { .. }) {
+            if matches!(action, DurableAction::SetSuperkey { .. }) {
                 return Err(SubmitError::IdReused);
             }
             return if previous.base == base
-                && previous.edit.matches(&edit)
-                && previous
-                    .command
-                    .as_ref()
-                    .unwrap_or(&journal::CommandIntent::Edit)
-                    == &intent
+                && previous.matches_request(&intent, action.import_config())
             {
                 Ok(Accepted { op })
             } else {
@@ -1916,17 +1910,21 @@ impl CoreState {
                 reason: "operation identity was not allocated by core".into(),
             });
         }
-        config_edit::validate_edit(&edit).map_err(|reason| SubmitError::Rejected { reason })?;
         use vpnhide_core_rpc::recovery::RecoveryAction;
         let guard = store.journal.maintenance_guard();
-        let repair = matches!(edit, ConfigEdit::RepairActivation);
-        let recovery_action = match intent {
-            journal::CommandIntent::SetSuperkey { .. } => Some(RecoveryAction::SetSuperkey),
-            journal::CommandIntent::ClearSuperkey => Some(RecoveryAction::ClearSuperkey),
-            journal::CommandIntent::FullReset => Some(RecoveryAction::FullReset),
-            journal::CommandIntent::CleanupLegacy => Some(RecoveryAction::Cleanup),
-            _ if repair => Some(RecoveryAction::Repair),
-            _ => None,
+        let keeps_settings = action.keeps_settings();
+        let recovery_action = match action {
+            DurableAction::SetSuperkey { .. } => Some(RecoveryAction::SetSuperkey),
+            DurableAction::ClearSuperkey => Some(RecoveryAction::ClearSuperkey),
+            DurableAction::FullReset => Some(RecoveryAction::FullReset),
+            DurableAction::CleanupLegacy => Some(RecoveryAction::Cleanup),
+            DurableAction::RecoverActivation | DurableAction::AuthorizeNative => {
+                Some(RecoveryAction::Repair)
+            }
+            DurableAction::Capture { .. }
+            | DurableAction::Import { .. }
+            | DurableAction::MigrateLegacy { .. }
+            | DurableAction::ImportLegacyTargets { .. } => None,
         };
         // Only self-target persistence is independent of a managed Native hold.
         let held = store.journal.held_resources();
@@ -1967,17 +1965,17 @@ impl CoreState {
         {
             return Err(SubmitError::Unavailable);
         }
-        let persist_readback = if repair || lease {
+        let persist_readback = if keeps_settings || lease {
             self.reconcile_held_persist(&mut store)?
         } else {
             false
         };
         // A missing canonical file may still be explicitly imported/bootstrapped
         // while the only hold is interrupted initial activation. Persist intent is
-        // safe; Native remains held until checked RepairActivation. Never permit
+        // safe. Native remains held until explicit recovery. Never permit
         // this for an uncertain Persist or any other operation's held effect.
         let bootstrap_with_startup_hold = store.config.is_none()
-            && matches!(edit, ConfigEdit::Replace { .. })
+            && action.can_initialize()
             && store.journal.native_startup_uncertain()
             && store.journal.expired_holds.is_empty()
             && store
@@ -1987,29 +1985,20 @@ impl CoreState {
                 .all(|entry| entry.held_phases().is_empty());
         if store.journal.has_unknown()
             && !lease
-            && !repair
             && recovery_action.is_none()
             && !bootstrap_with_startup_hold
             && !independent_boot
         {
             return Err(SubmitError::Unavailable);
         }
-        store.edits.check(base, store.config_revision, &edit)?;
-        // Apply against fresh config. With none yet, only a Replace can bootstrap one.
-        // RepairActivation requires an existing config (nothing to re-activate otherwise).
-        let empty = CanonicalConfig::default();
-        let current = match &store.config {
-            Some(config) => config,
-            None if matches!(edit, ConfigEdit::Replace { .. })
-                || matches!(action, DurableAction::CleanupLegacy) =>
-            {
-                &empty
-            }
-            None => return Err(SubmitError::Unavailable),
-        };
-        let mut next = apply_canonical_edit(current, &edit);
+        let (mut next, paths) = action.candidate(store.config.as_ref())?;
+        store.edits.check_paths(
+            base,
+            store.config_revision,
+            (!keeps_settings).then_some(&paths),
+        )?;
         // A logcat session's lease keeps debug logging on whatever the edit says (v9).
-        if !repair && self.debug_lease_held() {
+        if !keeps_settings && self.debug_lease_held() {
             next.debug = true;
         }
         config_edit::validate_candidate(&next)
@@ -2029,7 +2018,7 @@ impl CoreState {
             persist_readback,
         );
         let native_wire = if changed
-            && !repair
+            && !keeps_settings
             && !matches!(effect, Some((ConfigPhase::Secret, _)))
             && plan.contains(&ConfigPhase::Native)
         {
@@ -2058,9 +2047,9 @@ impl CoreState {
             .is_some_and(|n| n.borrow().env.has_bundled_payloads());
         runner.recover_startup = (store.journal.native_startup.is_some() || bundled)
             && !automatic
-            && (repair
+            && (keeps_settings
                 || (bundled && store.config.is_none())
-                || matches!(intent, journal::CommandIntent::SetSuperkey { .. }))
+                || matches!(action, DurableAction::SetSuperkey { .. }))
             && (store.journal.native_startup_uncertain()
                 || runner
                     .native
@@ -2071,8 +2060,11 @@ impl CoreState {
         runner.maintenance = maintenance.clone();
         runner.reset_config = reset;
         runner.remember_secret = !matches!(
-            intent,
-            journal::CommandIntent::SetSuperkey { remember: false }
+            action,
+            DurableAction::SetSuperkey {
+                remember: false,
+                ..
+            }
         );
         runner.epoch = self.epoch.load(Ordering::SeqCst);
         runner.native_wire = native_wire;
@@ -2108,22 +2100,18 @@ impl CoreState {
             } else {
                 store.config_revision
             },
-            writes: if changed {
-                config_edit::write_set(&edit)
-            } else {
-                Vec::new()
-            },
+            writes: if changed { paths } else { Vec::new() },
         };
         store.journal.upsert(JournalEntry {
             maintenance,
             maintenance_report: None,
             admission: Some(admission.clone()),
-            command: Some(intent.clone()),
+            command: Some(intent),
             superseded_by: None,
             superseded_phases: Vec::new(),
             finalized_unknown: false,
             base,
-            edit: edit.into(),
+            legacy_edit: None,
             candidate: Some(next.clone().into()),
             native_intent: None,
             record: OperationRecord {
@@ -2207,16 +2195,7 @@ impl CoreState {
         }
 
         let durable_settled = store.journal.clone();
-        if lease
-            || (matches!(intent, journal::CommandIntent::Edit) && repair)
-            || matches!(
-                intent,
-                journal::CommandIntent::FullReset
-                    | journal::CommandIntent::CleanupLegacy
-                    | journal::CommandIntent::SetSuperkey { .. }
-                    | journal::CommandIntent::ClearSuperkey
-            )
-        {
+        if lease || recovery_action.is_some() {
             let replacement_confirmed = |resource| {
                 outcome.phases.iter().any(|phase| {
                     phase.phase == resource && phase.outcome == PhaseOutcome::Confirmed
@@ -4218,10 +4197,12 @@ esac
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 0 },
-            edit: ConfigEdit::Replace {
-                config: candidate.clone(),
-            }
-            .into(),
+            legacy_edit: Some(
+                ConfigEdit::Replace {
+                    config: candidate.clone(),
+                }
+                .into(),
+            ),
             candidate: Some(candidate.clone().into()),
             record: OperationRecord {
                 op: OperationId(42),

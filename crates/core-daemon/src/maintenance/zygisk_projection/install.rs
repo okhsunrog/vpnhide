@@ -30,6 +30,10 @@ impl InstallIntent {
             entry.command,
             Some(
                 crate::journal::CommandIntent::Edit
+                    | crate::journal::CommandIntent::RecoverActivation
+                    | crate::journal::CommandIntent::AuthorizeNative
+                    | crate::journal::CommandIntent::Capture { .. }
+                    | crate::journal::CommandIntent::ImportSettings { .. }
                     | crate::journal::CommandIntent::Import { .. }
                     | crate::journal::CommandIntent::MigrateLegacy { .. }
                     | crate::journal::CommandIntent::PrepareSelfTargets
@@ -50,6 +54,7 @@ impl InstallIntent {
                 });
         old_manifest_valid
             && native_command
+            && entry.valid_inputs(vpnhide_build_contract::JOURNAL_VERSION)
             && work::valid_boot(&self.boot_id)
             && reference.boot_id == self.boot_id
             && (reference.directory_device, reference.directory_inode) == self.previous_source.root
@@ -690,7 +695,7 @@ pub(crate) fn valid_receipt(entry: &crate::journal::JournalEntry) -> bool {
         && intent_sha256
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        && entry.edit.exact() == Some(&vpnhide_core_rpc::ConfigEdit::RepairActivation)
+        && entry.valid_marker()
         && entry.admission.as_ref().is_some_and(|a| {
             a.from_revision == entry.base.revision
                 && a.commit_revision == entry.base.revision

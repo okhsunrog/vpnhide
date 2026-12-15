@@ -2,7 +2,7 @@
 //! Durable state, writer serialization and effects remain in the daemon.
 pub use vpnhide_core_rpc::config_edit::*;
 
-use vpnhide_core_rpc::{BaseRef, ConfigEdit, MAX_BATCH_EDITS, SubmitError};
+use vpnhide_core_rpc::{BaseRef, MAX_BATCH_EDITS, SubmitError};
 
 /// Only editors in this worker epoch can merge. Once the bounded field index
 /// fills, older editors must refresh rather than overwriting a forgotten change.
@@ -20,13 +20,25 @@ impl EditGuard {
         }
     }
 
-    pub fn check(&self, base: BaseRef, current: u64, edit: &ConfigEdit) -> Result<(), SubmitError> {
-        if base.revision < self.floor && !matches!(edit, ConfigEdit::RepairActivation) {
+    /// A command with no settings intent can use an older revision even
+    /// after compaction. Future bases are always rejected.
+    pub fn check_paths(
+        &self,
+        base: BaseRef,
+        current: u64,
+        writes: Option<&[FieldPath]>,
+    ) -> Result<(), SubmitError> {
+        if base.revision < self.floor && writes.is_some() {
             return Err(SubmitError::Conflict {
                 field: "config".into(),
             });
         }
-        match conflict_field(base.revision, current, edit, &self.fields) {
+        match conflict_path(
+            base.revision,
+            current,
+            writes.unwrap_or_default(),
+            &self.fields,
+        ) {
             Some(field) => Err(SubmitError::Conflict { field }),
             None => Ok(()),
         }
@@ -47,7 +59,7 @@ impl EditGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vpnhide_core_rpc::ConfigToggle;
+    use vpnhide_core_rpc::{ConfigEdit, ConfigToggle};
 
     #[test]
     fn compaction_refuses_old_editors_but_current_edits_and_repairs_still_work() {
@@ -57,9 +69,10 @@ mod tests {
             field: ConfigToggle::Debug,
             enabled: true,
         };
+        let writes = write_set(&edit);
         let stale = BaseRef { revision: 7 };
         assert_eq!(
-            guard.check(stale, 8, &edit),
+            guard.check_paths(stale, 8, Some(&writes)),
             Err(SubmitError::Conflict {
                 field: "debug".into()
             })
@@ -70,16 +83,20 @@ mod tests {
         guard.record(&many, 9);
         assert!(guard.fields.is_empty());
         assert_eq!(
-            guard.check(stale, 9, &edit),
+            guard.check_paths(stale, 9, Some(&writes)),
             Err(SubmitError::Conflict {
                 field: "config".into()
             })
         );
-        assert!(guard.check(BaseRef { revision: 9 }, 9, &edit).is_ok());
-        assert!(guard.check(stale, 9, &ConfigEdit::RepairActivation).is_ok());
         assert!(
             guard
-                .check(BaseRef { revision: 10 }, 9, &ConfigEdit::RepairActivation)
+                .check_paths(BaseRef { revision: 9 }, 9, Some(&writes))
+                .is_ok()
+        );
+        assert!(guard.check_paths(stale, 9, None).is_ok());
+        assert!(
+            guard
+                .check_paths(BaseRef { revision: 10 }, 9, None)
                 .is_err()
         );
     }

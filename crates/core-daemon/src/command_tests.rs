@@ -91,7 +91,7 @@ fn uncertain(
         superseded_phases: Vec::new(),
         finalized_unknown: true,
         base: BaseRef { revision },
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: Some(ConfigEdit::RepairActivation.into()),
         candidate: Some(candidate.into()),
         native_intent: None,
         record: OperationRecord {
@@ -532,11 +532,13 @@ fn persist_crash_recovers_revision_and_fences_every_pre_restart_base() {
         maintenance: None,
         maintenance_report: None,
         base: BaseRef { revision: 2 },
-        edit: ConfigEdit::Toggle {
-            field: ConfigToggle::Debug,
-            enabled: true,
-        }
-        .into(),
+        legacy_edit: Some(
+            ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: true,
+            }
+            .into(),
+        ),
         admission: Some(journal::Admission {
             from_revision: 8,
             commit_revision: 9,
@@ -607,11 +609,13 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
         maintenance: None,
         maintenance_report: None,
         base: BaseRef { revision: 2 },
-        edit: ConfigEdit::Toggle {
-            field: ConfigToggle::Debug,
-            enabled: true,
-        }
-        .into(),
+        legacy_edit: Some(
+            ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: true,
+            }
+            .into(),
+        ),
         admission: Some(journal::Admission {
             from_revision: 8,
             commit_revision: 9,
@@ -643,6 +647,80 @@ fn terminal_persist_uncertainty_keeps_history_but_readback_restores_commit_ident
             .config_revision,
         9
     );
+}
+
+#[test]
+fn import_identity_survives_logging_override_and_schema_22_upgrade() {
+    use journal::{CommandIntent, ReceiptValue};
+    let _env = crate::ports::test_env_lock();
+    for version in [22, vpnhide_build_contract::JOURNAL_VERSION] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = load(dir.path(), 1);
+        bootstrap(&state);
+        state
+            .acquire_debug_lease(DebugLeaseId(1), DebugLeaseOwner::Forensic)
+            .unwrap();
+        let base = BaseRef {
+            revision: state.config_revision(),
+        };
+        let mut requested = CanonicalConfig::default();
+        requested.settings.auto_hide_vpn_name = true;
+        let op = import(&state, requested.clone());
+        let effective = state.snapshot().config.unwrap();
+        assert!(effective.debug && !requested.debug);
+        state.release_debug_lease(DebugLeaseId(1)).unwrap();
+        state.shutdown();
+
+        let path = dir.path().join("operations.json");
+        let mut saved = journal::read(&path).unwrap();
+        assert!(saved.operations.iter().all(|e| e.legacy_edit.is_none()));
+        assert!(saved.operations.iter().any(|e| matches!(
+            e.command,
+            Some(CommandIntent::Capture {
+                change: CaptureChange::Restore,
+                ..
+            })
+        )));
+        let entry = saved.get(op).unwrap();
+        assert!(entry.matches_candidate(Some(&effective)));
+        assert!(!entry.matches_candidate(Some(&requested)));
+        if version == 22 {
+            // Previous builds fingerprinted the entire tagged edit.
+            use sha2::{Digest, Sha256};
+            let old = ConfigEdit::Replace {
+                config: requested.clone(),
+            };
+            let bytes = serde_json::to_vec(&old).unwrap();
+            saved.version = version;
+            saved.operations.retain(|e| e.record.op == op);
+            let entry = saved.get_mut(op).unwrap();
+            entry.command = Some(CommandIntent::Import {
+                cleanup_legacy: false,
+            });
+            entry.legacy_edit = Some(ReceiptValue::Fingerprint(Sha256::digest(bytes).into()));
+            journal::write_atomic(&path, &saved).unwrap();
+        }
+        let restarted = load(dir.path(), 2);
+        let before = fs::read(&path).unwrap();
+        let retry = |config| {
+            restarted.submit_command(
+                op,
+                CoreCommand::Import {
+                    base,
+                    config,
+                    cleanup_legacy: false,
+                },
+            )
+        };
+        assert_eq!(retry(requested), Ok(Accepted { op }));
+        assert_eq!(retry(effective), Err(SubmitError::IdReused));
+        assert_eq!(
+            restarted.submit_command(op, CoreCommand::RecoverActivation { base }),
+            Err(SubmitError::IdReused)
+        );
+        assert_eq!(fs::read(path).unwrap(), before);
+        restarted.shutdown();
+    }
 }
 
 #[test]
@@ -928,7 +1006,7 @@ fn held_resources_remain_independent_after_partial_repair() {
         superseded_phases: vec![ConfigPhase::Native],
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: Some(ConfigEdit::RepairActivation.into()),
         candidate: Some(CanonicalConfig::default().into()),
         native_intent: None,
         record: OperationRecord {
@@ -981,6 +1059,13 @@ fn composed_secret_receipts_are_durable_deduplicated_and_nonsecret() {
     assert!(state.snapshot().config.unwrap().settings.remember_superkey);
     let raw = std::fs::read_to_string(root.path().join("operations.json")).unwrap();
     assert!(!raw.contains("only-in-the-secret-file"));
+    let saved = journal::read(&root.path().join("operations.json")).unwrap();
+    let secret = saved.get(op).unwrap();
+    assert!(secret.legacy_edit.is_none());
+    assert_eq!(
+        secret.command,
+        Some(journal::CommandIntent::SetSuperkey { remember: true })
+    );
     let receipt = state.get_operation_record(op).unwrap();
     assert!(receipt.phases.iter().any(
         |phase| phase.phase == ConfigPhase::Secret && phase.outcome == PhaseOutcome::Confirmed
@@ -1153,7 +1238,7 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
         maintenance: None,
         maintenance_report: None,
         base: BaseRef { revision: 1 },
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: Some(ConfigEdit::RepairActivation.into()),
         admission: Some(journal::Admission {
             from_revision: 1,
             commit_revision: 1,

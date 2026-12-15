@@ -324,11 +324,13 @@ mod tests {
             finalized_unknown: false,
             native_intent: None,
             base: BaseRef { revision: 0 },
-            edit: ConfigEdit::Toggle {
-                field: ConfigToggle::Debug,
-                enabled: true,
-            }
-            .into(),
+            legacy_edit: Some(
+                ConfigEdit::Toggle {
+                    field: ConfigToggle::Debug,
+                    enabled: true,
+                }
+                .into(),
+            ),
             candidate: Some(candidate.clone().into()),
             record: OperationRecord {
                 op: OperationId(1),

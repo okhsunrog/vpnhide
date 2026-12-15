@@ -16,8 +16,9 @@ Ordinary Repair, managed target preparation and delivery to an already
 running kernel recipient use direct reconciliation. Keep source-bound import,
 grant and interrupted activation recovery until replacements have passed
 their crash tests. The private journal still reads historical commands.
-Schema 22 retains compact comparison evidence for finished requests outside
-Zygisk delivery. The sketches below illustrate ownership. Reuse the wire
+Schema 23 records each specialized command directly. Only historical receipts
+need the previous edit representation. Recovery keeps the effective candidate
+for unfinished writes and grant handoff. The sketches below illustrate ownership. Reuse the wire
 types where practical.
 
 ## Why this boundary

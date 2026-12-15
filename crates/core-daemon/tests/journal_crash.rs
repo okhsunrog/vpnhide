@@ -35,10 +35,12 @@ async fn completed_failure_with_skipped_ports_does_not_block_after_restart() {
         superseded_phases: Vec::new(),
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::Replace {
-            config: config.clone(),
-        }
-        .into(),
+        legacy_edit: Some(
+            ConfigEdit::Replace {
+                config: config.clone(),
+            }
+            .into(),
+        ),
         candidate: Some(config.into()),
         native_intent: None,
         record: vpnhide_core_rpc::OperationRecord {
@@ -182,6 +184,13 @@ async fn crash_after_persist_intent_reconciles_to_failed_without_replay() {
     );
     let on_disk = journal::read(&journal_path).unwrap();
     let entry = on_disk.get(OperationId(1)).expect("intent recorded");
+    assert!(matches!(
+        entry.command,
+        Some(journal::CommandIntent::ImportSettings { .. })
+    ));
+    let encoded = serde_json::to_value(entry).unwrap();
+    assert!(encoded.get("edit").is_none());
+    assert_eq!(encoded["candidate"]["debug"], true);
     assert!(
         entry
             .record

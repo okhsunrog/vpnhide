@@ -507,12 +507,13 @@ fn bootstrap_purpose_and_schema_cannot_be_forged_into_user_policy() {
         journal::write_atomic(&path, &changed).unwrap();
         assert!(journal::read(&path).is_err());
     }
-    let mut old = original.clone();
+    let mut old = original;
+    let op = old.backend_choice.as_ref().unwrap().operation;
+    old.get_mut(op).unwrap().legacy_edit =
+        Some(vpnhide_core_rpc::ConfigEdit::RepairActivation.into());
     old.version = 18;
     journal::write_atomic(&path, &old).unwrap();
     assert!(journal::read(&path).is_err());
-    let mut old = original;
-    old.version = 18;
     old.zygisk_bootstrap = None;
     journal::write_atomic(&path, &old).unwrap();
     let recovered = journal::read(&path).unwrap();

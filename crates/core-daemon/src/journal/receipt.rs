@@ -23,7 +23,7 @@ impl<T> From<T> for ReceiptValue<T> {
 }
 
 impl<T: Serialize + Eq> ReceiptValue<T> {
-    fn fingerprint(value: &T) -> [u8; 32] {
+    pub(crate) fn fingerprint(value: &T) -> [u8; 32] {
         let mut hash = Sha256::new();
         serde_json::to_writer(&mut hash, value).expect("typed receipt value serializes");
         hash.finalize().into()
@@ -72,8 +72,75 @@ impl JournalEntry {
             && self.native_intent.as_ref().is_none_or(|i| i.backend != NativeBackend::Zygisk)
     }
 
-    pub(super) fn valid_inputs(&self, version: u32) -> bool {
-        let compact = self.edit.exact().is_none()
+    pub(crate) fn valid_marker(&self) -> bool {
+        self.legacy_edit
+            .as_ref()
+            .is_none_or(|old| old.exact() == Some(&ConfigEdit::RepairActivation))
+    }
+
+    pub(crate) fn is_activation_recovery(&self) -> bool {
+        use super::CommandIntent::*;
+        match (&self.command, &self.legacy_edit) {
+            (Some(RecoverActivation), None) => true,
+            (Some(Edit), Some(old)) => old.exact() == Some(&ConfigEdit::RepairActivation),
+            _ => false,
+        }
+    }
+
+    /// The schema-22 request fingerprint covered the tagged Replace value.
+    /// Only a retry against an older receipt needs that representation.
+    pub(crate) fn matches_request(
+        &self,
+        intent: &super::CommandIntent,
+        import: Option<&CanonicalConfig>,
+    ) -> bool {
+        use super::CommandIntent::*;
+        let Some(old) = &self.legacy_edit else {
+            return self.command.as_ref() == Some(intent);
+        };
+        match (&self.command, intent) {
+            (Some(Edit) | None, RecoverActivation) | (Some(CleanupLegacy), CleanupLegacy) => {
+                old.exact() == Some(&ConfigEdit::RepairActivation)
+            }
+            (
+                Some(Import {
+                    cleanup_legacy: previous,
+                }),
+                ImportSettings { cleanup_legacy, .. },
+            ) => {
+                previous == cleanup_legacy
+                    && import.is_some_and(|config| {
+                        old.matches(&ConfigEdit::Replace {
+                            config: config.clone(),
+                        })
+                    })
+            }
+            (Some(ClearSuperkey), ClearSuperkey) => {
+                old.exact()
+                    == Some(&ConfigEdit::Toggle {
+                        field: vpnhide_core_rpc::ConfigToggle::RememberSuperkey,
+                        enabled: false,
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn valid_inputs(&self, version: u32) -> bool {
+        use super::CommandIntent::*;
+        match (&self.command, &self.legacy_edit) {
+            (None | Some(Edit | Import { .. }), None) => return false,
+            (
+                Some(RecoverActivation | AuthorizeNative | Capture { .. } | ImportSettings { .. }),
+                Some(_),
+            ) => return false,
+            (_, None) if version < 23 => return false,
+            _ => {}
+        }
+        let compact = self
+            .legacy_edit
+            .as_ref()
+            .is_some_and(|v| v.exact().is_none())
             || matches!(self.candidate, Some(ReceiptValue::Fingerprint(_)));
         !compact || (version >= 22 && self.can_compact())
     }
@@ -82,13 +149,13 @@ impl JournalEntry {
         if !self.can_compact() {
             return;
         }
-        // Keep small, explicitly matched tags such as RepairActivation. A
-        // fingerprint cannot stand in for the shape of an ownership record.
-        if matches!(
-            self.edit.exact(),
-            Some(ConfigEdit::Replace { .. } | ConfigEdit::Batch { .. })
-        ) {
-            self.edit.compact();
+        if let Some(old) = &mut self.legacy_edit
+            && matches!(
+                old.exact(),
+                Some(ConfigEdit::Replace { .. } | ConfigEdit::Batch { .. })
+            )
+        {
+            old.compact();
         }
         if let Some(candidate) = &mut self.candidate {
             candidate.compact();

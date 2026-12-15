@@ -93,7 +93,7 @@ pub(crate) fn fixture() -> (tempfile::TempDir, ProjectionPaths, Journal, PathBuf
         superseded_phases: vec![],
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: Some(ConfigEdit::RepairActivation.into()),
         candidate: Some(config.clone().into()),
         native_intent: Some(authority.intent),
         record: OperationRecord {

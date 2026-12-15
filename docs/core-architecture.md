@@ -20,7 +20,7 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC50 and journal schema 22. Core reads schemas 1 through 22. New releases follow
+  RPC50 and journal schema 23. Core reads schemas 1 through 23. New releases follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica
@@ -77,15 +77,25 @@ evidence. [Recovery](../crates/core-daemon/src/recovery.rs) can compare the
 actual configuration to an interrupted write. A prior receipt or presence
 of a firewall chain alone cannot prove current delivery.
 
-[Schema 22](../crates/core-daemon/src/journal/receipt.rs) stores a SHA-256
-fingerprint in place of a finished batch or replacement request and its
-resulting configuration. The request and result can differ under a logging
-lease. A retry must match the request, while a later installer comparison
-uses the resulting settings. Small edit tags remain explicit. A fingerprint
-can establish equality only. Running, unknown and Zygisk delivery records
-retain their original input for recovery or install handoff. Their readers
-reject a substituted fingerprint. The journal never stores a credential or a
-credential verifier.
+[Schema 23](../crates/core-daemon/src/journal/receipt.rs) stores a typed
+command identity. New receipts omit `edit`. Explicit recovery, authorization
+and logging have distinct identities. Logging records the requested value
+and whether Core is acquiring, restoring or retrying restoration. Credential
+commands never store a secret or a verifier for one. The writer derives
+candidate settings and conflict paths directly from the action. Legacy
+package merge checks only changed roles. Full import and reset still
+protect all settings domains.
+
+Import records a SHA-256 digest of the requested configuration and the
+cleanup choice. A logging lease may change the effective `debug` value.
+Deduplication compares the original request, while crash readback compares
+the effective candidate. Pending or uncertain writes and Zygisk handoff
+retain exact candidates. Eligible settled candidates become fingerprints.
+
+Receipts from schemas 1–22 retain their historical `edit` evidence, including
+the older tagged replacement digest. Only compatibility checks interpret
+those values. A schema-22 writer requires that field and cannot safely
+resume a schema-23 journal. The APK RPC number remains independent.
 
 Existing supported schemas are read and eligible entries compacted before
 the next write. The older writer cannot read the new shape. This storage
@@ -94,7 +104,8 @@ effects remain binding. Unsupported or corrupt files are distinct from
 absence. Startup can publish a degraded read-only state. Do not delete the
 journal as a recovery procedure.
 
-For 64 completed imports of 500 Java-only packages each, a synthetic host
+In the schema 21 to 22 comparison, 64 completed imports each contained 500
+Java-only packages. A synthetic host
 fixture shrank from 11,062,097 to 39,345 bytes using compact JSON on both
 sides. All 64 outcomes and the ID floor survived a second read. This is a
 storage comparison for imports without grants or uncertainty. Ordinary Saves
@@ -103,7 +114,7 @@ create no entry.
 During a specialized command the journal can have several in-memory
 copies for progress, publication and error recovery. They share immutable
 exact inputs through `Arc`. Phase transitions and compaction remain local
-to each copy. In a separate host fixture with one import in the running
+to each copy. In a separate schema-22 host fixture with one import in the running
 Persist phase and 500 Java-only apps, cloning the journal allocated 502
 bytes in 4 requests, down from 355,478 bytes in 1,170 requests. The
 173,390-byte journal was byte-identical. The 10- and 100-app cases also

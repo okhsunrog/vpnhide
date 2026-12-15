@@ -160,11 +160,41 @@ pub fn diff_fields(base: &CanonicalConfig, desired: &CanonicalConfig) -> Vec<Con
             });
         }
     }
+    visit_app_changes(base, desired, |pkg, field, app| {
+        edits.push(ConfigEdit::App {
+            pkg: pkg.to_owned(),
+            field,
+            value: app.clone(),
+        });
+    });
+    edits
+}
+
+/// Legacy package import only changes app roles. Compute its conflict paths
+/// without copying an entire app for every changed role.
+pub fn changed_app_paths(base: &CanonicalConfig, desired: &CanonicalConfig) -> Vec<FieldPath> {
+    let mut paths = Vec::new();
+    visit_app_changes(base, desired, |pkg, field, _| {
+        paths.push(format!("apps/{pkg}/{}", app_field_segment(field)));
+    });
+    paths.sort_unstable();
+    paths
+}
+
+fn visit_app_changes(
+    base: &CanonicalConfig,
+    desired: &CanonicalConfig,
+    mut visit: impl FnMut(&str, ConfigAppField, &AppConfig),
+) {
     let packages: std::collections::BTreeSet<_> =
         base.apps.keys().chain(desired.apps.keys()).collect();
+    let empty = AppConfig::default();
     for pkg in packages {
-        let previous = base.apps.get(pkg).cloned().unwrap_or_default();
-        let app = desired.apps.get(pkg).cloned().unwrap_or_default();
+        let previous = base.apps.get(pkg).unwrap_or(&empty);
+        let app = desired.apps.get(pkg).unwrap_or(&empty);
+        if previous == app {
+            continue;
+        }
         for field in [
             ConfigAppField::Java,
             ConfigAppField::Native,
@@ -172,16 +202,11 @@ pub fn diff_fields(base: &CanonicalConfig, desired: &CanonicalConfig) -> Vec<Con
             ConfigAppField::Ports,
             ConfigAppField::Hidden,
         ] {
-            if merge_app(&previous, &app, field) != previous {
-                edits.push(ConfigEdit::App {
-                    pkg: pkg.clone(),
-                    field,
-                    value: app.clone(),
-                });
+            if merge_app(previous, app, field) != *previous {
+                visit(pkg, field, app);
             }
         }
     }
-    edits
 }
 
 #[cfg(test)]
@@ -406,6 +431,15 @@ pub fn fields_overlap(a: &str, b: &str) -> bool {
     (a.len() >= b.len() && a[..b.len()] == b[..]) || (b.len() >= a.len() && b[..a.len()] == a[..])
 }
 
+pub fn replacement_paths() -> Vec<FieldPath> {
+    vec![
+        "apps".into(),
+        "settings".into(),
+        "debug".into(),
+        "debugSwitch".into(),
+    ]
+}
+
 /// The write set of an edit — the fields it intends to change (§5).
 pub fn write_set(edit: &ConfigEdit) -> Vec<FieldPath> {
     match edit {
@@ -422,12 +456,7 @@ pub fn write_set(edit: &ConfigEdit) -> Vec<FieldPath> {
         }
         ConfigEdit::RemoveApp { pkg } => vec![format!("apps/{pkg}")],
         // Import / reset: broad domains — any change under these since base conflicts.
-        ConfigEdit::Replace { .. } => vec![
-            "apps".into(),
-            "settings".into(),
-            "debug".into(),
-            "debugSwitch".into(),
-        ],
+        ConfigEdit::Replace { .. } => replacement_paths(),
         // Activation repair does not rewrite canonical fields.
         ConfigEdit::RepairActivation => Vec::new(),
     }
@@ -478,7 +507,7 @@ pub fn validate_candidate(candidate: &CanonicalConfig) -> Result<(), String> {
     }
 }
 
-fn toggle_path(field: ConfigToggle) -> FieldPath {
+pub fn toggle_path(field: ConfigToggle) -> FieldPath {
     match field {
         ConfigToggle::Filesystem => "settings/optionalFeatures".into(),
         ConfigToggle::Debug => "debug".into(),
@@ -521,15 +550,27 @@ pub fn conflict_field(
     edit: &ConfigEdit,
     field_revisions: &std::collections::BTreeMap<FieldPath, u64>,
 ) -> Option<FieldPath> {
+    conflict_path(
+        base_revision,
+        current_revision,
+        &write_set(edit),
+        field_revisions,
+    )
+}
+
+pub fn conflict_path(
+    base_revision: u64,
+    current_revision: u64,
+    writes: &[FieldPath],
+    field_revisions: &std::collections::BTreeMap<FieldPath, u64>,
+) -> Option<FieldPath> {
     if base_revision > current_revision {
         return Some("config".into());
     }
     if base_revision == current_revision {
         return None;
     }
-    let writes = write_set(edit);
-    // RepairActivation has an empty write set — never a config-field conflict.
-    for write in &writes {
+    for write in writes {
         for (written, &rev) in field_revisions {
             if rev > base_revision && fields_overlap(write, written) {
                 return Some(write.clone());

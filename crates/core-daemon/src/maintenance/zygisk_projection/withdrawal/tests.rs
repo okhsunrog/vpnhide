@@ -557,7 +557,7 @@ fn later_choice_has_a_scoped_receipt_without_rewriting_withdrawal_or_allowing_zy
         superseded_phases: vec![],
         finalized_unknown: false,
         base: BaseRef { revision: 0 },
-        edit: ConfigEdit::RepairActivation.into(),
+        legacy_edit: Some(ConfigEdit::RepairActivation.into()),
         candidate: None,
         native_intent: None,
         record: OperationRecord {
