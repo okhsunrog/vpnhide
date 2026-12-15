@@ -79,6 +79,7 @@ impl CoreState {
         if next == current {
             return Ok(Some(SaveResult {
                 revision: snapshot.config_revision,
+                settings_changed: false,
                 native: None,
                 ports: None,
             }));

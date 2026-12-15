@@ -7,7 +7,7 @@ internal fun transitionFailureCode(failure: TransitionFailure): String = failure
 
 internal fun CanonicalWriteResult.toAgentMutationResult(restartTargets: Boolean = false): AgentMutationResult {
     val result = operation
-    val changed = result?.phases?.get(ConfigPhase.Persist) == PhaseOutcome.Confirmed
+    val changed = result?.settingsChanged == true
     val failure = result?.failure?.let(::transitionFailureCode) ?: if (succeeded) null else output.ifBlank { "unavailable" }
     val save = result?.save
     val restart = (save?.native as? CoreApplyState.RestartRequired)?.scope

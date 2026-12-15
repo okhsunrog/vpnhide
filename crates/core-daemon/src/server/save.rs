@@ -472,6 +472,7 @@ impl CoreState {
         if commit.is_none() && native.is_none() && ports.is_none() {
             return Ok(SaveResult {
                 revision,
+                settings_changed: false,
                 native: None,
                 ports: None,
             });
@@ -542,6 +543,7 @@ impl CoreState {
         });
         Ok(SaveResult {
             revision,
+            settings_changed: commit.is_some(),
             native,
             ports,
         })

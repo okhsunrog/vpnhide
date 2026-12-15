@@ -16,15 +16,15 @@ class AgentMutationDataTest {
         val save =
             CoreSaveReply.Saved(
                 2uL,
+                true,
                 CoreApplyState.RestartRequired(CoreRestartScope.DEVICE),
                 CorePortsRuntime(CoreApplyState.Applied, CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED)),
             )
         val operation =
             ConfigOperationResult(
                 7,
-                mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed),
+                ConfigCompletion.Direct(save),
                 TransitionFailure.ApplicationFailed,
-                save = save,
             )
         val result = CanonicalWriteResult(-1, "", operation).toAgentMutationResult(restartTargets = true)
         assertTrue(result.changed)
@@ -35,6 +35,19 @@ class AgentMutationDataTest {
     }
 
     @Test
+    fun `direct no-op and repair never report a settings change or a synthetic phase`() {
+        for (delivery in listOf(null, CoreApplyState.Applied)) {
+            val reply = CoreSaveReply.Saved(4uL, false, delivery, null)
+            val operation = ConfigOperationResult(4, ConfigCompletion.Direct(reply))
+            assertTrue(operation.settingsConfirmed)
+            val result = CanonicalWriteResult(0, "", operation).toAgentMutationResult(restartTargets = true)
+            assertFalse(result.changed)
+            assertFalse(result.targetRestartRecommended)
+            assertTrue(result.phases.isEmpty())
+        }
+    }
+
+    @Test
     fun `activation failure reports already saved change and target restart advice`() {
         val result =
             CanonicalWriteResult(
@@ -42,9 +55,11 @@ class AgentMutationDataTest {
                 "",
                 ConfigOperationResult(
                     1,
-                    mapOf(
-                        ConfigPhase.Persist to PhaseOutcome.Confirmed,
-                        ConfigPhase.Native to PhaseOutcome.FailedKnown,
+                    ConfigCompletion.Command(
+                        mapOf(
+                            ConfigPhase.Persist to PhaseOutcome.Confirmed,
+                            ConfigPhase.Native to PhaseOutcome.FailedKnown,
+                        ),
                     ),
                     TransitionFailure.ExecutionFailed,
                 ),
@@ -64,7 +79,13 @@ class AgentMutationDataTest {
                 CanonicalWriteResult(
                     -1,
                     "",
-                    ConfigOperationResult(1, mapOf(ConfigPhase.Persist to outcome), TransitionFailure.UiEditConflict, setOf(field), true),
+                    ConfigOperationResult(
+                        1,
+                        ConfigCompletion.Command(mapOf(ConfigPhase.Persist to outcome)),
+                        TransitionFailure.UiEditConflict,
+                        setOf(field),
+                        true,
+                    ),
                 ).toAgentMutationResult()
             assertEquals("ui_edit_conflict", result.errorCode)
             assertEquals(listOf(field.segments), result.conflicts)
@@ -80,7 +101,7 @@ class AgentMutationDataTest {
             CanonicalWriteResult(
                 0,
                 "",
-                ConfigOperationResult(1, mapOf(ConfigPhase.Persist to PhaseOutcome.NotAttempted)),
+                ConfigOperationResult(1, ConfigCompletion.Command(mapOf(ConfigPhase.Persist to PhaseOutcome.NotAttempted))),
             ).toAgentMutationResult(restartTargets = true)
         assertTrue(result.ok)
         assertFalse(result.changed)

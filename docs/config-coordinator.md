@@ -72,12 +72,15 @@ The failure snackbar and the blocked-settings dialog use the current
 permission replaces the notice and each click checks the latest state.
 The writer independently rechecks admission before execution.
 
-A direct Save reply distinguishes storage errors from successful persistence
-with incomplete delivery. Unchanged policies need no phase. The adapter
-retains typed Native, IPv4 and IPv6 delivery states in
-`ConfigOperationResult.save`, including the error or restart scope. A direct
-Save uses the old phase map only for Persist feedback. The bridge and export
-serialize component states at their JSON boundaries.
+[Completion](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/ConfigOperationData.kt)
+distinguishes a direct reply, a command receipt and no reply. A direct reply
+names storage errors or carries `settingsChanged`, the current revision and any
+Native, IPv4 and IPv6 delivery results, including the error or restart scope.
+The flag describes the actual write on the writer. It stays false for
+unchanged settings and for Repair, even when policy had to be redelivered.
+The editor acknowledges confirmed settings. The bridge and automatic
+materialization use the explicit change flag. Only specialized commands
+produce a phase map. Component states are serialized at the JSON boundary.
 After losing a Save response, wait for the writer and read the latest state.
 Release the local hold after that read without clearing newer drafts or marking
 the lost result successful.

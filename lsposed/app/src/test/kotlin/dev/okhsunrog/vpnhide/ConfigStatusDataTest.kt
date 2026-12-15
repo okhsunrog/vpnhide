@@ -6,6 +6,10 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreApplyError
+import uniffi.vpnhide_core_ffi.CoreApplyState
+import uniffi.vpnhide_core_ffi.CorePortsRuntime
+import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 class ConfigStatusDataTest {
     @Test
@@ -85,7 +89,10 @@ class ConfigStatusDataTest {
     fun `failed activation repair still offers repair without rewriting config`() {
         for (phase in listOf(ConfigPhase.Native, ConfigPhase.Ports)) {
             val view = failed(phase)
-            val result = requireNotNull(view.lastResult).copy(phases = mapOf(phase to PhaseOutcome.FailedKnown))
+            val result =
+                requireNotNull(
+                    view.lastResult,
+                ).copy(completion = ConfigCompletion.Command(mapOf(phase to PhaseOutcome.FailedKnown)))
             val notice = requireNotNull(configFailureNotice(view.copy(lastResult = result)))
             assertEquals(ConfigStatusMessage.ApplyFailed, notice.status.message)
             assertTrue(notice.status.canApply)
@@ -128,6 +135,28 @@ class ConfigStatusDataTest {
         }
     }
 
+    @Test
+    fun `direct partial delivery never offers a prohibited repair`() {
+        val ports = CorePortsRuntime(CoreApplyState.Applied, CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED))
+        for (changed in listOf(false, true)) {
+            val result =
+                ConfigOperationResult(
+                    9,
+                    ConfigCompletion.Direct(CoreSaveReply.Saved(2uL, changed, null, ports)),
+                    TransitionFailure.ApplicationFailed,
+                )
+            val view = ConfigCoordinatorView(mode = ConfigCoordinatorMode.Open, canRepair = false, lastResult = result)
+            assertEquals(ConfigStatusMessage.ApplyFailed, configStatus(view)?.message)
+            assertFalse(requireNotNull(configFailureNotice(view)).status.canApply)
+            assertTrue(requireNotNull(configFailureNotice(view.copy(canRepair = true))).status.canApply)
+            assertTrue(result.phases.isEmpty())
+        }
+        val failed = ConfigOperationResult(7, ConfigCompletion.Direct(CoreSaveReply.StorageUnavailable), TransitionFailure.ExecutionFailed)
+        val view = ConfigCoordinatorView(mode = ConfigCoordinatorMode.Open, canRepair = true, lastResult = failed)
+        assertFalse(requireNotNull(configFailureNotice(view)).status.canApply)
+        assertEquals(ConfigStatusMessage.WriteFailed, configStatus(view)?.message)
+    }
+
     private fun failed(phase: ConfigPhase) =
         ConfigCoordinatorView(
             mode = ConfigCoordinatorMode.Open,
@@ -135,7 +164,7 @@ class ConfigStatusDataTest {
             lastResult =
                 ConfigOperationResult(
                     1,
-                    mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed, phase to PhaseOutcome.FailedKnown),
+                    ConfigCompletion.Command(mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed, phase to PhaseOutcome.FailedKnown)),
                     TransitionFailure.ExecutionFailed,
                 ),
         )

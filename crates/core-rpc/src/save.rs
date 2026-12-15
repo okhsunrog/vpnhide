@@ -26,6 +26,9 @@ impl From<SubmitError> for SaveError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveResult {
     pub revision: u64,
+    /// This request committed new settings. A reapply can deliver policy
+    /// without writing settings, even when the caller supplied an edit.
+    pub settings_changed: bool,
     /// None means the policy was unaffected.
     pub native: Option<ApplyState<NativePolicyId>>,
     pub ports: Option<PortsRuntime>,
@@ -90,6 +93,7 @@ mod tests {
         for reply in [
             Ok(SaveResult {
                 revision: 8,
+                settings_changed: true,
                 native: None,
                 ports,
             }),

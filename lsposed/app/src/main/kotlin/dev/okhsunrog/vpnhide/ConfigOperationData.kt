@@ -9,11 +9,35 @@ internal enum class PhaseOutcome { NotAttempted, Running, Confirmed, FailedKnown
 
 internal enum class OperationSource { Ui, Bridge, System }
 
+/** A direct reply never implies that Core ran a journal phase. */
+internal sealed interface ConfigCompletion {
+    data object NoReply : ConfigCompletion
+
+    data class Direct(
+        val reply: CoreSaveReply,
+    ) : ConfigCompletion
+
+    data class Command(
+        val phases: Map<ConfigPhase, PhaseOutcome>,
+    ) : ConfigCompletion
+}
+
 internal data class ConfigOperationResult(
     val id: Long,
-    val phases: Map<ConfigPhase, PhaseOutcome>,
+    val completion: ConfigCompletion,
     val failure: TransitionFailure? = null,
     val conflicts: Set<ConfigField> = emptySet(),
     val draftPending: Boolean = false,
-    val save: CoreSaveReply.Saved? = null,
-)
+) {
+    val phases: Map<ConfigPhase, PhaseOutcome>
+        get() = (completion as? ConfigCompletion.Command)?.phases.orEmpty()
+
+    val save: CoreSaveReply.Saved?
+        get() = (completion as? ConfigCompletion.Direct)?.reply as? CoreSaveReply.Saved
+
+    val settingsChanged: Boolean
+        get() = save?.settingsChanged ?: (phases[ConfigPhase.Persist] == PhaseOutcome.Confirmed)
+
+    val settingsConfirmed: Boolean
+        get() = save != null || settingsChanged
+}

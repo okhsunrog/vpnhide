@@ -201,7 +201,8 @@ class ConfigCoordinatorTest {
             runCurrent()
             val result = requireNotNull(saving.await().operation)
             assertEquals(TransitionFailure.UiEditConflict, result.failure)
-            assertEquals(PhaseOutcome.Confirmed, result.phases[ConfigPhase.Persist])
+            assertTrue(result.settingsChanged)
+            assertTrue(result.phases.isEmpty())
             assertTrue(result.draftPending)
         }
 
@@ -227,6 +228,8 @@ class ConfigCoordinatorTest {
             runCurrent()
             val unresolved = requireNotNull(saving.await().operation)
             assertEquals(TransitionFailure.ApplicationUnknown, unresolved.failure)
+            assertEquals(ConfigCompletion.Direct(CoreSaveReply.PersistenceUncertain), unresolved.completion)
+            assertTrue(unresolved.phases.isEmpty())
             assertTrue(unresolved.conflicts.isNotEmpty())
             assertEquals(ConfigCoordinatorMode.Paused, owner.view.value.mode)
             core.publish(CanonicalConfig(debugSwitch = true))
@@ -448,12 +451,13 @@ class ConfigCoordinatorTest {
             runCurrent()
             init.await()
             val policy = CoreApplyState.RestartRequired(CoreRestartScope.DEVICE)
-            core.directReply.complete(CoreReconcileReply.Complete(CoreSaveReply.Saved(0uL, policy, null)))
+            core.directReply.complete(CoreReconcileReply.Complete(CoreSaveReply.Saved(0uL, false, policy, null)))
             val repair = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
             runCurrent()
             val result = requireNotNull(repair.await().operation)
             assertEquals(listOf(CoreReconcileAction.REPAIR), core.actions)
             assertEquals(policy, result.save?.native)
+            assertFalse(result.settingsChanged)
             assertTrue(result.phases.isEmpty())
             assertEquals(null, result.failure)
             assertEquals(0, core.allocations)
@@ -675,7 +679,7 @@ class ConfigCoordinatorTest {
             config: CanonicalConfig,
         ) {
             publish(config)
-            request.reply.complete(CoreSaveReply.Saved(state.configRevision.toULong(), null, null))
+            request.reply.complete(CoreSaveReply.Saved(state.configRevision.toULong(), true, null, null))
         }
     }
 

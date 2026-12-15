@@ -49,10 +49,11 @@ fn preparation_and_repair_are_direct_and_a_legacy_import_keeps_its_identity() {
                     CoreReconcileReply::Complete {
                         result: CoreSaveReply::Saved {
                             revision: 1,
+                            settings_changed,
                             native: None,
                             ports: None
                         }
-                    }
+                    } if settings_changed == (base == 0)
                 ),
                 "{reply:?}"
             );

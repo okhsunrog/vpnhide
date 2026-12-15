@@ -34,5 +34,5 @@ internal suspend fun reconcileAutoHiddenPackages(
         )
         return false
     }
-    return result.operation?.phases?.get(ConfigPhase.Persist) == PhaseOutcome.Confirmed
+    return result.operation?.settingsChanged == true
 }

@@ -357,6 +357,7 @@ async fn explicit_repair_reapplies_the_same_policy_without_touching_storage() {
             matches!(result.native, Some(ApplyState::Applied(id)) if id.backend == NativeBackend::Builtin)
         );
         assert_eq!(result.revision, request.base.revision);
+        assert!(!result.settings_changed);
         let delivery = h
             .client
             .current()

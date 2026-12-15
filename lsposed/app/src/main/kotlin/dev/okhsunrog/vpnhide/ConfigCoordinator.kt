@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreApplyState
 import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreObservationFreshness
-import uniffi.vpnhide_core_ffi.CoreReconcileAction
 import uniffi.vpnhide_core_ffi.CoreReconcileReply
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
@@ -23,12 +22,11 @@ private data class ConfigIntentRequest(
 )
 
 private data class ConfigIntentOutcome(
-    val phases: Map<ConfigPhase, PhaseOutcome> = emptyMap(),
+    val completion: ConfigCompletion = ConfigCompletion.NoReply,
     val failure: TransitionFailure? = null,
     val nativeCapacity: NativeCapacityRefusal? = null,
     /** Only a core config operation can be queried; uncertain fixed effects are never replayed. */
     val uncertainOperation: Long? = null,
-    val save: CoreSaveReply.Saved? = null,
 )
 
 private sealed interface ConfigIntentMessage {
@@ -284,13 +282,13 @@ internal class ConfigCoordinator(
                 when (val write = coreWrite(state.configRevision, request.mutation, intent)) {
                     CoreWrite.Fields -> {
                         if (intent.edits.isEmpty()) return ConfigIntentOutcome()
-                        return directOutcome(session.save(state, intent.edits.map(::coreFieldEdit)), persisted = true)
+                        return directOutcome(session.save(state, intent.edits.map(::coreFieldEdit)))
                     }
 
                     is CoreWrite.Reconcile -> {
                         when (val reply = session.reconcile(state, write.action)) {
                             is CoreReconcileReply.Complete -> {
-                                return directOutcome(reply.result, persisted = write.action == CoreReconcileAction.PREPARE_SELF_TARGETS)
+                                return directOutcome(reply.result)
                             }
 
                             is CoreReconcileReply.RecoveryRequired -> {
@@ -316,11 +314,9 @@ internal class ConfigCoordinator(
         return commandOutcome(operation, reply)
     }
 
-    private fun directOutcome(
-        reply: CoreSaveReply,
-        persisted: Boolean,
-    ): ConfigIntentOutcome =
-        when (reply) {
+    private fun directOutcome(reply: CoreSaveReply): ConfigIntentOutcome {
+        val completion = ConfigCompletion.Direct(reply)
+        return when (reply) {
             is CoreSaveReply.Saved -> {
                 val delivery = listOfNotNull(reply.native, reply.ports?.ipv4, reply.ports?.ipv6)
                 val failure =
@@ -343,22 +339,22 @@ internal class ConfigCoordinator(
                             null
                         }
                     }
-                val phases = if (persisted) mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed) else emptyMap()
-                ConfigIntentOutcome(phases, failure, save = reply)
+                ConfigIntentOutcome(completion, failure)
             }
 
             is CoreSaveReply.Refused -> {
-                refused(CoreReply.Refused(reply.reason))
+                refused(CoreReply.Refused(reply.reason)).copy(completion = completion)
             }
 
             CoreSaveReply.StorageUnavailable -> {
-                ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.FailedKnown), TransitionFailure.ExecutionFailed)
+                ConfigIntentOutcome(completion, TransitionFailure.ExecutionFailed)
             }
 
             CoreSaveReply.PersistenceUncertain -> {
-                ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.Unknown), TransitionFailure.ApplicationUnknown)
+                ConfigIntentOutcome(completion, TransitionFailure.ApplicationUnknown)
             }
         }
+    }
 
     private fun refused(reply: CoreReply.Refused) =
         ConfigIntentOutcome(
@@ -440,10 +436,16 @@ internal class ConfigCoordinator(
         record: CoreOperationRecord?,
     ): ConfigIntentOutcome =
         if (record == null || record.settled == null) {
-            ConfigIntentOutcome(record?.phases.orEmpty(), TransitionFailure.ApplicationUnknown, uncertainOperation = op)
+            ConfigIntentOutcome(
+                record?.let {
+                    ConfigCompletion.Command(it.phases)
+                } ?: ConfigCompletion.NoReply,
+                TransitionFailure.ApplicationUnknown,
+                uncertainOperation = op,
+            )
         } else {
             ConfigIntentOutcome(
-                record.phases,
+                ConfigCompletion.Command(record.phases),
                 coreRecordFailure(record),
                 uncertainOperation =
                     op.takeIf {
@@ -467,7 +469,7 @@ internal class ConfigCoordinator(
         val result =
             ConfigOperationResult(
                 request.id,
-                message.outcome.phases,
+                message.outcome.completion,
                 when {
                     message.outcome.failure == TransitionFailure.ApplicationUnknown -> TransitionFailure.ApplicationUnknown
                     request.conflicts.isNotEmpty() -> TransitionFailure.UiEditConflict
@@ -475,7 +477,6 @@ internal class ConfigCoordinator(
                 },
                 request.conflicts,
                 conflicts(request).isNotEmpty(),
-                message.outcome.save,
             )
         if (message.outcome.failure == TransitionFailure.ApplicationUnknown) {
             held = request to message.outcome.uncertainOperation
@@ -523,7 +524,7 @@ internal class ConfigCoordinator(
     private fun pauseQueuedIntents() {
         while (queue.isNotEmpty()) {
             val pending = queue.removeFirst()
-            val paused = ConfigOperationResult(pending.id, emptyMap(), TransitionFailure.MutationPaused)
+            val paused = ConfigOperationResult(pending.id, ConfigCompletion.NoReply, TransitionFailure.MutationPaused)
             pending.completion.complete(CanonicalWriteResult(-1, "MutationPaused", paused))
         }
     }

@@ -60,8 +60,10 @@ Transport and command size limits are documented in [limits](limits.md).
    delivery. Matching delivered policies survive unrelated Java edits. A changed
    Ports policy has independent IPv4 and IPv6 results. A Native change on an
    active Zygisk recipient still uses a specialized durable grant operation.
-4. The RPC returns a typed result directly. No ordinary operation ID or history
-   lookup is required. On transport loss the client waits behind admitted work
+4. The RPC returns a typed result directly. `settings_changed` records whether
+   this request committed a new configuration. A current configuration can
+   still require policy delivery. No ordinary operation ID or history lookup
+   is required. On transport loss the client waits behind admitted work
    with `writer_barrier` and reads current state. This never replays an edit or
    reconstructs a lost historical answer.
 

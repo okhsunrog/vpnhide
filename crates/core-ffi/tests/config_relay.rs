@@ -78,8 +78,10 @@ fn typed_import_keeps_a_receipt_while_field_batches_merge_or_conflict_directly()
             (vec![toggle(CoreConfigToggle::AutoHideName, true)], 3),
         ] {
             let saved = session.save_fields(77, 1, edits).await.unwrap();
-            assert!(matches!(saved,CoreSaveReply::Saved{revision,..} if revision==expected));
+            assert!(matches!(saved,CoreSaveReply::Saved{revision,settings_changed:true,..} if revision==expected));
         }
+        let unchanged = session.save_fields(77, 3, vec![toggle(CoreConfigToggle::AutoHideName, true)]).await.unwrap();
+        assert!(matches!(unchanged, CoreSaveReply::Saved {revision:3,settings_changed:false,native:None,ports:None}));
         let refused = session
             .save_fields(
                 77,
@@ -394,6 +396,7 @@ fn ordinary_save_returns_settled_state_without_a_journal_identity() {
             saved,
             CoreSaveReply::Saved {
                 revision: 2,
+                settings_changed: true,
                 native: None,
                 ports: None,
             }

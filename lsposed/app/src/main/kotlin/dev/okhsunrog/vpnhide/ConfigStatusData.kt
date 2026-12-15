@@ -124,7 +124,7 @@ private fun configFailureStatus(
             result.phases[ConfigPhase.Secret] in failed -> ConfigStatusMessage.SecretFailed
             result.phases[ConfigPhase.Cleanup] in failed -> ConfigStatusMessage.CleanupFailed
             result.phases[ConfigPhase.Native] in failed || result.phases[ConfigPhase.Ports] in failed -> ConfigStatusMessage.ApplyFailed
-            result.save != null || result.phases[ConfigPhase.Persist] == PhaseOutcome.Confirmed -> ConfigStatusMessage.ApplyFailed
+            result.settingsConfirmed -> ConfigStatusMessage.ApplyFailed
             else -> ConfigStatusMessage.WriteFailed
         }
     return ConfigStatus(message, canApply = canRepair && message == ConfigStatusMessage.ApplyFailed)

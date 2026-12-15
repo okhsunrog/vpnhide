@@ -64,9 +64,11 @@ internal class CanonicalEditorViewModel : ViewModel() {
                 CanonicalConfigRepository.state.value.confirmed
                     ?.let { state = rebaseCanonicalEditor(state, it) }
                 result = write
-                if (write.succeeded || write.operation?.phases?.get(ConfigPhase.Persist) == PhaseOutcome.Confirmed) {
+                if (write.succeeded || write.operation?.settingsConfirmed == true) {
                     state = acknowledgeCanonicalEditor(state, submitted)
                 } else if (write.operation?.phases?.get(ConfigPhase.Persist) == PhaseOutcome.Unknown) {
+                    // Only a retained command can later confirm this exact write.
+                    // A direct response lost in transit is refreshed without replay.
                     pendingAck = CanonicalEditorSubmission(requireNotNull(write.operation).id, submitted)
                     acknowledgeRecovery(CanonicalConfigRepository.state.value.recoveredResult)
                 }
@@ -80,7 +82,7 @@ internal class CanonicalEditorViewModel : ViewModel() {
     private fun acknowledgeRecovery(recovered: ConfigOperationResult?) {
         val pending = pendingAck ?: return
         if (recovered?.id != pending.operationId) return
-        if (recovered.phases[ConfigPhase.Persist] == PhaseOutcome.Confirmed) {
+        if (recovered.settingsConfirmed) {
             state = acknowledgeCanonicalEditor(state, pending.edits)
             register()
         }

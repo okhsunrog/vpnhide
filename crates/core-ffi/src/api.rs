@@ -462,6 +462,7 @@ impl From<rpc::LogcatRecordingError> for CoreLogcatError {
 pub enum CoreSaveReply {
     Saved {
         revision: u64,
+        settings_changed: bool,
         native: Option<crate::CoreApplyState>,
         ports: Option<crate::CorePortsRuntime>,
     },
@@ -489,6 +490,7 @@ impl From<Result<rpc::SaveResult, rpc::SaveError>> for CoreSaveReply {
         match value {
             Ok(result) => CoreSaveReply::Saved {
                 revision: result.revision,
+                settings_changed: result.settings_changed,
                 native: result.native.map(Into::into),
                 ports: result.ports.map(Into::into),
             },
