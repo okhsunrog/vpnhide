@@ -2,28 +2,31 @@
 use crate::CoreNativeBackend;
 use vpnhide_core_rpc as rpc;
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum CoreBackendChoice {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreBackendPreference {
     Auto,
-    Fixed { backend: CoreNativeBackend },
+    Kmod,
+    Kpm,
+    Zygisk,
 }
-impl From<CoreBackendChoice> for rpc::BackendChoice {
-    fn from(value: CoreBackendChoice) -> Self {
+
+impl From<CoreBackendPreference> for rpc::BackendPreference {
+    fn from(value: CoreBackendPreference) -> Self {
         match value {
-            CoreBackendChoice::Auto => Self::Auto,
-            CoreBackendChoice::Fixed { backend } => Self::Fixed {
-                backend: backend.into(),
-            },
+            CoreBackendPreference::Auto => Self::Auto,
+            CoreBackendPreference::Kmod => Self::Kmod,
+            CoreBackendPreference::Kpm => Self::Kpm,
+            CoreBackendPreference::Zygisk => Self::Zygisk,
         }
     }
 }
-impl From<rpc::BackendChoice> for CoreBackendChoice {
-    fn from(value: rpc::BackendChoice) -> Self {
+impl From<rpc::BackendPreference> for CoreBackendPreference {
+    fn from(value: rpc::BackendPreference) -> Self {
         match value {
-            rpc::BackendChoice::Auto => Self::Auto,
-            rpc::BackendChoice::Fixed { backend } => Self::Fixed {
-                backend: backend.into(),
-            },
+            rpc::BackendPreference::Auto => Self::Auto,
+            rpc::BackendPreference::Kmod => Self::Kmod,
+            rpc::BackendPreference::Kpm => Self::Kpm,
+            rpc::BackendPreference::Zygisk => Self::Zygisk,
         }
     }
 }
@@ -48,10 +51,10 @@ impl From<rpc::ZygiskChoiceWarning> for CoreZygiskChoiceWarning {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreBackendChoiceRequest {
     pub expected_revision: u64,
-    pub choice: CoreBackendChoice,
+    pub choice: CoreBackendPreference,
     pub acknowledged_warning: Option<CoreZygiskChoiceWarning>,
 }
-impl From<CoreBackendChoiceRequest> for rpc::BackendChoiceRequest {
+impl From<CoreBackendChoiceRequest> for rpc::BackendPreferenceRequest {
     fn from(value: CoreBackendChoiceRequest) -> Self {
         Self {
             expected_revision: value.expected_revision,
@@ -63,6 +66,7 @@ impl From<CoreBackendChoiceRequest> for rpc::BackendChoiceRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreBackendChoiceStage {
     Current,
+    BuiltinOverride,
     PendingRestart,
     Unverified,
 }
@@ -70,6 +74,7 @@ impl From<rpc::BackendChoiceStage> for CoreBackendChoiceStage {
     fn from(value: rpc::BackendChoiceStage) -> Self {
         match value {
             rpc::BackendChoiceStage::Current => Self::Current,
+            rpc::BackendChoiceStage::BuiltinOverride => Self::BuiltinOverride,
             rpc::BackendChoiceStage::PendingRestart => Self::PendingRestart,
             rpc::BackendChoiceStage::Unverified => Self::Unverified,
         }
@@ -80,29 +85,37 @@ pub struct CoreBackendChoiceStatus {
     pub migration_offer: Option<CoreBackendMigrationOffer>,
     pub revision: u64,
     pub operation: Option<u64>,
-    pub desired: CoreBackendChoice,
+    pub desired: CoreBackendPreference,
     pub requested_in_boot: Option<String>,
     pub effective: Option<CoreNativeBackend>,
     pub capacity_backends: Vec<CoreNativeBackend>,
     pub stage: CoreBackendChoiceStage,
-    pub options: Vec<CoreBackendChoice>,
+    pub options: Vec<CoreBackendPreference>,
 }
-impl From<rpc::BackendChoiceStatus> for CoreBackendChoiceStatus {
-    fn from(value: rpc::BackendChoiceStatus) -> Self {
+impl CoreBackendChoiceStatus {
+    pub(crate) fn from_intent(
+        value: rpc::BackendChoiceStatus,
+        native: &rpc::NativeRuntime,
+    ) -> Self {
         Self {
+            stage: value.stage(native).into(),
+            options: value
+                .options(native)
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+            effective: native.applied().map(Into::into),
+            capacity_backends: value
+                .capacity_backends(native)
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             migration_offer: value.migration_offer.map(Into::into),
             revision: value.revision,
             operation: value.operation.map(|op| op.0),
             desired: value.desired.into(),
             requested_in_boot: value.requested_in_boot,
-            effective: value.effective.map(Into::into),
-            capacity_backends: value
-                .capacity_backends
-                .into_iter()
-                .map(Into::into)
-                .collect(),
-            stage: value.stage.into(),
-            options: value.options.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -113,9 +126,10 @@ pub fn backend_choice_request_confirmed(
     operation: u64,
     request: CoreBackendChoiceRequest,
 ) -> bool {
-    let valid = rpc::BackendChoiceRequest::from(request.clone())
-        .validate()
-        .is_ok();
+    let valid =
+        rpc::BackendChoiceRequest::from(rpc::BackendPreferenceRequest::from(request.clone()))
+            .validate()
+            .is_ok();
     valid
         && status.operation == Some(operation)
         && request.expected_revision.checked_add(1) == Some(status.revision)
@@ -125,7 +139,7 @@ pub fn backend_choice_request_confirmed(
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreBackendMigrationOffer {
     pub source_commit: String,
-    pub target: CoreBackendChoice,
+    pub target: CoreBackendPreference,
     pub displayed: bool,
     pub kept: bool,
     pub operation: Option<u64>,
@@ -134,7 +148,7 @@ impl From<rpc::BackendMigrationOffer> for CoreBackendMigrationOffer {
     fn from(value: rpc::BackendMigrationOffer) -> Self {
         Self {
             source_commit: value.source_commit,
-            target: value.target.into(),
+            target: value.target.preference().into(),
             displayed: value.displayed,
             kept: value.kept,
             operation: value.operation.map(|op| op.0),

@@ -4,7 +4,7 @@ use super::*;
 use crate::native_boot::prepared::{ChoicePreview, preview_choice};
 use crate::payloads::selection::Ownership;
 use vpnhide_core_rpc::{
-    BackendChoice, BackendChoiceRequest, BackendChoiceStage, BackendChoiceStatus, NativeBackend,
+    BackendChoice, BackendChoiceRequest, BackendChoiceStatus, BackendPreference, NativeBackend,
 };
 
 pub(crate) struct PreparedBackendChoice {
@@ -40,31 +40,9 @@ pub(super) fn status(journal: &Journal) -> BackendChoiceStatus {
         }),
         revision: record.map_or(0, |r| r.revision),
         operation: record.map(|r| r.operation),
-        desired: record.map_or(BackendChoice::Auto, |r| r.request.choice),
+        desired: record.map_or(BackendPreference::Auto, |r| r.request.choice.preference()),
         requested_in_boot: record.map(|r| r.requested_in_boot.clone()),
-        effective: None,
-        capacity_backends: vec![],
-        stage: BackendChoiceStage::Unverified,
-        options: implemented_options(),
     }
-}
-
-pub(crate) fn implemented_options() -> Vec<BackendChoice> {
-    vec![
-        BackendChoice::Auto,
-        BackendChoice::Fixed {
-            backend: NativeBackend::Builtin,
-        },
-        BackendChoice::Fixed {
-            backend: NativeBackend::Kmod,
-        },
-        BackendChoice::Fixed {
-            backend: NativeBackend::Kpm,
-        },
-        BackendChoice::Fixed {
-            backend: NativeBackend::Zygisk,
-        },
-    ]
 }
 
 impl CoreState {
@@ -98,6 +76,7 @@ impl CoreState {
         let CoreCommand::StageBackendChoice { base, request } = command else {
             return Ok(None);
         };
+        let request = &BackendChoiceRequest::from(request.clone());
         let (config, journal) = {
             let store = self.engine.store.lock().expect("config mutex");
             if store.journal.get(op).is_some() {

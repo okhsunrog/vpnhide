@@ -73,12 +73,12 @@ class CoreStateBindingContractTest {
                     migrationOffer = null,
                     revision = 1uL,
                     operation = 8uL,
-                    desired = uniffi.vpnhide_core_ffi.CoreBackendChoice.Fixed(CoreNativeBackend.KPM),
+                    desired = uniffi.vpnhide_core_ffi.CoreBackendPreference.KPM,
                     requestedInBoot = "boot-a",
                     effective = CoreNativeBackend.BUILTIN,
                     capacityBackends = listOf(CoreNativeBackend.BUILTIN, CoreNativeBackend.KPM),
-                    stage = uniffi.vpnhide_core_ffi.CoreBackendChoiceStage.PENDING_RESTART,
-                    options = listOf(uniffi.vpnhide_core_ffi.CoreBackendChoice.Auto),
+                    stage = uniffi.vpnhide_core_ffi.CoreBackendChoiceStage.BUILTIN_OVERRIDE,
+                    options = listOf(uniffi.vpnhide_core_ffi.CoreBackendPreference.AUTO),
                 ),
             maintenance =
                 uniffi.vpnhide_core_ffi.CoreMaintenanceStatus(
@@ -127,8 +127,11 @@ class CoreStateBindingContractTest {
         assertEquals("family failure", bound.portsRuntime.lastAttempt?.detail)
         assertEquals(CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED), bound.portsRuntime.ipv6)
         assertEquals(publication.backendChoice, bound.backendChoice)
-        requireNotNull(publication.backendChoice).desired = uniffi.vpnhide_core_ffi.CoreBackendChoice.Auto
-        assertEquals(uniffi.vpnhide_core_ffi.CoreBackendChoice.Fixed(CoreNativeBackend.KPM), bound.backendChoice?.desired)
+        assertEquals(CoreBackendChoiceStage.BUILTIN_OVERRIDE, bound.backendChoice?.stage)
+        assertEquals(CoreNativeBackend.BUILTIN, bound.backendChoice?.effective)
+        assertEquals(listOf(CoreBackendPreference.AUTO), bound.backendChoice?.options)
+        requireNotNull(publication.backendChoice).desired = uniffi.vpnhide_core_ffi.CoreBackendPreference.AUTO
+        assertEquals(uniffi.vpnhide_core_ffi.CoreBackendPreference.KPM, bound.backendChoice?.desired)
         assertEquals(listOf(CoreNativeBackend.BUILTIN, CoreNativeBackend.KPM), bound.backendChoice?.capacityBackends)
         assertEquals(publication.maintenance, bound.maintenance)
         requireNotNull(publication.maintenance).stage = uniffi.vpnhide_core_ffi.CoreMaintenanceStage.VERIFIED

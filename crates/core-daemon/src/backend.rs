@@ -227,7 +227,7 @@ mod tests {
                 },
                 ..Default::default()
             };
-            crate::native_status::refresh(&mut snapshot);
+            snapshot.refresh_restart_scope();
             assert_eq!(
                 snapshot.native_view().setup,
                 vpnhide_core_rpc::NativeSetupHealth::RuntimeConflict

@@ -142,7 +142,7 @@ pub enum CoreCommand {
     },
     StageBackendChoice {
         base: BaseRef,
-        request: BackendChoiceRequest,
+        request: BackendPreferenceRequest,
     },
     StageCoreReplacement {
         base: BaseRef,

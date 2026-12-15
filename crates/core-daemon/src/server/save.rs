@@ -303,10 +303,7 @@ impl CoreState {
                 .journal
                 .backend_choice
                 .as_ref()
-                .and_then(|r| match r.request.choice {
-                    vpnhide_core_rpc::BackendChoice::Fixed { backend } => Some(backend),
-                    _ => None,
-                })
+                .and_then(|r| r.request.choice.preference().backend())
         } else {
             None
         };

@@ -901,7 +901,9 @@ fn explicit_withdrawal_settles_missing_or_old_bootstrap_grant_without_erasing_un
         };
         let duplicate = vpnhide_core_rpc::CoreCommand::StageBackendChoice {
             base: BaseRef { revision: 0 },
-            request: request.clone(),
+            request: request
+                .clone()
+                .map_choice(vpnhide_core_rpc::BackendChoice::preference),
         };
         let result = state
             .call_writer(move |state| {

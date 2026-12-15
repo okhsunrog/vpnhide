@@ -267,7 +267,22 @@ behavior are distinct. Current fresh Auto admits Builtin or kmod. See the
 [selector](../crates/core-daemon/src/payloads/selection.rs), [boot preparation](../crates/core-daemon/src/native_boot/prepared/bundled.rs)
 and [0007](rfcs/0007-native-lifecycle.md) for the pending policy change.
 
-## Managed lifecycle writer (RPC34 / journal21)
+### Backend preference
+
+The APK and staging RPC accept [BackendPreference](../crates/core-rpc/src/backend_choice.rs)
+with four possibilities, Auto, Kmod, KPM and Zygisk. An observed Builtin is
+never selectable. A confirmed Builtin can temporarily override a stored manual
+preference. The preference, its revision and any required capacity check
+survive. The next boot uses the saved choice if Builtin is absent and it is
+safe and compatible. An explicit return to Auto clears a manual preference.
+
+The existing internal `BackendChoice` encoding still represents exact pins
+for restoration in the same boot, including Builtin. Old development records
+pinning Builtin map to Auto for future choices. Their original receipt is
+unchanged. The effective recipient, options and restart status are derived from
+the current binding when producing the app view.
+
+## Managed lifecycle writer
 
 The durable writer has production paths for [backend choice](../crates/core-daemon/src/server/backend_choice.rs),
 [projection readback](../crates/core-daemon/src/server/projection_boot.rs),

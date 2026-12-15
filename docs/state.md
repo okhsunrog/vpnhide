@@ -244,7 +244,7 @@ ctl0 request/response channel.
 Legacy `/data/adb/modules/vpnhide_zygisk/targets.txt` is derived compatibility
 state. The bundled contract uses a verified recipient and boot/operation/
 generation-bound authorization, with journaled publication/revocation. Removing
-authorization does not unload existing process hooks. The [current writer](core-architecture.md#managed-lifecycle-writer-rpc34--journal21)
+authorization does not unload existing process hooks. The [current writer](core-architecture.md#managed-lifecycle-writer)
 checks the managed recipient separately from the Core catalog.
 
 ---

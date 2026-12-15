@@ -14,7 +14,9 @@ enum NativeBackend { Builtin, Kmod, Kpm, Zygisk }
 enum LoadableKernelBackend { Kmod, Kpm }
 ```
 
-These illustrate distinct domains. An in-tree driver comes with the kernel.
+The implemented preference type excludes Builtin from manual requests.
+Existing same-boot pins remain a distinct internal input. See the [implementation reference](../core-architecture.md#backend-preference)
+for the current rules. These illustrate distinct domains. An in-tree driver comes with the kernel.
 Expose its status and version when known. Do not put it in the manual list.
 Keep the stored preference even when Builtin takes precedence. Distinguish the
 user's selection, observed owner, actual policy delivery and next-boot change.

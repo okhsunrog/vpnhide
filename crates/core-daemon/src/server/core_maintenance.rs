@@ -191,7 +191,7 @@ impl CoreState {
                 self.execute_core_replacement(op, base, request, admitted, replacement)
             }
             CoreCommand::StageBackendChoice { base, request } => {
-                self.execute_backend_choice(op, base, request, admitted, backend_choice)
+                self.execute_backend_choice(op, base, request.into(), admitted, backend_choice)
             }
             command => self.execute_command_admitted(op, command, admitted, legacy),
         }

@@ -445,7 +445,7 @@ fn retained_projection_is_not_forgotten_by_actual_reset_choice_or_replacement_co
                 base: BaseRef { revision: 0 },
                 request: BackendChoiceRequest {
                     expected_revision: revision,
-                    choice: BackendChoice::Auto,
+                    choice: vpnhide_core_rpc::BackendPreference::Auto,
                     acknowledged_warning: None,
                 },
             },

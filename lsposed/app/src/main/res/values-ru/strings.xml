@@ -630,6 +630,7 @@
     <string name="backend_choice_title">Нативный бэкенд (расширенные настройки)</string>
     <string name="backend_choice_auto">Авто (ядро)</string>
     <string name="backend_choice_current">Текущий</string>
+    <string name="backend_choice_builtin_override">Работает встроенный бэкенд. Ваш выбор сохранён.</string>
     <string name="backend_choice_pending">Ожидает перезагрузки устройства</string>
     <string name="backend_choice_unverified">Не подтверждён</string>
     <string name="backend_choice_explanation">Выберите бэкенд для следующей загрузки устройства. Core проверит совместимость и все настроенные правила. Работающий бэкенд не изменится, устройство не перезагрузится. При отказе выбранного бэкенда другой не запускается автоматически.</string>

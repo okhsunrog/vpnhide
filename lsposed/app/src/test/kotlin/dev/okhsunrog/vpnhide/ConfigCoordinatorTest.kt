@@ -284,7 +284,7 @@ class ConfigCoordinatorTest {
             val choice =
                 uniffi.vpnhide_core_ffi.CoreBackendChoiceRequest(
                     0u,
-                    uniffi.vpnhide_core_ffi.CoreBackendChoice.Fixed(uniffi.vpnhide_core_ffi.CoreNativeBackend.KMOD),
+                    uniffi.vpnhide_core_ffi.CoreBackendPreference.KMOD,
                     null,
                 )
             val saving =

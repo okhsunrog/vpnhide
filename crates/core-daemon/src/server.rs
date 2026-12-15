@@ -1435,7 +1435,7 @@ impl CoreState {
         if let Some(record) = &store.journal.backend_choice
             && record.requested_in_boot != boot_id
         {
-            env.backend_choice = record.request.choice;
+            env.backend_choice = record.request.choice.preference().into();
         }
         if store
             .journal

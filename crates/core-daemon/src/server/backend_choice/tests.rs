@@ -138,7 +138,10 @@ fn preference_and_receipt_commit_together_without_touching_config_or_runtime() {
     let choice = snapshot.backend_choice.unwrap();
     assert_eq!(choice.revision, 1);
     assert_eq!(choice.operation, Some(op));
-    assert_eq!(choice.stage, BackendChoiceStage::PendingRestart);
+    assert_eq!(
+        choice.stage(&snapshot.runtime.native),
+        vpnhide_core_rpc::BackendChoiceStage::PendingRestart
+    );
     assert_eq!(snapshot.runtime.native.selected(), None);
     assert_eq!(
         std::fs::read(root.path().join("config.json")).unwrap(),
@@ -268,9 +271,7 @@ fn warning_acknowledgement_cannot_prepare_zygisk_without_its_projection_executor
                 },
                 request: BackendChoiceRequest {
                     expected_revision: 0,
-                    choice: BackendChoice::Fixed {
-                        backend: NativeBackend::Zygisk,
-                    },
+                    choice: BackendPreference::Zygisk,
                     acknowledged_warning: warning,
                 },
             },
@@ -367,7 +368,9 @@ fn production_writer_dispatches_withdrawal_once_and_keeps_current_backend_files(
     };
     let command = CoreCommand::StageBackendChoice {
         base,
-        request: request.clone(),
+        request: request
+            .clone()
+            .map_choice(vpnhide_core_rpc::BackendChoice::preference),
     };
     state
         .call_writer(move |state| {
@@ -459,7 +462,9 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
             OperationId(8),
             CoreCommand::StageBackendChoice {
                 base,
-                request: request.clone()
+                request: request
+                    .clone()
+                    .map_choice(vpnhide_core_rpc::BackendChoice::preference)
             }
         ),
         Err(SubmitError::Rejected { .. })
@@ -506,7 +511,9 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
     };
     let duplicate = CoreCommand::StageBackendChoice {
         base,
-        request: request.clone(),
+        request: request
+            .clone()
+            .map_choice(vpnhide_core_rpc::BackendChoice::preference),
     };
     state
         .call_writer(move |state| {

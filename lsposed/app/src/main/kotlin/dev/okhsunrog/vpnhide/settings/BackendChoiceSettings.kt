@@ -26,11 +26,10 @@ import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
 import dev.okhsunrog.vpnhide.ui.components.PreferenceRow
 import kotlinx.coroutines.launch
-import uniffi.vpnhide_core_ffi.CoreBackendChoice
 import uniffi.vpnhide_core_ffi.CoreBackendChoiceRequest
 import uniffi.vpnhide_core_ffi.CoreBackendChoiceStage
 import uniffi.vpnhide_core_ffi.CoreBackendChoiceStatus
-import uniffi.vpnhide_core_ffi.CoreNativeBackend
+import uniffi.vpnhide_core_ffi.CoreBackendPreference
 import uniffi.vpnhide_core_ffi.CoreZygiskChoiceWarning
 
 /** Thin device-local intent adapter. Core owns applicability, staging and receipts. */
@@ -81,7 +80,7 @@ internal fun BackendChoiceSettingsSection() {
 private fun BackendChoiceDialog(
     status: CoreBackendChoiceStatus,
     onDismiss: () -> Unit,
-    onConfirm: (CoreBackendChoice, CoreZygiskChoiceWarning?) -> Unit,
+    onConfirm: (CoreBackendPreference, CoreZygiskChoiceWarning?) -> Unit,
 ) {
     var selected by remember(status.revision) { mutableStateOf(status.desired) }
     var warningOpen by remember(status.revision) { mutableStateOf(false) }
@@ -102,7 +101,7 @@ private fun BackendChoiceDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (selected == CoreBackendChoice.Fixed(CoreNativeBackend.ZYGISK)) {
+                    if (selected == CoreBackendPreference.ZYGISK) {
                         warningOpen = true
                     } else {
                         onConfirm(selected, null)
@@ -131,21 +130,13 @@ private fun BackendChoiceDialog(
 }
 
 @Composable
-private fun backendChoiceLabel(choice: CoreBackendChoice): String =
+private fun backendChoiceLabel(choice: CoreBackendPreference): String =
     stringResource(
         when (choice) {
-            CoreBackendChoice.Auto -> {
-                R.string.backend_choice_auto
-            }
-
-            is CoreBackendChoice.Fixed -> {
-                when (choice.backend) {
-                    CoreNativeBackend.BUILTIN -> R.string.dashboard_backend_builtin
-                    CoreNativeBackend.KMOD -> R.string.dashboard_backend_kmod
-                    CoreNativeBackend.KPM -> R.string.dashboard_backend_kpm
-                    CoreNativeBackend.ZYGISK -> R.string.dashboard_backend_zygisk
-                }
-            }
+            CoreBackendPreference.AUTO -> R.string.backend_choice_auto
+            CoreBackendPreference.KMOD -> R.string.dashboard_backend_kmod
+            CoreBackendPreference.KPM -> R.string.dashboard_backend_kpm
+            CoreBackendPreference.ZYGISK -> R.string.dashboard_backend_zygisk
         },
     )
 
@@ -154,6 +145,7 @@ private fun backendChoiceStageLabel(stage: CoreBackendChoiceStage): String =
     stringResource(
         when (stage) {
             CoreBackendChoiceStage.CURRENT -> R.string.backend_choice_current
+            CoreBackendChoiceStage.BUILTIN_OVERRIDE -> R.string.backend_choice_builtin_override
             CoreBackendChoiceStage.PENDING_RESTART -> R.string.backend_choice_pending
             CoreBackendChoiceStage.UNVERIFIED -> R.string.backend_choice_unverified
         },

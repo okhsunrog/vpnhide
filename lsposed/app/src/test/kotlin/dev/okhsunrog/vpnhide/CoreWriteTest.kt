@@ -45,7 +45,7 @@ class CoreWriteTest {
         val choice =
             uniffi.vpnhide_core_ffi.CoreBackendChoiceRequest(
                 3u,
-                uniffi.vpnhide_core_ffi.CoreBackendChoice.Fixed(uniffi.vpnhide_core_ffi.CoreNativeBackend.KMOD),
+                uniffi.vpnhide_core_ffi.CoreBackendPreference.KMOD,
                 null,
             )
         val mutation =

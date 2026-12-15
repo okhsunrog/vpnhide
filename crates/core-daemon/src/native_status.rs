@@ -85,49 +85,6 @@ pub(crate) fn publish_journal(view: &mut NativeRuntime, journal: &Journal) {
         .collect();
 }
 
-/// Only the preference projection and the conditional restart scope
-/// depend on facts outside the last delivery.
-pub(crate) fn refresh(snapshot: &mut StateSnapshot) {
-    snapshot.refresh_restart_scope();
-    if let Some(choice) = &mut snapshot.backend_choice {
-        use vpnhide_core_rpc::{BackendChoice, BackendChoiceStage};
-        let runtime = &snapshot.runtime.native;
-        choice.effective = runtime.applied();
-        if runtime.selected() == Some(NativeBackend::Zygisk) {
-            // Existing injection cannot be retired by a preference-only write.
-            // Enable a transition only with the managed projection executor.
-            choice.options.clear();
-        } else {
-            choice.options = crate::server::backend_choice::implemented_options();
-        }
-        choice.capacity_backends = runtime.selected().into_iter().collect();
-        if let BackendChoice::Fixed { backend } = choice.desired
-            && !choice.capacity_backends.contains(&backend)
-        {
-            choice.capacity_backends.push(backend);
-        }
-        let matches = match (choice.desired, choice.effective) {
-            (BackendChoice::Fixed { backend }, Some(effective)) => backend == effective,
-            (BackendChoice::Auto, Some(backend)) => backend != NativeBackend::Zygisk,
-            _ => false,
-        };
-        choice.stage = if matches {
-            BackendChoiceStage::Current
-        } else if choice.requested_in_boot.as_ref().is_some_and(|requested| {
-            snapshot
-                .runtime
-                .native
-                .boot
-                .as_ref()
-                .is_some_and(|boot| &boot.boot_id == requested)
-        }) {
-            BackendChoiceStage::PendingRestart
-        } else {
-            BackendChoiceStage::Unverified
-        };
-    }
-}
-
 #[cfg(test)]
 pub(crate) fn selected_fixture(backend: NativeBackend) -> NativeRuntime {
     NativeRuntime {
@@ -212,6 +169,45 @@ mod tests {
             panic!("test requires a live receiver")
         };
         status
+    }
+
+    #[test]
+    fn builtin_override_never_replaces_the_stored_preference() {
+        for desired in BackendPreference::OPTIONS {
+            let choice = BackendChoiceStatus {
+                migration_offer: None,
+                revision: 7,
+                operation: Some(OperationId(91)),
+                desired,
+                requested_in_boot: Some("earlier".into()),
+            };
+            let mut native = selected_fixture(NativeBackend::Builtin);
+            let expected = if desired == BackendPreference::Auto {
+                BackendChoiceStage::Current
+            } else {
+                BackendChoiceStage::BuiltinOverride
+            };
+            assert_eq!(choice.stage(&native), expected);
+            assert!(
+                choice
+                    .options(&native)
+                    .iter()
+                    .all(|p| *p == BackendPreference::Auto)
+            );
+            let original = choice.capacity_backends(&native);
+            assert_eq!(original.first(), Some(&NativeBackend::Builtin));
+            native.invalidate(ApplyState::Failed(ApplyError::NativeRejected));
+            assert_eq!(choice.stage(&native), BackendChoiceStage::Unverified);
+            if let Some(backend) = desired.backend() {
+                assert_eq!(original, [NativeBackend::Builtin, backend]);
+                let restored = selected_fixture(backend);
+                assert_eq!(choice.stage(&restored), BackendChoiceStage::Current);
+                assert_eq!(choice.capacity_backends(&restored), [backend]);
+            }
+            assert_eq!(choice.desired, desired);
+            assert_eq!(choice.revision, 7);
+            assert_eq!(choice.operation, Some(OperationId(91)));
+        }
     }
 
     #[test]
@@ -317,7 +313,7 @@ mod tests {
         let mut snapshot = state(NativeBackend::Builtin);
         snapshot.runtime.native.observation.installed =
             vec![NativeBackend::Kmod, NativeBackend::Zygisk];
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         let view = snapshot.native_view();
         assert_eq!(
             view.displayed.as_ref().unwrap().backend,
@@ -332,7 +328,7 @@ mod tests {
         assert!(!view.process_coverage_complete);
         let required = view.required_hooks;
         status_mut(&mut snapshot).installed_hooks = 0;
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         assert_eq!(snapshot.native_view().required_hooks, required);
         assert_eq!(
             snapshot.native_view().setup,
@@ -364,7 +360,7 @@ mod tests {
                     snapshot.held_resources = vec![ConfigPhase::Native];
                 }
             }
-            refresh(&mut snapshot);
+            snapshot.refresh_restart_scope();
             assert_ne!(snapshot.native_view().setup, NativeSetupHealth::SetupReady);
             assert_ne!(
                 snapshot.native_view().filesystem,
@@ -376,7 +372,7 @@ mod tests {
     fn builtin_filesystem_is_policy_gated_and_missing_optional_coverage_is_not_hidden() {
         let mut snapshot = state(NativeBackend::Builtin);
         status_mut(&mut snapshot).installed_hooks |= Hook::FilesystemIfacePaths.bit();
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         assert_eq!(
             snapshot.native_view().filesystem,
             NativeFilesystemSetup::Disabled
@@ -389,7 +385,7 @@ mod tests {
             .optional_features
             .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
         status_mut(&mut snapshot).installed_hooks &= !Hook::FilesystemIfacePaths.bit();
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         assert_eq!(
             snapshot.native_view().setup,
             NativeSetupHealth::PartialHooks
@@ -407,7 +403,7 @@ mod tests {
     fn zygisk_publication_with_no_legacy_module_is_not_absence_or_global_hook_success() {
         let mut snapshot = state(NativeBackend::Zygisk);
         snapshot.runtime.native.observation.owner = ObservedOwner::Absent;
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         assert_eq!(
             snapshot.native_view().selected.as_ref().unwrap().backend,
             NativeBackend::Zygisk
@@ -439,7 +435,7 @@ mod tests {
                 7,
                 None,
             );
-            refresh(&mut snapshot);
+            snapshot.refresh_restart_scope();
             let delivery = snapshot.runtime.native.delivery().unwrap();
             assert_eq!(delivery.id, DeliveryId::Command(OperationId(2)));
             assert_eq!(delivery.backend, None);
@@ -454,10 +450,10 @@ mod tests {
     #[test]
     fn pruning_receipts_preserves_current_worker_delivery_and_required_hooks() {
         let mut snapshot = state(NativeBackend::Builtin);
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         let required = snapshot.native_view().required_hooks;
         publish_journal(&mut snapshot.runtime.native, &Journal::default());
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         assert_eq!(snapshot.native_view().required_hooks, required);
         assert_eq!(
             snapshot.runtime.native.delivery().unwrap().id,
@@ -483,7 +479,7 @@ mod tests {
             }),
             disposition: NativeAttemptDisposition::Selected,
         });
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         let display = snapshot.native_view().displayed.unwrap();
         assert_eq!(display.backend, NativeBackend::Kpm);
         assert_eq!(display.source, NativeImplementationSource::Unknown);
@@ -494,7 +490,7 @@ mod tests {
     fn conflicting_observed_family_cannot_supply_selected_policy_coverage() {
         let mut snapshot = state(NativeBackend::Builtin);
         status_mut(&mut snapshot).backend = NativeBackend::Kpm;
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         assert_eq!(
             snapshot.native_view().setup,
             NativeSetupHealth::RuntimeConflict
@@ -569,7 +565,7 @@ mod tests {
             ..Default::default()
         };
         publish_journal(&mut snapshot.runtime.native, &journal);
-        refresh(&mut snapshot);
+        snapshot.refresh_restart_scope();
         let selected = snapshot.native_view().selected.unwrap();
         assert_eq!(selected.source, NativeImplementationSource::Bundled);
         assert_eq!(selected.payload_sha256, Some("c".repeat(64)));
@@ -584,7 +580,7 @@ mod tests {
             attempt.boot_id = boot.into();
             attempt.completed = completed;
             publish_journal(&mut snapshot.runtime.native, &journal);
-            refresh(&mut snapshot);
+            snapshot.refresh_restart_scope();
             assert_eq!(
                 snapshot.native_view().selected.as_ref().unwrap().source,
                 NativeImplementationSource::Unknown

@@ -42,4 +42,17 @@ A backend being present is not proof that protection works. See
 
 ## Advanced kernel choice
 
-Settings → Native backend (advanced) keeps Save/Cancel and records a next-boot choice. Auto prefers compatible Built-in then Kmod and never newly selects Zygisk or tries another family after failure. An explicit Zygisk choice requires the injection/detection warning and prepares a Core-managed discovery copy; it is not current protection. Core checks complete policy and current applicability. A voluntary post-update kernel offer can be declined to keep managed Zygisk. The current backend remains active while a safe change is staged; only Core's verified next-boot result can authorize the transition. Core never reboots automatically.
+In **Settings → Native backend (advanced)**, choose Auto, Kmod, KPM or Zygisk
+and tap **Save**. Core checks that the choice can handle your settings. An
+accepted change of backend takes effect after you restart the device yourself.
+
+A compatible Built-in driver is part of the current kernel. Core uses it
+automatically. If you had selected a different backend, the app shows that
+Built-in is active and keeps your choice for a later kernel. You can clear the
+saved preference by choosing Auto.
+
+For a new selection, Auto considers Built-in and then Kmod. Core does not
+automatically try another family after a failed activation. Zygisk requires
+explicit confirmation of its injection and detection risks. Preparing its
+files does not confirm protection. You can decline a migration offer and
+keep the current Zygisk setup.

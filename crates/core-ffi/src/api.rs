@@ -92,7 +92,9 @@ impl From<ClientReply<rpc::Published>> for StateReply {
         Self {
             connection_generation: reply.generation,
             state: CorePublication {
-                backend_choice: backend_choice.map(Into::into),
+                backend_choice: backend_choice.map(|choice| {
+                    crate::CoreBackendChoiceStatus::from_intent(choice, &runtime.native)
+                }),
                 maintenance: maintenance.map(Into::into),
                 attachment_evidence,
                 zygisk_lifecycle: runtime.native.zygisk_lifecycle.map(Into::into),
