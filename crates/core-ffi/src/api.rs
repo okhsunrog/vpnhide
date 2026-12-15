@@ -51,6 +51,7 @@ pub struct CorePublication {
     pub config: Option<CoreCanonicalConfig>,
     pub operations_in_flight: Vec<u64>,
     pub mutation_held: bool,
+    pub can_save: bool,
     pub backend: CoreNativeBackendStatus,
     pub native_view: crate::CoreNativeReadModel,
     pub debug_lease: bool,
@@ -67,6 +68,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
             snapshot,
         } = reply.value;
         let recovery = CoreRecoveryAccess::from(&snapshot);
+        let can_save = rpc::recovery::allows_save(&snapshot);
         let attachment_evidence =
             rpc::attachment_policy::AttachmentEvidence::from(&snapshot).into();
         let rpc::StateSnapshot {
@@ -110,6 +112,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
                 config: config.map(Into::into),
                 operations_in_flight: operations_in_flight.into_iter().map(|op| op.0).collect(),
                 mutation_held,
+                can_save,
                 backend: backend.into(),
                 native_view: native_view.into(),
                 debug_lease,
@@ -464,4 +467,21 @@ impl From<rpc::LogcatRecordingError> for CoreLogcatError {
             rpc::LogcatRecordingError::Failed(detail) => Self::Failed { detail },
         }
     }
+}
+
+/// Completion of a scoped Save. An absent component phase is unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreSaveReply {
+    Saved {
+        revision: u64,
+        native: Option<CorePhaseOutcome>,
+        ports: Option<CorePhaseOutcome>,
+        ipv4: Option<CorePhaseOutcome>,
+        ipv6: Option<CorePhaseOutcome>,
+    },
+    Refused {
+        reason: CoreSubmitRefusal,
+    },
+    StorageUnavailable,
+    PersistenceUncertain,
 }

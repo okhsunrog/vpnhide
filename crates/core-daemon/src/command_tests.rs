@@ -2013,7 +2013,13 @@ fn missing_config_repair_revokes_only_exact_pending_grant_and_preserves_other_ho
     assert!(stored.native_startup.is_none());
     assert_eq!(stored.zygisk_authority, Some(authority));
     assert!(stored.get(op).unwrap().is_revocation_only_repair());
-    assert!(!state.snapshot().apply_evidence.iter().any(|e| e.op == op));
+    assert!(
+        !state
+            .snapshot()
+            .apply_evidence
+            .iter()
+            .any(|e| e.op == Some(op))
+    );
     for old in [10, 11] {
         assert!(
             stored
@@ -2328,7 +2334,7 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
         snapshot
             .apply_evidence
             .iter()
-            .any(|e| e.op == OperationId(50)
+            .any(|e| e.op == Some(OperationId(50))
                 && e.phase == ConfigPhase::Native
                 && e.outcome == PhaseOutcome::Confirmed)
     );
@@ -2424,5 +2430,92 @@ fn recovery_does_not_publish_a_previous_workers_delivery_as_current() {
         snapshot.apply_evidence
     );
     assert!(snapshot.native_view.delivery.is_none());
+    state.shutdown();
+}
+
+#[test]
+fn ordinary_saves_merge_fields_without_allocating_or_retaining_receipts() {
+    use vpnhide_core_rpc::{ApplyResult, SaveError, SaveRequest};
+    let root = tempfile::tempdir().unwrap();
+    let state = load(root.path(), 1);
+    bootstrap(&state);
+    let before = state.snapshot();
+    let path = root.path().join("operations.json");
+    let bytes = fs::read(&path).unwrap();
+    let toggle = |field, enabled, revision| SaveRequest {
+        epoch: 1,
+        base: BaseRef { revision },
+        edit: ConfigEdit::Toggle { field, enabled },
+    };
+    let base = before.config_revision;
+    let result = state
+        .save(toggle(ConfigToggle::AutoHideName, true, base))
+        .unwrap();
+    assert_eq!(result.revision, base + 1);
+    assert_eq!(result.native, ApplyResult::Unchanged);
+    assert_eq!(result.ports.overall(), ApplyResult::Unchanged);
+    state
+        .save(toggle(ConfigToggle::AutoHideServices, false, base))
+        .unwrap();
+    assert!(matches!(
+        state.save(toggle(ConfigToggle::AutoHideName, false, base)),
+        Err(SaveError::Refused(SubmitError::Conflict { .. }))
+    ));
+    for i in 0..70 {
+        let current = state.config_revision();
+        let result = state
+            .save(toggle(ConfigToggle::AutoHideName, i % 2 == 1, current))
+            .unwrap();
+        assert_eq!(result.revision, current + 1);
+    }
+    assert_eq!(state.snapshot().operations, before.operations);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    state.shutdown();
+    let next = load(root.path(), 2);
+    let actual = next.snapshot().config.unwrap();
+    assert!(actual.settings.auto_hide_vpn_name);
+    assert!(!actual.settings.auto_hide_vpn_services);
+    assert!(matches!(
+        next.save(toggle(
+            ConfigToggle::AutoHideName,
+            false,
+            next.config_revision()
+        )),
+        Err(SaveError::Refused(SubmitError::Conflict { .. }))
+    ));
+    next.shutdown();
+}
+
+#[test]
+fn save_distinguishes_unavailable_delivery_from_a_failed_write() {
+    use vpnhide_core_rpc::{ApplyResult, SaveError, SaveRequest};
+    let root = tempfile::tempdir().unwrap();
+    let state = load(root.path(), 1);
+    bootstrap(&state);
+    let request = |enabled| SaveRequest {
+        epoch: 1,
+        base: BaseRef {
+            revision: state.config_revision(),
+        },
+        edit: ConfigEdit::Toggle {
+            field: ConfigToggle::Filesystem,
+            enabled,
+        },
+    };
+    let result = state.save(request(true)).unwrap();
+    assert_eq!(result.native, ApplyResult::Unavailable);
+    assert_eq!(result.ports.overall(), ApplyResult::Unchanged);
+    let saved = state.snapshot();
+    fs::create_dir(root.path().join("config.json.tmp")).unwrap();
+    assert_eq!(
+        state.save(request(false)),
+        Err(SaveError::StorageUnavailable)
+    );
+    assert_eq!(state.snapshot().config_revision, saved.config_revision);
+    assert_eq!(state.snapshot().config, saved.config);
+    assert_eq!(
+        config_file::read(&root.path().join("config.json")).unwrap(),
+        saved.config
+    );
     state.shutdown();
 }

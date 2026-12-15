@@ -100,6 +100,7 @@ class CoreStateBindingContractTest {
             config = null,
             operationsInFlight = listOf(8uL),
             mutationHeld = true,
+            canSave = false,
             backend =
                 CoreNativeBackendStatus(
                     runtimeConflict = false,

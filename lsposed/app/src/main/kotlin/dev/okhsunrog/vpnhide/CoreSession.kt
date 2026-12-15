@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreCommand
 import uniffi.vpnhide_core_ffi.CoreException
+import uniffi.vpnhide_core_ffi.CoreFieldEdit
+import uniffi.vpnhide_core_ffi.CoreSaveReply
 import uniffi.vpnhide_core_ffi.StateReply
 import uniffi.vpnhide_core_ffi.SubmitReply
 import java.util.concurrent.atomic.AtomicLong
@@ -31,6 +33,13 @@ internal interface CoreSessionClient {
     val updates: StateFlow<CoreSessionUpdate>
 
     suspend fun read(): CoreReply
+
+    suspend fun save(
+        state: CoreStateView,
+        edits: List<CoreFieldEdit>,
+    ): CoreSaveReply
+
+    suspend fun readSettled(): CoreReply
 
     suspend fun allocateOperationId(): Long
 
@@ -85,6 +94,20 @@ internal class FfiCoreSessionClient(
         call { request ->
             val state = native.readState()
             publish(request, state)
+            updates.value
+                .takeIf { it.current }
+                ?.state
+                ?.let { CoreReply.Observed(it) } ?: CoreReply.Uncertain
+        }
+
+    override suspend fun save(
+        state: CoreStateView,
+        edits: List<CoreFieldEdit>,
+    ): CoreSaveReply = rootRequest { native.saveFields(state.epoch.toULong(), state.configRevision.toULong(), edits) }
+
+    override suspend fun readSettled(): CoreReply =
+        call { request ->
+            publish(request, native.readSettledState())
             updates.value
                 .takeIf { it.current }
                 ?.state

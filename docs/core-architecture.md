@@ -1,9 +1,8 @@
 # Core architecture
 
 **Implementation reference.** Read the [architecture map](architecture.md)
-and [0006](rfcs/0006-core-state.md) before extending this implementation. The
-ordinary command journal still exists. Its planned retirement changes both
-the writer and its consumers. The [December snapshot](archive/2026-12-15-core-architecture.md)
+and [0006](rfcs/0006-core-state.md) before extending this implementation. The APK uses direct Save results for
+field changes. Specialized commands still use durable receipts. The [December snapshot](archive/2026-12-15-core-architecture.md)
 preserves detailed engineering history and prior section anchors.
 
 ## Owners and boundaries
@@ -21,7 +20,7 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC47, journal21 with older readers. New releases will follow
+  RPC48, journal21 with older readers. New releases will follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica
@@ -42,27 +41,27 @@ Transport and command size limits are documented in [limits](limits.md).
 
 ## Commands, admission and execution
 
-A Save currently follows this path:
-
-1. Kotlin's [coordinator](config-coordinator.md) protects drafts and computes
-   typed edits through shared Rust. It requests a durable ID then submits one
-   command with its base revision. Candidate checks in the APK are previews.
-2. [CommandEngine](../crates/core-daemon/src/command_engine.rs) serializes
-   mutations on a bounded writer thread. RPC waits for admission, internal work
-   can wait for completion. Cancelled or expired queued tickets cannot start.
-3. [Server](../crates/core-daemon/src/server.rs) checks identity, conflicts,
-   capacity and the command plan. [Config storage](../crates/core-daemon/src/config_file.rs)
-   uses an atomic replacement, Android reader metadata and directory sync.
-   [Execution](../crates/core-daemon/src/operation.rs) distinguishes Persist,
-   Secret, Cleanup, Native and Ports. A confirmed write survives a later
-   activation failure. Known Native failure can still permit Ports.
-4. The client observes progress and reads the terminal record. A lost
-   acknowledgement is queried with the original ID. The result distinguishes
-   confirmed, known failure, unknown and unattempted phases.
+1. The [APK coordinator](config-coordinator.md) sends ordinary typed field
+   batches through [Save](../crates/core-rpc/src/save.rs) with an epoch and
+   base revision. Broad import and Repair are separate commands.
+2. The bounded [writer](../crates/core-daemon/src/command_engine.rs) orders
+   edits. [Save](../crates/core-daemon/src/server/save.rs) checks conflicts,
+   conditionally checks Native capacity and atomically replaces changed JSON.
+   A post-rename sync failure requires readback and a successful directory
+   sync. Otherwise the worker freezes writes. The file is authoritative at
+   restart. A configuration revision is meaningful within its worker epoch.
+3. The writer publishes the committed settings and invalidates affected
+   delivery. Changes to Java alone leave Native and Ports untouched. A changed
+   Ports policy has independent IPv4 and IPv6 results. A Native change on an
+   active Zygisk recipient still uses a specialized durable grant operation.
+4. The RPC returns a typed result directly. No ordinary operation ID or history
+   lookup is required. On transport loss the client waits behind admitted work
+   with `writer_barrier` and reads current state. This never replays an edit or
+   reconstructs a lost historical answer.
 
 ## Durability and recovery
 
-[Journal](../crates/core-daemon/src/journal.rs) syncs intent before effects,
+[Journal](../crates/core-daemon/src/journal.rs) syncs specialized intent before effects,
 retains candidates and terminal records, and tracks separate startup,
 maintenance, grant and recovery state. [Recovery](../crates/core-daemon/src/recovery.rs)
 can compare the actual config to the intended candidate after a crash. A prior
@@ -70,25 +69,42 @@ receipt or presence of a firewall chain alone cannot prove current delivery.
 Unsupported or corrupt files are distinct from absence. Startup can publish a
 degraded read-only state. Do not delete the journal as a recovery procedure.
 
-Current coupling to remove under 0006:
+## Current delivery and remaining dependencies
 
 - [Native delivery](../crates/core-daemon/src/native_status.rs) and Ports evidence
   now come from live phase progress and completion within one worker epoch.
   Restart retains command lookup and ownership but starts without delivery
   evidence. Pruning command history does not revoke a current apply.
   [Ports UI](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreDashboardData.kt)
-  matches a receipt to the entire config revision. The writer may reapply both
-  channels on changes unrelated to either.
+  still matches current evidence to a config revision. Ordinary Save compares
+  policy inputs, carrying forward only unaffected current evidence. Full
+  recipient identity and UID-driven reconciliation are pending.
 - Core and the app use the same [maintenance guard](../crates/core-rpc/src/recovery.rs)
   for recovery commands. An unverified managed install or withdrawal blocks
   Repair, credential changes, Cleanup and FullReset. A retained confirmed
   installation still prevents Cleanup and FullReset. This guard does not
   resolve an unknown installer result.
-  [Boot](../crates/core-daemon/src/boot.rs) can exit before independent phases
-  if self-target preparation or maintenance fails. Verify advertised recovery
-  against real command admission, including [maintenance holds](../crates/core-rpc/src/recovery.rs).
-- Do not retire ordinary receipts until reset tools, startup, lease restoration,
-  migration, update and Zygisk consumers have their required evidence.
+  [Boot](../crates/core-daemon/src/boot.rs) allows persistence-only self-target
+  preparation and independent Ports under a managed Native hold. Other failed
+  prerequisites can still stop startup.
+- The older command endpoint still accepts journaled edits for internal and
+  compatibility callers. Its retirement must preserve reset, startup, logging
+  restoration, migration, update and Zygisk evidence.
+
+### Save write cost
+
+The [review workload](archive/2026-12-15-architecture-review.md) toggled
+`AutoHideName` five times on the host with synthetic Java-only packages.
+The new path submitted the following bytes per edit across all five samples,
+including the ownership marker. Fresh state and the same state with 64 older
+receipts gave the same range. This measures process `wchar`, without Native or
+Ports delivery. It does not measure flash wear or Android latency.
+
+| Packages | Review baseline, median-duration edit | Direct Save, range |
+|---|---:|---:|
+| 10 | 1,502,578 | 1,558–1,559 |
+| 100 | 11,801,858 | 12,898–12,899 |
+| 500 | 57,576,203 | 63,298–63,299 |
 
 ## Process and storage lifecycle
 

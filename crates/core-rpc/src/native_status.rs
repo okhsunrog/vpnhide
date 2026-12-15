@@ -39,10 +39,10 @@ pub struct NativeAttemptView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeDeliveryView {
     pub backend: Option<NativeBackend>,
-    pub operation: OperationId,
+    pub operation: Option<OperationId>,
     pub config_revision: u64,
     pub outcome: PhaseOutcome,
-    /// Unknown after old receipt pruning is honest; never reconstruct from telemetry.
+    /// Present only for a live attempt with a known wire.
     pub wire_sha256: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

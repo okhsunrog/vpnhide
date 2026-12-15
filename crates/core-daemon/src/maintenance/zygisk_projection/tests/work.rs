@@ -633,6 +633,9 @@ fn recovery_admission_matches_unresolved_manager_after_restart() {
             .dispatch(prepared.work(request()).unwrap(), |w| owner.persist(w))
             .unwrap();
         assert_eq!(work.failure, Some(failure));
+        // The boot preparation caller reads its own just-completed receipt.
+        owner.saved.retain_settled = 1;
+        journal::write_atomic(&owner.path, &owner.saved).unwrap();
         let path = prepared.paths.persistent.join("config.json");
         crate::config_file::write_atomic(&path, &CanonicalConfig::default()).unwrap();
         let state = CoreState::load_with_journal(
@@ -674,6 +677,33 @@ fn recovery_admission_matches_unresolved_manager_after_restart() {
                 "{mode} {action:?}"
             );
         }
+        let before = fs::read(&owner.path).unwrap();
+        assert!(vpnhide_core_rpc::recovery::allows_save(&snapshot));
+        let result = state
+            .save(vpnhide_core_rpc::SaveRequest {
+                epoch: 1,
+                base,
+                edit: ConfigEdit::Toggle {
+                    field: vpnhide_core_rpc::ConfigToggle::AutoHideName,
+                    enabled: true,
+                },
+            })
+            .unwrap();
+        assert_eq!(result.revision, base.revision + 1);
+        assert!(state.snapshot().config.unwrap().settings.auto_hide_vpn_name);
+        assert_eq!(fs::read(&owner.path).unwrap(), before);
+        state.configure_autonomous_diagnostics(root.path().join("app"));
+        state.prepare_boot_self_targets().unwrap();
+        let snapshot = state.snapshot();
+        assert!(
+            snapshot
+                .config
+                .unwrap()
+                .apps
+                .contains_key(vpnhide_migration_policy::APP_PACKAGE)
+        );
+        assert!(snapshot.held_resources.contains(&ConfigPhase::Maintenance));
+        assert_eq!(snapshot.backend.applied, None);
         assert_eq!(dispatched(root.path()), 1);
         assert_eq!(owner.restart().zygisk_projection, Some(work));
         state.shutdown();

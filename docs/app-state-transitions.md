@@ -28,8 +28,8 @@ See [Core architecture](core-architecture.md), [config coordination](config-coor
 | Core unavailable or incompatible | Retain useful history as unavailable current evidence; expose bounded recovery/Retry. No empty-default write or false successful startup. |
 | First compatible publication | Adopt its epoch/revision; join config/root/diagnostic identities only when compatible. No startup suite from opening the APK. |
 | Picker toggle | Update the draft immediately; shared Rust/Core capacity and UID accounting prevent excessive selection. Keep the Save/Cancel footer. |
-| Save | Allocate a Core operation ID and submit typed desired-value edits with the accepted base. Core validates again and owns all root phases. |
-| Reply lost or timeout | Outcome is unknown; query the same operation ID. Do not blindly retry a write or roll back a newer user intent. |
+| Save | Submit typed field edits with the accepted epoch and base revision. Core validates again and owns all root phases. |
+| Reply lost or timeout | Read settled current state for Save. Query the original ID for a durable command. Do not blindly retry a write or roll back a newer user intent. |
 | Conflict or known refusal | Reconcile the affected draft against accepted state and show the concrete reason; preserve unrelated edits. |
 | Apply failed/unknown | Committed configuration remains distinct from Native/Ports delivery. Preserve holds and surface the affected resource. |
 | Transport reconnect | Read the new publication under a new generation/epoch; stale replies cannot overwrite it. Uncertain mutations are queried, not replayed. |

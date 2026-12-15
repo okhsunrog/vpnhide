@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema15, paired APK/Core RPC47 and diagnostic contract13. Historical captures use
+schema 16, paired APK/Core RPC48 and diagnostic contract13. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -47,6 +47,8 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
+| 16 | main (unreleased) | `nativeStatus.delivery.operation` can be absent for direct field Saves. The delivery belongs to the current worker. A durable receipt is no longer required. |
+| 15 | main (unreleased) | Diagnostic coverage follows backend and platform applicability, including out-of-scope observations. |
 | 14 | main (unreleased) | `assessment.checks` records the outcome and reason per check, including Android access denial as an observation. `assessment.verdict` is computed from the rows. `assessment.failure` carries the typed stage and cause of an interruption. |
 | 13 | main (unreleased) | `run.routes` also carries the `rule_ipv4` and `rule_ipv6` subchecks. Scoped policy-rule rows can appear in `run.nativeRaw`. |
 | 12 | main (unreleased) | `run.routes` records per-actor netlink and proc IPv4/IPv6 route proof, leaks and control failures. `run.nativeRaw` can also carry scoped route observations. |

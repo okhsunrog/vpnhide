@@ -40,7 +40,7 @@ internal data class NativeAttemptInfo(
 @Serializable
 internal data class NativeDeliveryInfo(
     val backend: NativeBackendId?,
-    val operation: Long,
+    val operation: Long?,
     val configRevision: Long,
     val outcome: String,
     val wireSha256: String?,
@@ -101,7 +101,7 @@ private fun CoreNativeAttemptView.toInfo() =
     NativeAttemptInfo(bootId, configRevision.toLong(), operation?.toLong(), implementation?.toInfo(), nativeStatusId(disposition))
 
 private fun CoreNativeDeliveryView.toInfo() =
-    NativeDeliveryInfo(backend?.toBackend(), operation.toLong(), configRevision.toLong(), nativeStatusId(outcome), wireSha256)
+    NativeDeliveryInfo(backend?.toBackend(), operation?.toLong(), configRevision.toLong(), nativeStatusId(outcome), wireSha256)
 
 internal fun CoreNativeReadModel.toNativeStatusInfo(): NativeStatusInfo =
     NativeStatusInfo(

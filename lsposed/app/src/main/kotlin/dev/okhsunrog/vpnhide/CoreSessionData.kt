@@ -34,6 +34,7 @@ internal data class CoreStateView(
     val heldResources: Set<ConfigPhase> = emptySet(),
     val backend: CoreBackendView? = null,
     val mutationHeld: Boolean = false,
+    val canSave: Boolean = false,
     val zygiskLifecycle: uniffi.vpnhide_core_ffi.CoreZygiskLifecycle? = null,
     val zygiskRevocation: uniffi.vpnhide_core_ffi.CoreZygiskRevocationStatus? = null,
     val autonomousDiagnostics: uniffi.vpnhide_core_ffi.CoreDiagnosticRun? = null,
@@ -111,7 +112,7 @@ internal fun corePublishedDebug(update: CoreSessionUpdate): Boolean? =
 internal data class CoreApplyIdentity(
     val phase: ConfigPhase,
     val desiredRevision: Long,
-    val operationId: Long,
+    val operationId: Long?,
     val outcome: PhaseOutcome,
 )
 

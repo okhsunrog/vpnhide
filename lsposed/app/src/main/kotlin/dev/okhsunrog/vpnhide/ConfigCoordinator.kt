@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import uniffi.vpnhide_core_ffi.CoreCommand
+import uniffi.vpnhide_core_ffi.CoreEdit
+import uniffi.vpnhide_core_ffi.CoreException
+import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 private data class ConfigIntentRequest(
     val id: Long,
@@ -27,6 +31,11 @@ private data class ConfigIntentOutcome(
 private sealed interface ConfigIntentMessage {
     data class Initialize(
         val completion: CompletableDeferred<ConfigCoordinatorMode>,
+    ) : ConfigIntentMessage
+
+    data class SaveReadback(
+        val request: ConfigIntentRequest,
+        val reply: CoreReply,
     ) : ConfigIntentMessage
 
     data class Initialized(
@@ -118,6 +127,7 @@ internal class ConfigCoordinator(
         when (message) {
             is ConfigIntentMessage.Initialize -> initialize(message.completion)
             is ConfigIntentMessage.Initialized -> initialized(message.reply)
+            is ConfigIntentMessage.SaveReadback -> saveReadback(message)
             is ConfigIntentMessage.Publication -> acceptPublication(client?.updates?.value ?: message.update)
             is ConfigIntentMessage.Submit -> acceptIntent(message.request)
             is ConfigIntentMessage.Draft -> draft(message)
@@ -192,9 +202,10 @@ internal class ConfigCoordinator(
     }
 
     private fun observeHeldOperation(update: CoreSessionUpdate) {
-        val pending = held?.second ?: return
+        val pending = held ?: return
         val state = update.state ?: return
-        if (update.current && pending !in state.operationsInFlight && !state.mutationHeld) retryReadback()
+        val canRead = !state.mutationHeld || (pending.second == null && state.canSave)
+        if (update.current && pending.second !in state.operationsInFlight && canRead) retryReadback()
     }
 
     private fun acceptIntent(request: ConfigIntentRequest) {
@@ -203,7 +214,7 @@ internal class ConfigCoordinator(
             when {
                 request.mutation.removesCanonical && (publication.state?.activeCaptures ?: 0) > 0 -> "capture_active"
 
-                (held != null || publication.state?.mutationHeld == true) &&
+                (held != null || publication.state?.let { it.mutationHeld && !it.canSave } == true) &&
                     !recoveryAllowed(publication.state?.recovery, request.mutation) -> "MutationPaused"
 
                 !publication.current || initializing -> view.value.mode.name
@@ -274,7 +285,11 @@ internal class ConfigCoordinator(
     ): ConfigIntentOutcome {
         val session = requireNotNull(client)
         val command = coreCommand(state.configRevision, request.mutation, intent) ?: return ConfigIntentOutcome()
-        // The app action ID is local feedback identity. Only a core-issued ID can dispatch root work.
+        if (command is CoreCommand.Edit && command.edit is CoreEdit.Batch) {
+            observer.dispatched(request.id, ConfigPhase.Persist)
+            return saveFields(session, state, command.edit)
+        }
+        // Only specialized commands have durable identities.
         val operation =
             runCatching { session.allocateOperationId() }.getOrElse {
                 return ConfigIntentOutcome(failure = TransitionFailure.ReadFailed)
@@ -283,6 +298,61 @@ internal class ConfigCoordinator(
         val reply = runCatching { session.submit(operation, command) }.getOrDefault(CoreReply.Uncertain)
         return commandOutcome(operation, reply)
     }
+
+    private suspend fun saveFields(
+        session: CoreSessionClient,
+        state: CoreStateView,
+        batch: CoreEdit.Batch,
+    ): ConfigIntentOutcome {
+        val reply =
+            try {
+                session.save(state, batch.edits)
+            } catch (_: CoreException) {
+                // No operation ID exists. The next read must go through the writer.
+                return ConfigIntentOutcome(failure = TransitionFailure.ApplicationUnknown)
+            }
+        return when (reply) {
+            is CoreSaveReply.Saved -> {
+                val phases =
+                    buildMap {
+                        put(ConfigPhase.Persist, PhaseOutcome.Confirmed)
+                        reply.native?.let { put(ConfigPhase.Native, it.toOutcome()) }
+                        reply.ports?.let { put(ConfigPhase.Ports, it.toOutcome()) }
+                    }
+                val failure =
+                    when {
+                        PhaseOutcome.Unknown in phases.values -> TransitionFailure.ContextUnknown
+                        PhaseOutcome.FailedKnown in phases.values -> TransitionFailure.ApplicationFailed
+                        PhaseOutcome.NotAttempted in phases.values -> TransitionFailure.ResourceUnavailable
+                        else -> null
+                    }
+                ConfigIntentOutcome(phases, failure)
+            }
+
+            is CoreSaveReply.Refused -> {
+                refused(CoreReply.Refused(reply.reason))
+            }
+
+            CoreSaveReply.StorageUnavailable -> {
+                ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.FailedKnown), TransitionFailure.ExecutionFailed)
+            }
+
+            CoreSaveReply.PersistenceUncertain -> {
+                ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.Unknown), TransitionFailure.ApplicationUnknown)
+            }
+        }
+    }
+
+    private fun refused(reply: CoreReply.Refused) =
+        ConfigIntentOutcome(
+            failure =
+                if (reply.reason is uniffi.vpnhide_core_ffi.CoreSubmitRefusal.Conflict) {
+                    TransitionFailure.UiEditConflict
+                } else {
+                    TransitionFailure.ExecutionFailed
+                },
+            nativeCapacity = reply.nativeCapacity,
+        )
 
     private suspend fun commandOutcome(
         op: Long,
@@ -304,15 +374,7 @@ internal class ConfigCoordinator(
             }
 
             is CoreReply.Refused -> {
-                ConfigIntentOutcome(
-                    failure =
-                        if (result.reason is uniffi.vpnhide_core_ffi.CoreSubmitRefusal.Conflict) {
-                            TransitionFailure.UiEditConflict
-                        } else {
-                            TransitionFailure.ExecutionFailed
-                        },
-                    nativeCapacity = result.nativeCapacity,
-                )
+                refused(result)
             }
 
             CoreReply.Unreachable, CoreReply.ProtocolSkew -> {
@@ -413,7 +475,7 @@ internal class ConfigCoordinator(
         deliverIntentResult(request, message, result)
         if (held != null) pauseQueuedIntents()
         publish()
-        if (message.outcome.uncertainOperation != null) observeHeldOperation(publication)
+        if (held != null) observeHeldOperation(publication)
         startNext()
     }
 
@@ -452,12 +514,25 @@ internal class ConfigCoordinator(
         }
     }
 
+    private fun saveReadback(message: ConfigIntentMessage.SaveReadback) {
+        // A fresh view unlocks editing. It cannot prove the outcome of the lost request.
+        if (message.reply is CoreReply.Observed && held?.first == message.request) held = null
+        mutableView.value = view.value.copy(rechecking = false)
+        publication = client?.updates?.value ?: publication
+        publish()
+        startNext()
+    }
+
     private fun retryReadback() {
         val session = client ?: return
         if (view.value.rechecking) return
         mutableView.value = view.value.copy(rechecking = true)
         val pending = held
         scope.launch {
+            if (pending != null && pending.second == null) {
+                messages.send(ConfigIntentMessage.SaveReadback(pending.first, session.readSettled()))
+                return@launch
+            }
             val reply = session.read()
             messages.send(ConfigIntentMessage.Initialized(reply))
             if (pending != null) {
@@ -502,7 +577,7 @@ internal class ConfigCoordinator(
         val mode =
             when {
                 initializing -> ConfigCoordinatorMode.Initializing
-                held != null || state?.mutationHeld == true -> ConfigCoordinatorMode.Paused
+                held != null || (state?.mutationHeld == true && !state.canSave) -> ConfigCoordinatorMode.Paused
                 !publication.current -> ConfigCoordinatorMode.Unavailable
                 state?.canonical == RootCanonicalRead.Missing -> ConfigCoordinatorMode.Missing
                 state?.canonical == RootCanonicalRead.Invalid -> ConfigCoordinatorMode.Invalid

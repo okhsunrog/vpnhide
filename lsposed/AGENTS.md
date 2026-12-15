@@ -73,7 +73,7 @@ hook installation. Keep their optimizer boundary in `proguard-rules.pro`.
   `ConfigCoordinator` → one atomic typed field batch against fresh core state.
   Core owns the phase plan and durable recovery; the app has no phase executor or
   `CoreConfigIo`. Explicit import/bootstrap and SuperKey/cleanup use durable generated
-  `CoreCommand` variants. The receipt carries persistence and native/Ports outcomes. Switches observe coordinator intent
+  `CoreCommand` variants. Ordinary field edits use `saveFields` and a direct result. On disconnect use `readSettledState` without replay. Switches observe coordinator intent
   and confirmed values; Activity `CanonicalEditorViewModel` instances retain
   drafts and register conflicts. Observation refresh happens separately. LSPosed
   reads canonical JSON directly from `system_server`. See

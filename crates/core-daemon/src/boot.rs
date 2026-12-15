@@ -124,6 +124,12 @@ pub fn run_boot_with_native(
                     op: None,
                     detail: format!("Managed discovery generation unverified: {reason}"),
                 };
+                if state.ports_enabled()
+                    && state.snapshot().maintenance_guard
+                        == vpnhide_core_rpc::recovery::MaintenanceGuard::NativeUncertain
+                {
+                    return run_ports_passes(state, vec![report]);
+                }
                 report.write_status_file(&default_boot_status_path());
                 return report;
             }
@@ -183,34 +189,40 @@ pub fn run_boot_passes(state: &CoreState, wait_for_pm: bool) -> BootApplyReport 
         combine(&reports).write_status_file(&status_path);
     }
     if ports {
-        let ready = crate::ports::wait_for_netd(NETD_WAIT);
-        if !ready {
-            crate::alog::info("boot: netd bw_OUTPUT not present after 60 s; applying Ports anyway");
-        }
-        reports.push(reapply_with(
-            state,
-            SubmitOptions {
-                plan: Some(PlanKind::PortsOnly),
-                ports_source: PortsSource::Boot,
-                netd_ready: Some(ready),
-                ..SubmitOptions::default()
-            },
-        ));
-        combine(&reports).write_status_file(&status_path);
-        std::thread::sleep(PORTS_RETRY_DELAY);
-        let retry = reapply_with(
-            state,
-            SubmitOptions {
-                plan: Some(PlanKind::PortsOnly),
-                ports_source: PortsSource::BootRetry,
-                netd_ready: None,
-                ..SubmitOptions::default()
-            },
-        );
-        // The safety pass supersedes the first Ports pass in the status file.
-        reports.pop();
-        reports.push(retry);
+        return run_ports_passes(state, reports);
     }
+    combine(&reports)
+}
+
+fn run_ports_passes(state: &CoreState, mut reports: Vec<BootApplyReport>) -> BootApplyReport {
+    let status_path = default_boot_status_path();
+    let ready = crate::ports::wait_for_netd(NETD_WAIT);
+    if !ready {
+        crate::alog::info("boot: netd bw_OUTPUT not present after 60 s; applying Ports anyway");
+    }
+    reports.push(reapply_with(
+        state,
+        SubmitOptions {
+            plan: Some(PlanKind::PortsOnly),
+            ports_source: PortsSource::Boot,
+            netd_ready: Some(ready),
+            ..SubmitOptions::default()
+        },
+    ));
+    combine(&reports).write_status_file(&status_path);
+    std::thread::sleep(PORTS_RETRY_DELAY);
+    let retry = reapply_with(
+        state,
+        SubmitOptions {
+            plan: Some(PlanKind::PortsOnly),
+            ports_source: PortsSource::BootRetry,
+            netd_ready: None,
+            ..SubmitOptions::default()
+        },
+    );
+    // The safety pass supersedes the first Ports pass in the status file.
+    reports.pop();
+    reports.push(retry);
     let report = combine(&reports);
     report.write_status_file(&status_path);
     crate::alog::info(&format!("boot: {:?} {}", report.status, report.detail));

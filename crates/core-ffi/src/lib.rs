@@ -66,6 +66,44 @@ impl CoreSession {
             .await?
             .into())
     }
+    pub async fn save_fields(
+        &self,
+        epoch: u64,
+        base_revision: u64,
+        edits: Vec<CoreFieldEdit>,
+    ) -> Result<CoreSaveReply, CoreError> {
+        let request = rpc::SaveRequest {
+            epoch,
+            base: rpc::BaseRef {
+                revision: base_revision,
+            },
+            edit: CoreEdit::Batch { edits }.into(),
+        };
+        Ok(match self.client.save(request).await? {
+            Ok(result) => CoreSaveReply::Saved {
+                revision: result.revision,
+                native: result.native.phase().map(Into::into),
+                ports: result.ports.overall().phase().map(Into::into),
+                ipv4: result.ports.ipv4.phase().map(Into::into),
+                ipv6: result.ports.ipv6.phase().map(Into::into),
+            },
+            Err(rpc::SaveError::Refused(error)) => CoreSaveReply::Refused {
+                reason: error.into(),
+            },
+            Err(rpc::SaveError::StorageUnavailable) => CoreSaveReply::StorageUnavailable,
+            Err(rpc::SaveError::PersistenceUncertain) => CoreSaveReply::PersistenceUncertain,
+        })
+    }
+
+    pub async fn read_settled_state(&self) -> Result<StateReply, CoreError> {
+        self.client
+            .writer_barrier()
+            .await?
+            .map_err(|error| CoreError::Refused {
+                reason: error.into(),
+            })?;
+        self.read_state().await
+    }
     pub async fn allocate_operation_id(&self) -> Result<u64, CoreError> {
         self.client
             .allocate_operation_id()

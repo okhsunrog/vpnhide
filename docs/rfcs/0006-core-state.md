@@ -61,8 +61,10 @@ Repeating old candidates on every write is avoidable regardless of storage engin
 A disconnected client reconnects and reads current state. If work might still
 be pending it waits for fresh settled state. Never blindly resend a command,
 clear a newer draft, or manufacture a definitive past result. A transport timeout
-does not establish rejection. The precise reconnect barrier and conflict policy
-for two writers changing the same field remain design choices.
+does not establish rejection. RPC48 uses a read queued behind admitted work and rejects earlier worker
+epochs. Within an epoch the writer merges unrelated edits and rejects overlapping
+stale changes. Its bounded in-memory field guards can advance the conflict floor,
+forcing an older editor to re-read.
 
 ## Rust model from the review
 

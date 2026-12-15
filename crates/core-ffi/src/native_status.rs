@@ -123,7 +123,7 @@ impl From<rpc::NativeAttemptView> for CoreNativeAttemptView {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreNativeDeliveryView {
     pub backend: Option<CoreNativeBackend>,
-    pub operation: u64,
+    pub operation: Option<u64>,
     pub config_revision: u64,
     pub outcome: CorePhaseOutcome,
     pub wire_sha256: Option<String>,
@@ -132,7 +132,7 @@ impl From<rpc::NativeDeliveryView> for CoreNativeDeliveryView {
     fn from(v: rpc::NativeDeliveryView) -> Self {
         Self {
             backend: v.backend.map(Into::into),
-            operation: v.operation.0,
+            operation: v.operation.map(|o| o.0),
             config_revision: v.config_revision,
             outcome: v.outcome.into(),
             wire_sha256: v.wire_sha256,

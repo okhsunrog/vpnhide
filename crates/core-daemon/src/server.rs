@@ -34,6 +34,7 @@ mod install_continuity;
 pub(crate) mod projection_boot;
 mod revocation;
 mod root_probe_admission;
+mod save;
 mod self_target;
 
 #[cfg(test)]
@@ -64,7 +65,7 @@ pub(crate) struct ConfigStore {
     /// Mirror of the on-disk journal when durability is enabled; kept in lockstep with
     /// `operations` so each phase boundary can sync without rebuilding from the map.
     journal: Journal,
-    /// Last revision that committed each field path (also durable via the journal).
+    /// Conflict guards for this epoch. Ordinary Saves never persist these.
     field_revisions: std::collections::BTreeMap<String, u64>,
 }
 
@@ -724,25 +725,34 @@ impl CoreState {
             if phase.phase == ConfigPhase::Native {
                 crate::native_status::publish_delivery(
                     &mut snapshot.native_view,
-                    record.op,
+                    Some(record.op),
                     snapshot.config_revision,
                     phase.outcome,
-                    intent,
+                    intent.map(|i| (i.backend, i.wire.as_str())),
                 );
                 if phase.outcome != PhaseOutcome::Confirmed {
                     snapshot.backend.applied = None;
                 }
             }
-            snapshot.apply_evidence.retain(|e| e.phase != phase.phase);
-            snapshot
-                .apply_evidence
-                .push(vpnhide_core_rpc::ApplyEvidence {
-                    phase: phase.phase,
-                    desired_revision: snapshot.config_revision,
-                    op: record.op,
-                    outcome: phase.outcome,
-                });
+            Self::publish_phase(snapshot, Some(record.op), phase.phase, phase.outcome);
         }
+    }
+
+    fn publish_phase(
+        snapshot: &mut vpnhide_core_rpc::StateSnapshot,
+        op: Option<OperationId>,
+        phase: ConfigPhase,
+        outcome: PhaseOutcome,
+    ) {
+        snapshot.apply_evidence.retain(|e| e.phase != phase);
+        snapshot
+            .apply_evidence
+            .push(vpnhide_core_rpc::ApplyEvidence {
+                phase,
+                desired_revision: snapshot.config_revision,
+                op,
+                outcome,
+            });
     }
 
     fn publish_store(&self, store: &ConfigStore) {
@@ -830,7 +840,7 @@ impl CoreState {
                     .expect("matching revoked grant")
                     .operation;
                 if snapshot.native_view.delivery.as_ref().is_some_and(|d| {
-                    d.operation == grant
+                    d.operation == Some(grant)
                         || d.backend == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
                 }) {
                     snapshot.native_view.delivery = None;
@@ -1041,7 +1051,11 @@ impl CoreState {
                 &admission.writes,
                 admission.commit_revision,
             );
-            store.journal.field_revisions = store.field_revisions.clone();
+            config_edit::note_writes(
+                &mut store.journal.field_revisions,
+                &admission.writes,
+                admission.commit_revision,
+            );
             store.journal.config_revision = store.config_revision;
             store.config = durable;
         } else if durable != store.config {
@@ -2114,7 +2128,20 @@ impl CoreState {
             _ if repair => Some(RecoveryAction::Repair),
             _ => None,
         };
-        if guard.blocks_runtime() || recovery_action.is_some_and(|action| guard.blocks(action)) {
+        // Only these two internal plans have no effect on Native or the
+        // manager. Never exempt an arbitrary caller-provided repair.
+        let held = store.journal.held_resources();
+        let independent_boot = guard
+            == vpnhide_core_rpc::recovery::MaintenanceGuard::NativeUncertain
+            && !held.contains(&ConfigPhase::Persist)
+            && !held.contains(&ConfigPhase::Cleanup)
+            && ((spec.intent == journal::CommandIntent::PrepareSelfTargets
+                && options.plan == Some(PlanKind::PersistOnly))
+                || (options.automatic_repair && options.plan == Some(PlanKind::PortsOnly)));
+        if !independent_boot
+            && (guard.blocks_runtime()
+                || recovery_action.is_some_and(|action| guard.blocks(action)))
+        {
             return Err(SubmitError::Busy);
         }
         if repair
@@ -2125,7 +2152,6 @@ impl CoreState {
         {
             return self.execute_revocation_repair(op, base, spec.admitted.take(), store);
         }
-        let held = store.journal.held_resources();
         if recovery_action
             .is_some_and(|action| !vpnhide_core_rpc::recovery::permits_held(action, &held))
         {
@@ -2144,9 +2170,13 @@ impl CoreState {
                         (false, false) => PlanKind::PersistOnly,
                     });
             if !repair
-                || operation::plan_kind(kind)
-                    .iter()
-                    .any(|phase| !vpnhide_core_rpc::recovery::permits_boot_phase(*phase, &held))
+                || operation::plan_kind(kind).iter().any(|phase| {
+                    if independent_boot && *phase == ConfigPhase::Ports {
+                        held.contains(phase)
+                    } else {
+                        !vpnhide_core_rpc::recovery::permits_boot_phase(*phase, &held)
+                    }
+                })
             {
                 return Err(SubmitError::Unavailable);
             }
@@ -2174,6 +2204,7 @@ impl CoreState {
             && !repair
             && recovery_action.is_none()
             && !bootstrap_with_startup_hold
+            && !independent_boot
         {
             return Err(SubmitError::Unavailable);
         }
@@ -2416,7 +2447,7 @@ impl CoreState {
             let rev = store.config_revision;
             let writes = config_edit::write_set(edit);
             config_edit::note_writes(&mut store.field_revisions, &writes, rev);
-            store.journal.field_revisions = store.field_revisions.clone();
+            config_edit::note_writes(&mut store.journal.field_revisions, &writes, rev);
         }
         let ports_report = runner.take_ports_report();
         let record = OperationRecord {
@@ -2510,7 +2541,9 @@ impl CoreState {
             }
         }
         store.journal.prune();
-        store.field_revisions = store.journal.field_revisions.clone();
+        store
+            .field_revisions
+            .retain(|_, rev| *rev > store.journal.conflict_floor);
         if let Some(path) = &self.journal_path
             && let Err(error) = journal::write_atomic(path, &store.journal)
         {
@@ -3220,6 +3253,50 @@ impl VpnhideCore for CoreServer {
         })
         .await
         .unwrap_or(Err(vpnhide_core_rpc::DiagnosticError::Disabled))
+    }
+
+    async fn save(
+        self,
+        ctx: Context,
+        request: vpnhide_core_rpc::SaveRequest,
+    ) -> Result<vpnhide_core_rpc::SaveResult, vpnhide_core_rpc::SaveError> {
+        use vpnhide_core_rpc::SaveError;
+        let permit = self
+            .state
+            .work_rpc
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| SubmitError::Busy)?;
+        let token = CancellationToken::new();
+        let _cancel = crate::command_engine::CancelPreparation(token.clone());
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let _budget = crate::command_engine::RpcQueueBudget::enter();
+            self.state.call_writer(move |s| {
+                if token.is_cancelled() || std::time::Instant::now() >= ctx.deadline {
+                    return Err(SaveError::Refused(SubmitError::Busy));
+                }
+                s.save_fields(request)
+            })?
+        })
+        .await
+        .unwrap_or(Err(SaveError::PersistenceUncertain))
+    }
+
+    async fn writer_barrier(self, _ctx: Context) -> Result<(), SubmitError> {
+        let permit = self
+            .state
+            .recovery_rpc
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| SubmitError::Busy)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let _budget = crate::command_engine::RpcQueueBudget::enter();
+            self.state.call_writer(|_| ())
+        })
+        .await
+        .unwrap_or(Err(SubmitError::Unavailable))
     }
 
     async fn allocate_operation_id(self, _ctx: Context) -> Result<OperationId, SubmitError> {
@@ -4145,6 +4222,59 @@ esac
         assert!(
             marker.is_file(),
             "core must claim ownership on partial apply"
+        );
+
+        let save = |revision, edit| vpnhide_core_rpc::SaveRequest {
+            epoch: 1,
+            base: BaseRef { revision },
+            edit,
+        };
+        let result = server
+            .clone()
+            .save(
+                ctx(),
+                save(
+                    1,
+                    ConfigEdit::RemoveApp {
+                        pkg: "com.example.app".into(),
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.ports.ipv4, vpnhide_core_rpc::ApplyResult::Applied);
+        assert_eq!(result.ports.ipv6, vpnhide_core_rpc::ApplyResult::Failed);
+        assert_eq!(result.native, vpnhide_core_rpc::ApplyResult::Unchanged);
+        std::fs::remove_file(&marker).unwrap();
+        let result = server
+            .clone()
+            .save(
+                ctx(),
+                save(
+                    2,
+                    ConfigEdit::Toggle {
+                        field: ConfigToggle::AutoHideName,
+                        enabled: true,
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.ports.overall(),
+            vpnhide_core_rpc::ApplyResult::Unchanged
+        );
+        assert!(!marker.exists(), "unrelated edit must not rewrite Ports");
+        assert!(
+            server
+                .state
+                .snapshot()
+                .apply_evidence
+                .iter()
+                .any(|e| e.phase == ConfigPhase::Ports
+                    && e.op.is_none()
+                    && e.desired_revision == result.revision
+                    && e.outcome == PhaseOutcome::FailedKnown)
         );
 
         unsafe {

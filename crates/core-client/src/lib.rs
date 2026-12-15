@@ -192,6 +192,11 @@ impl CoreClient {
         report_diagnostic_worker(report: DiagnosticWorkerReport) -> Result<(), DiagnosticError>,
         CALL_DEADLINE
     );
+    call!(
+        save(request: SaveRequest) -> Result<SaveResult, SaveError>,
+        CALL_DEADLINE
+    );
+    call!(writer_barrier() -> Result<(), SubmitError>, CALL_DEADLINE);
     call!(allocate_operation_id() -> Result<OperationId, SubmitError>, CALL_DEADLINE);
     call!(
         submit_command(op: OperationId, command: CoreCommand) -> Result<Accepted, SubmitError>,

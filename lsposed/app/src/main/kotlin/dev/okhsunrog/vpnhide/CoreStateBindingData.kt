@@ -28,6 +28,7 @@ internal fun CorePublication.toState(): CoreStateView =
         activeCaptures = debugLeases.size + if (debugLease && debugLeases.isEmpty()) 1 else 0,
         nativeStatus = nativeView.toNativeStatusInfo(),
         mutationHeld = mutationHeld,
+        canSave = canSave,
         autonomousDiagnostics = autonomousDiagnostics,
         autonomousAssessment = autonomousAssessment,
         zygiskLifecycle = zygiskLifecycle,
@@ -37,7 +38,7 @@ internal fun CorePublication.toState(): CoreStateView =
         storageFault = storageFault,
         applyEvidence =
             applyEvidence.map {
-                CoreApplyIdentity(it.phase.toPhase(), it.desiredRevision.toLong(), it.op.toLong(), it.outcome.toOutcome())
+                CoreApplyIdentity(it.phase.toPhase(), it.desiredRevision.toLong(), it.op?.toLong(), it.outcome.toOutcome())
             },
         heldResources = heldResources.mapTo(linkedSetOf()) { it.toPhase() },
         backend =

@@ -38,6 +38,22 @@ impl MaintenanceGuard {
     }
 }
 
+/// Only the affected receiver is held. A pending canonical write, secret
+/// or destructive cleanup still has to settle before unrelated edits.
+pub fn allows_save(state: &StateSnapshot) -> bool {
+    state.storage_fault.is_none()
+        && state.startup_error.is_none()
+        && state.maintenance_guard != MaintenanceGuard::Exclusive
+        && (!state.mutation_held || !state.held_resources.is_empty())
+        && state.held_resources.iter().all(|p| match p {
+            ConfigPhase::Maintenance => {
+                state.maintenance_guard == MaintenanceGuard::NativeUncertain
+            }
+            ConfigPhase::Persist | ConfigPhase::Cleanup | ConfigPhase::Secret => false,
+            ConfigPhase::Native | ConfigPhase::Ports => true,
+        })
+}
+
 /// Persist uncertainty must be read back before changing a credential setting.
 /// These are new explicit recovery commands, never replay of an old operation.
 pub fn permits_held(action: RecoveryAction, held: &[ConfigPhase]) -> bool {

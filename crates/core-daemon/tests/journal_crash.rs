@@ -805,3 +805,117 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         );
     }
 }
+
+#[tokio::test]
+async fn save_crash_reads_current_intent_without_replaying_or_allocating() {
+    use vpnhide_core_rpc::{SaveError, SaveRequest};
+    for (point, saved) in [("save-before-write", false), ("save-after-rename", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("core.sock");
+        let config = dir.path().join("config.json");
+        config_file::write_atomic(&config, &CanonicalConfig::default()).unwrap();
+        let mut child = spawn_core(&socket, &config, Some(point), None);
+        wait_bound(&socket, &mut child).await;
+        let client = CoreClient::connect(&socket);
+        let request = SaveRequest {
+            epoch: client.hello().await.unwrap(),
+            base: BaseRef { revision: 1 },
+            edit: ConfigEdit::Toggle {
+                field: ConfigToggle::AutoHideName,
+                enabled: true,
+            },
+        };
+        assert!(client.save(request.clone()).await.is_err());
+        wait_revocation_crash(&mut child).await;
+        fs::remove_file(&socket).ok();
+        let mut child = spawn_core(&socket, &config, None, None);
+        wait_bound(&socket, &mut child).await;
+        let client = CoreClient::connect(&socket);
+        client.writer_barrier().await.unwrap().unwrap();
+        let state = client.current().await.unwrap();
+        assert_eq!(
+            state.snapshot.config.unwrap().settings.auto_hide_vpn_name,
+            saved
+        );
+        assert!(state.snapshot.operations.is_empty());
+        assert!(!state.snapshot.mutation_held);
+        assert!(matches!(
+            client.save(request).await.unwrap(),
+            Err(SaveError::Refused(SubmitError::Conflict { .. }))
+        ));
+        assert_eq!(
+            journal::read(&dir.path().join("core_operations.json"))
+                .unwrap()
+                .issued_through,
+            0
+        );
+    }
+}
+
+#[tokio::test]
+async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("core.sock");
+    let config = dir.path().join("config.json");
+    config_file::write_atomic(&config, &CanonicalConfig::default()).unwrap();
+    let mut process = CoreProcess(
+        common::core_command()
+            .arg(&socket)
+            .env("VPNHIDE_CONFIG_PATH", &config)
+            .env("VPNHIDE_TEST_DELAY_BEFORE", "save-delivery")
+            .env("VPNHIDE_TEST_DELAY_MS", "350")
+            .spawn()
+            .unwrap(),
+    );
+    wait_bound(&socket, &mut process).await;
+    let reader = CoreClient::connect(&socket);
+    let client = CoreClient::connect(&socket);
+    let initial = client.current().await.unwrap();
+    let request = vpnhide_core_rpc::SaveRequest {
+        epoch: initial.epoch,
+        base: BaseRef { revision: 1 },
+        edit: ConfigEdit::Toggle {
+            field: ConfigToggle::Filesystem,
+            enabled: true,
+        },
+    };
+    let waiter = tokio::spawn(async move { client.save(request).await });
+    let running = tokio::time::timeout(Duration::from_secs(4), async {
+        let mut observed = initial;
+        while observed.snapshot.config_revision == 1 {
+            observed = reader
+                .state_since(observed.epoch, observed.revision)
+                .await
+                .unwrap();
+        }
+        observed
+    })
+    .await
+    .unwrap();
+    assert!(
+        running
+            .snapshot
+            .apply_evidence
+            .iter()
+            .any(|e| e.phase == ConfigPhase::Native
+                && e.outcome == PhaseOutcome::Running
+                && e.op.is_none())
+    );
+    waiter.abort();
+    drop(reader);
+    let fresh = CoreClient::connect(&socket);
+    fresh.writer_barrier().await.unwrap().unwrap();
+    let settled = fresh.current().await.unwrap().snapshot;
+    assert_eq!(settled.config_revision, 2);
+    assert!(settled.operations.is_empty());
+    assert!(
+        settled
+            .apply_evidence
+            .iter()
+            .any(|e| e.phase == ConfigPhase::Native && e.outcome == PhaseOutcome::NotAttempted)
+    );
+    assert_eq!(
+        fresh.allocate_operation_id().await.unwrap().unwrap(),
+        OperationId(1)
+    );
+}

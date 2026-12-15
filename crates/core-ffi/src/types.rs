@@ -53,7 +53,7 @@ impl From<CoreDebugLease> for rpc::DebugLease {
 pub struct CoreApplyEvidence {
     pub phase: CoreConfigPhase,
     pub desired_revision: u64,
-    pub op: u64,
+    pub op: Option<u64>,
     pub outcome: CorePhaseOutcome,
 }
 impl From<rpc::ApplyEvidence> for CoreApplyEvidence {
@@ -61,7 +61,7 @@ impl From<rpc::ApplyEvidence> for CoreApplyEvidence {
         Self {
             phase: value.phase.into(),
             desired_revision: value.desired_revision,
-            op: value.op.0,
+            op: value.op.map(|o| o.0),
             outcome: value.outcome.into(),
         }
     }
@@ -71,7 +71,7 @@ impl From<CoreApplyEvidence> for rpc::ApplyEvidence {
         Self {
             phase: value.phase.into(),
             desired_revision: value.desired_revision,
-            op: rpc::OperationId(value.op),
+            op: value.op.map(rpc::OperationId),
             outcome: value.outcome.into(),
         }
     }

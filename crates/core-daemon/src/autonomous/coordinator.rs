@@ -437,6 +437,10 @@ impl Coordinator {
             || snapshot.mutation_held
             || snapshot.backend.runtime_conflict
             || !snapshot.operations_in_flight.is_empty()
+            || snapshot
+                .apply_evidence
+                .iter()
+                .any(|e| e.outcome == PhaseOutcome::Running)
             || snapshot.config.is_none()
             || (snapshot.backend.applied.is_none() && snapshot.backend.boot.is_none())
             || snapshot.config.as_ref().is_some_and(|config| {
@@ -2240,7 +2244,7 @@ mod tests {
         snapshot.apply_evidence = vec![ApplyEvidence {
             phase: ConfigPhase::Native,
             desired_revision: 2,
-            op: OperationId(3),
+            op: Some(OperationId(3)),
             outcome: PhaseOutcome::Running,
         }];
         assert_eq!(context_digests(&snapshot), before);

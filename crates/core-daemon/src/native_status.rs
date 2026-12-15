@@ -91,17 +91,17 @@ pub(crate) fn publish_journal(view: &mut NativeReadModel, journal: &Journal) {
 /// Record one live transition, independent of whether its receipt is retained.
 pub(crate) fn publish_delivery(
     view: &mut NativeReadModel,
-    operation: OperationId,
+    operation: Option<OperationId>,
     config_revision: u64,
     outcome: PhaseOutcome,
-    intent: Option<&crate::journal::NativeIntent>,
+    intent: Option<(NativeBackend, &str)>,
 ) {
     view.delivery = Some(NativeDeliveryView {
-        backend: intent.map(|i| i.backend),
+        backend: intent.map(|(backend, _)| backend),
         operation,
         config_revision,
         outcome,
-        wire_sha256: intent.map(|i| format!("{:x}", Sha256::digest(i.wire.as_bytes()))),
+        wire_sha256: intent.map(|(_, wire)| format!("{:x}", Sha256::digest(wire.as_bytes()))),
     });
 }
 
@@ -443,7 +443,7 @@ mod tests {
             native_view: NativeReadModel {
                 delivery: Some(NativeDeliveryView {
                     backend: Some(backend),
-                    operation: OperationId(3),
+                    operation: Some(OperationId(3)),
                     config_revision: 7,
                     outcome: PhaseOutcome::Confirmed,
                     wire_sha256: Some("a".repeat(64)),
@@ -579,10 +579,16 @@ mod tests {
             PhaseOutcome::Running,
         ] {
             let mut snapshot = state(NativeBackend::Builtin);
-            publish_delivery(&mut snapshot.native_view, OperationId(2), 7, outcome, None);
+            publish_delivery(
+                &mut snapshot.native_view,
+                Some(OperationId(2)),
+                7,
+                outcome,
+                None,
+            );
             refresh(&mut snapshot);
             let delivery = snapshot.native_view.delivery.as_ref().unwrap();
-            assert_eq!(delivery.operation, OperationId(2));
+            assert_eq!(delivery.operation, Some(OperationId(2)));
             assert_eq!(delivery.backend, None);
             assert_eq!(delivery.wire_sha256, None);
             assert_ne!(snapshot.native_view.setup, NativeSetupHealth::SetupReady);
@@ -602,7 +608,7 @@ mod tests {
         assert_eq!(snapshot.native_view.required_hooks, required);
         assert_eq!(
             snapshot.native_view.delivery.unwrap().operation,
-            OperationId(3)
+            Some(OperationId(3))
         );
         assert_eq!(snapshot.native_view.setup, NativeSetupHealth::SetupReady);
     }

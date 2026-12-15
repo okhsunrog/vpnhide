@@ -15,6 +15,7 @@ import org.junit.Test
 import uniffi.vpnhide_core_ffi.CoreCommand
 import uniffi.vpnhide_core_ffi.CoreEdit
 import uniffi.vpnhide_core_ffi.CoreFieldEdit
+import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConfigCoordinatorTest {
@@ -72,7 +73,7 @@ class ConfigCoordinatorTest {
         }
 
     @Test
-    fun `one typed batch owns the receipt and core publishes confirmed configuration`() =
+    fun `ordinary batch returns directly without a durable ID or lookup`() =
         runTest {
             val core = FakeSession()
             val owner = ConfigCoordinator({ core }, backgroundScope)
@@ -82,6 +83,7 @@ class ConfigCoordinatorTest {
             val saving = async { owner.submit(CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.DebugSwitch, true)))) }
             runCurrent()
             val request = core.submissions.receive()
+            assertEquals(0, core.allocations)
             val command = request.command as CoreCommand.Edit
             val edit = (command.edit as CoreEdit.Batch).edits.single() as CoreFieldEdit.Toggle
             assertTrue(edit.enabled)
@@ -94,6 +96,21 @@ class ConfigCoordinatorTest {
                     .isEmpty(),
             )
             assertEquals(1, core.submitCount)
+        }
+
+    @Test
+    fun `independent save remains available during a Native maintenance hold`() =
+        runTest {
+            val core = FakeSession()
+            core.updates.value = CoreSessionUpdate(core.state.copy(mutationHeld = true, canSave = true), current = true)
+            val owner = ConfigCoordinator({ core }, backgroundScope)
+            assertEquals(ConfigCoordinatorMode.Open, owner.initialize())
+            val saving = async { owner.submit(CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.AutoHideName, true)))) }
+            val request = core.submissions.receive()
+            core.complete(request, CanonicalConfig())
+            assertTrue(saving.await().succeeded)
+            assertEquals(0, core.allocations)
+            assertTrue(core.queries.tryReceive().isFailure)
         }
 
     @Test
@@ -186,7 +203,7 @@ class ConfigCoordinatorTest {
         }
 
     @Test
-    fun `lost submission is queried by the same id and never submitted again`() =
+    fun `lost save waits for the writer and never invents a historical result`() =
         runTest {
             val core = FakeSession()
             val owner = ConfigCoordinator({ core }, backgroundScope)
@@ -205,26 +222,18 @@ class ConfigCoordinatorTest {
             runCurrent()
             request.reply.complete(CoreReply.Uncertain)
             runCurrent()
-            val query = core.queries.receive()
-            assertEquals(request.op, query.op)
-            query.reply.complete(CoreReply.Observed(core.state))
-            runCurrent()
             val unresolved = requireNotNull(saving.await().operation)
             assertEquals(TransitionFailure.ApplicationUnknown, unresolved.failure)
             assertTrue(unresolved.conflicts.isNotEmpty())
             assertEquals(ConfigCoordinatorMode.Paused, owner.view.value.mode)
-            owner.retry()
-            runCurrent()
-            val recheck = core.queries.receive()
             core.publish(CanonicalConfig(debugSwitch = true))
-            recheck.reply.complete(CoreReply.Observed(core.state, receipt(request.op)))
+            core.barrier.complete(CoreReply.Observed(core.state))
             runCurrent()
             assertEquals(ConfigCoordinatorMode.Open, owner.view.value.mode)
-            assertEquals(
-                unresolved.id,
-                owner.view.value.recoveredResult
-                    ?.id,
-            )
+            assertEquals(null, owner.view.value.recoveredResult)
+            assertTrue(requireNotNull(owner.view.value.confirmed).debugSwitch)
+            assertEquals(0, core.allocations)
+            assertTrue(core.queries.tryReceive().isFailure)
             assertEquals(1, core.submitCount)
         }
 
@@ -338,7 +347,7 @@ class ConfigCoordinatorTest {
             val init = async { owner.initialize() }
             runCurrent()
             init.await()
-            val saving = async { owner.submit(CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.DebugSwitch, true)))) }
+            val saving = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
             runCurrent()
             val request = core.submissions.receive()
             request.reply.complete(CoreReply.Uncertain)
@@ -412,7 +421,7 @@ class ConfigCoordinatorTest {
             val init = async { owner.initialize() }
             runCurrent()
             init.await()
-            val saving = async { owner.submit(CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.DebugSwitch, true)))) }
+            val saving = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
             runCurrent()
             val command = core.submissions.receive()
             command.reply.complete(CoreReply.Accepted(command.op, null, core.state))
@@ -489,7 +498,7 @@ class ConfigCoordinatorTest {
             val init = async { owner.initialize() }
             runCurrent()
             init.await()
-            val saving = async { owner.submit(CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.DebugSwitch, true)))) }
+            val saving = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
             runCurrent()
             val request = core.submissions.receive()
             core.updates.value = CoreSessionUpdate(core.state.copy(operationsInFlight = listOf(request.op)), true, sequence = 1)
@@ -519,7 +528,7 @@ class ConfigCoordinatorTest {
             val init = async { owner.initialize() }
             runCurrent()
             init.await()
-            val saving = async { owner.submit(CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.DebugSwitch, true)))) }
+            val saving = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
             runCurrent()
             val request = core.submissions.receive()
             core.updates.value = CoreSessionUpdate(core.state.copy(operationsInFlight = listOf(request.op)), true, sequence = 1)
@@ -545,6 +554,24 @@ class ConfigCoordinatorTest {
             error("config coordination must not request a suite")
 
         private var next = 1000L
+
+        val barrier = CompletableDeferred<CoreReply>()
+        val allocations: Int get() = (next - 1000).toInt()
+
+        override suspend fun readSettled(): CoreReply = barrier.await()
+
+        override suspend fun save(
+            state: CoreStateView,
+            edits: List<CoreFieldEdit>,
+        ): CoreSaveReply {
+            val reply = submit(0, CoreCommand.Edit(state.configRevision.toULong(), CoreEdit.Batch(edits)))
+            return when (reply) {
+                is CoreReply.Accepted -> CoreSaveReply.Saved(this.state.configRevision.toULong(), null, null, null, null)
+                is CoreReply.Refused -> CoreSaveReply.Refused(reply.reason)
+                CoreReply.Uncertain -> CoreSaveReply.PersistenceUncertain
+                else -> error("unexpected reply")
+            }
+        }
 
         override suspend fun allocateOperationId(): Long = ++next
 

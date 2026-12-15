@@ -100,14 +100,12 @@ reports or native-step requests inconsistent with the issued assignment.
   single reducer owns current/last-good publication, fencing generations, request
   success/failure order, epochs and revisions.
   Disconnect withdraws current evidence; reconnection retries reads, not writes.
-- The app intent coordinator obtains a durable core-issued operation ID and
-  submits one typed `CoreCommand` with a base config revision. Ordinary edits
-  contain one `Batch`. Import/bootstrap uses `Replace`;
-  explicit repair uses `RepairActivation`. Core plans all Persist/Native/Ports
-  phases; the APK has no root phase executor or `CoreConfigIo` adapter.
-- A lost submission is queried by the same operation ID. SuperKey changes,
-  import plus cleanup and FullReset use the same durable compound-command model.
-  No uncertain command is replayed automatically.
+- RPC48 sends ordinary field batches through `save` with an epoch and base
+  revision. No durable ID is allocated for Save. A lost response uses a
+  writer barrier and current-state read, without resubmitting the edit.
+- Explicit repair, import, bootstrap, credentials, cleanup, reset and other
+  specialized commands retain `submit_command` and operation lookup by ID.
+  Core owns all root phases.
 - Editor drafts, UI preferences and app-context measurements remain in Kotlin.
 
 See [current core architecture](core-architecture.md) and

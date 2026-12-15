@@ -1,6 +1,6 @@
 # App configuration intents
 
-> Current receipt-based path. [0006](rfcs/0006-core-state.md) replaces ordinary receipt history. Migrate the writer and consumers together.
+> RPC48 splits direct field Saves from the durable commands described in [0006](rfcs/0006-core-state.md).
 
 Current 2.0 contract. [Core architecture](core-architecture.md) describes the
 privileged owner; this document covers app-local intent, drafts and feedback.
@@ -25,8 +25,9 @@ state, derives the write set and protects overlapping registered drafts.
 write set than removing a role. Explicit import uses `Replace`; ordinary edits
 become an atomic flat `Batch`.
 
-The coordinator distinguishes its local action ID from the durable core-issued
-operation ID. One `CoreCommand` carries the operation ID and base config revision.
+The coordinator keeps its local UI action ID. Ordinary batches use `saveFields`
+with the current worker epoch and base config revision. Only specialized
+commands allocate a durable Core operation ID.
 Core merges unrelated changes against fresh state and refuses stale overlapping
 fields. Kotlin never sends a screen snapshot as an ordinary full replacement.
 The pure reducer, field diff/write paths and candidate validation live in
@@ -34,8 +35,7 @@ The pure reducer, field diff/write paths and candidate validation live in
 draft preparation; Kotlin only maps UI records and retains draft/intent state.
 Explicit same-value writes remain intent even when the field diff is empty.
 These calls perform no socket IO or effects. Core repeats validation and capacity
-admission against its fresh state before journaling or persistence. Save/Cancel
-and recovery of an uncertain submitted operation remain unchanged.
+admission against its fresh state before persistence.
 
 Role-set reconstruction, picker Save projection and manual/automatic hidden-set
 reconciliation live in `core-rpc::config_selection`. Android supplies package
@@ -62,9 +62,12 @@ cancel accepted root work.
 
 ## Results and uncertainty
 
-Core receipts describe Persist, Secret, Native, Ports, cleanup and reset phases as
-applicable. Confirmed persistence remains saved after activation failure. UI phase
-maps describe these receipts and never dispatch a second sequence of effects.
+A direct Save reply distinguishes storage errors from successful persistence
+with incomplete delivery. Unchanged policies need no phase. The adapter reports
+Native and Ports outcomes and preserves the family split in the typed reply.
+After losing a Save response, wait for the writer and read the latest state.
+Release the local hold after that read without clearing newer drafts or marking
+the lost result successful.
 SuperKey changes, import plus legacy cleanup and FullReset are single durable core
 commands. Secret values are not stored in the command journal.
 
@@ -76,11 +79,11 @@ An uncertain preparation has the same operation-query semantics as other command
 Its original base revision fences a concurrent reset/replacement; it is never
 rebased after reading legacy inputs.
 
-A lost submission response is recovered by querying the same operation ID, even
+A lost **durable command** response is recovered by querying the same operation ID, even
 when publication advanced past its in-flight state before the app observed it.
 No automatic resubmission under a fresh ID is permitted. Unavailable readback does
-not turn uncertain dispatch into known failure. A held resource blocks ordinary
-edits, but explicit repair can supersede it where fresh delivery is confirmed.
+not turn uncertain dispatch into known failure. Core reports field Save eligibility
+separately from recovery. A Native hold need not block independent edits.
 Original Unknown receipts stay Unknown.
 
 Credentials remain saveable after a known activation error or capacity refusal.

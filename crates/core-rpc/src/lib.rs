@@ -52,6 +52,8 @@ mod logcat;
 mod maintenance;
 pub mod probe_frames;
 pub use maintenance::*;
+mod save;
+pub use save::*;
 mod native_status;
 pub mod port_policy;
 pub use native_status::*;
@@ -201,7 +203,7 @@ pub struct DebugLease {
 pub struct ApplyEvidence {
     pub phase: ConfigPhase,
     pub desired_revision: u64,
-    pub op: OperationId,
+    pub op: Option<OperationId>,
     pub outcome: PhaseOutcome,
 }
 
@@ -663,6 +665,11 @@ pub trait VpnhideCore {
     /// current state unchanged. Nothing is missed and nothing is replayed.
     async fn state_since(epoch: u64, revision: u64) -> Published;
 
+    /// Commit ordinary field intent once and return the settlement directly.
+    async fn save(request: SaveRequest) -> Result<SaveResult, SaveError>;
+    /// After transport loss, wait behind admitted work and read current state.
+    async fn writer_barrier() -> Result<(), SubmitError>;
+
     /// Allocate a durable monotonic identity before submission. Abandoned identities may
     /// expire when the bounded receipt window advances; they are never admitted again.
     async fn allocate_operation_id() -> Result<OperationId, SubmitError>;
@@ -1051,7 +1058,7 @@ mod tests {
                         apply_evidence: vec![ApplyEvidence {
                             phase: ConfigPhase::Native,
                             desired_revision: 5,
-                            op: OperationId(1),
+                            op: Some(OperationId(1)),
                             outcome: PhaseOutcome::Unknown,
                         }],
                         held_resources: vec![ConfigPhase::Native],

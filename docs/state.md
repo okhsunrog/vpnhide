@@ -41,11 +41,10 @@ The single managed desired-state file.
 - Permissions: `0640 root:system`, SELinux `system_data_file`.
 - Lifetime: persistent across reboot, module reinstall, and app reinstall.
 
-The process-owned `CanonicalConfigRepository` orders all app writes through core
-operation receipts and publishes typed confirmed state separately from observation
-caches. Core writes the file atomically (temp file + rename + directory fsync) and journals the
-operation. If it is absent, core treats it as an empty config and app startup
-creates a new config containing the mandatory VPN Hide self-target.
+The process-owned `CanonicalConfigRepository` submits field intent to the Core
+writer. Ordinary Save replaces changed JSON atomically with file and directory
+sync. It returns a direct result without a retained operation. An absent file
+requires explicit bootstrap, import or managed self-target preparation.
 
 ### Core socket and operation journal
 
@@ -53,8 +52,8 @@ creates a new config containing the mandatory VPN Hide self-target.
   bound inside the app's device-encrypted data dir with that dir's owner and
   SELinux label, peer-checked with `SO_PEERCRED`. Only the release package in user
   0 has it; the `.dev` sandbox build and secondary-user installs cannot reach core.
-- `/data/adb/vpnhide/core/operations.json`: core's operation journal (receipts the
-  app re-queries after an epoch change). See section 3.
+- `/data/adb/vpnhide/core/operations.json`: retained specialized commands,
+  legacy receipts and maintenance recovery. See section 3.
 - `/data/system/vpnhide_config.json.lock` and
   `/data/adb/vpnhide/core/operations.json.lock`: permanent root-only regular
   lockfiles. Core holds both flocks from before load until shutdown. Alternate

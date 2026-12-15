@@ -401,3 +401,44 @@ fn agent_port_intent_persists_through_the_writer_and_forged_invalid_ranges_are_r
         );
     });
 }
+
+#[test]
+fn ordinary_save_returns_settled_state_without_a_journal_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("core.sock");
+    let path = dir.path().join("config.json");
+    vpnhide_core_daemon::config_file::write_atomic(&path, &Default::default()).unwrap();
+    let _core = spawn_core(&socket, &path, 19);
+    let session = CoreSession::new(socket.display().to_string());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let edit = CoreFieldEdit::Toggle {
+            field: CoreConfigToggle::AutoHideName,
+            enabled: true,
+        };
+        let saved = session
+            .save_fields(19, 1, vec![edit.clone()])
+            .await
+            .unwrap();
+        assert_eq!(
+            saved,
+            CoreSaveReply::Saved {
+                revision: 2,
+                native: None,
+                ports: None,
+                ipv4: None,
+                ipv6: None
+            }
+        );
+        let snapshot = session.read_settled_state().await.unwrap().state;
+        assert_eq!(snapshot.config_revision, 2);
+        assert!(snapshot.config.unwrap().settings.auto_hide_vpn_name);
+        assert!(snapshot.operations.is_empty());
+        assert!(matches!(
+            session.save_fields(18, 2, vec![edit]).await.unwrap(),
+            CoreSaveReply::Refused {
+                reason: CoreSubmitRefusal::Conflict { .. }
+            }
+        ));
+        assert_eq!(session.allocate_operation_id().await.unwrap(), 1);
+    });
+}
