@@ -78,7 +78,7 @@ today's code does not establish a permanent durability requirement.
 
 | Adapter | Exit condition |
 |---|---|
-| Exact Zygisk inputs in historical receipts | The legacy installation handoff and missing-grant check still need original roles and exact source identity. Retire only after a scoped replacement passes migration and crash tests. |
+| Zygisk grant receipts | New confirmed grants retain scoped settings. Keep the full reader for interrupted writes and historical receipts pending the prerelease compatibility decision. |
 | Specialized command plans and readback | Keep the disk reader and query path for interrupted operations, grant work, migration, credentials, capture, reset and maintenance. Revisit individual flows only after their replacements pass fault tests. |
 
 ## Core state cutover and deletions

@@ -23,6 +23,66 @@ fn state(paths: &ProjectionPaths) -> (std::sync::Arc<CoreState>, crate::native_b
     (state, env)
 }
 #[test]
+fn java_only_edits_survive_handoff_and_do_not_authorize_native_changes() {
+    let (_root, paths, before, incoming) = fixture();
+    let file = paths.root.join("data/system/vpnhide_config.json");
+    let mut config = crate::config_file::read(&file).unwrap().unwrap();
+    config.apps.get_mut("com.example.game").unwrap().java = true;
+    config.apps.insert(
+        "com.example.java".into(),
+        vpnhide_core_rpc::AppConfig {
+            java: true,
+            ..Default::default()
+        },
+    );
+    crate::config_file::write_atomic(&file, &config).unwrap();
+    dispatch(&paths, &incoming, |_| Ok(())).unwrap();
+    promote(&paths, &incoming);
+    let running = File::open(paths.source().join("vpnhide-core")).unwrap();
+    let uid = unsafe { libc::geteuid() };
+    let readback = InstallReadback::prepare_owned(&paths, &running, uid)
+        .unwrap()
+        .unwrap();
+    let intent = &readback.origin.intent;
+    assert!(intent.accepts(&before, &config));
+    let mut changed = config.clone();
+    changed
+        .apps
+        .get_mut("com.example.game")
+        .unwrap()
+        .native
+        .zygisk = Some(vec![]);
+    assert!(!intent.accepts(&before, &changed));
+    changed = config.clone();
+    changed
+        .settings
+        .optional_features
+        .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
+    assert!(!intent.accepts(&before, &changed));
+    changed = config.clone();
+    changed.debug = true;
+    assert!(!intent.accepts(&before, &changed));
+    let (state, env) = state(&paths);
+    state
+        .adopt_install_handoff_owned(&env, 7, Some(running), uid)
+        .unwrap();
+    assert_eq!(crate::config_file::read(&file).unwrap(), Some(config));
+    assert!(
+        state
+            .engine
+            .store
+            .lock()
+            .unwrap()
+            .journal
+            .backend_choice
+            .as_ref()
+            .unwrap()
+            .inherited
+    );
+    state.shutdown();
+}
+
+#[test]
 fn install_boot_writer_preserves_native_receipt_and_inherits_without_fabricated_warning() {
     let (_root, paths, before, incoming) = fixture();
     let guard = crate::instance::InstanceGuard::state(

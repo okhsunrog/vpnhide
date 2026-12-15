@@ -58,16 +58,7 @@ impl InstallIntent {
             && work::valid_boot(&self.boot_id)
             && reference.boot_id == self.boot_id
             && (reference.directory_device, reference.directory_inode) == self.previous_source.root
-            && entry.record.op == self.authority.operation
-            && entry.native_intent.as_ref() == Some(&self.authority.intent)
-            && entry.record.settled == Some(PhaseOutcome::Confirmed)
-            && entry
-                .record
-                .phases
-                .iter()
-                .any(|p| p.phase == ConfigPhase::Native && p.outcome == PhaseOutcome::Confirmed)
-            && !entry.superseded_phases.contains(&ConfigPhase::Native)
-            && !entry.finalized_unknown
+            && entry.confirms_grant(&self.authority)
             && entry.candidate().is_some_and(|config| {
                 has_user_native(config)
                     && crate::config_file::parse_status(&crate::config_file::to_json_string(config))
@@ -155,16 +146,9 @@ impl InstallIntent {
                     (reference.directory_device, reference.directory_inode)
                         == self.previous_source.root
                         && authority.intent.zygisk_module == self.authority.intent.zygisk_module
-                        && journal.get(authority.operation).is_some_and(|entry| {
-                            entry.native_intent.as_ref() == Some(&authority.intent)
-                                && entry.candidate() == Some(config)
-                                && entry.record.settled == Some(PhaseOutcome::Confirmed)
-                                && !entry.superseded_phases.contains(&ConfigPhase::Native)
-                                && entry.record.phases.iter().any(|p| {
-                                    p.phase == ConfigPhase::Native
-                                        && p.outcome == PhaseOutcome::Confirmed
-                                })
-                        })
+                        && journal
+                            .get(authority.operation)
+                            .is_some_and(|entry| entry.matches_grant(authority, config))
                 })
             })
     }

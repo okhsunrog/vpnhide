@@ -1716,6 +1716,7 @@ pub(crate) fn record_settled(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "operation not pending"))?;
     entry.finalized_unknown = record.settled == Some(PhaseOutcome::Unknown);
     entry.record = record;
+    entry.retain_grant_settings();
     journal.config_revision = config_revision;
     journal.prune();
     write_atomic(path, journal)
@@ -2468,7 +2469,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("operations.json");
         let mut journal = Journal::default();
-        let candidate = CanonicalConfig::default();
+        let mut candidate = CanonicalConfig::default();
+        candidate
+            .apps
+            .entry("com.example.java".into())
+            .or_default()
+            .java = true;
+        candidate
+            .apps
+            .entry("com.example.game".into())
+            .or_default()
+            .native
+            .enabled = true;
         let edit = ConfigEdit::RepairActivation;
         let intent = NativeIntent {
             zygisk_authorization: None,
@@ -2501,6 +2513,14 @@ mod tests {
             None,
         )
         .unwrap();
+        assert_eq!(
+            read(&path)
+                .unwrap()
+                .get(OperationId(1))
+                .unwrap()
+                .candidate(),
+            Some(&candidate)
+        );
         let mut record = journal.get(OperationId(1)).unwrap().record.clone();
         record.phases[1].outcome = PhaseOutcome::Confirmed;
         record.settled = Some(PhaseOutcome::Confirmed);
@@ -2508,6 +2528,10 @@ mod tests {
         let recovered = read(&path).unwrap();
         let entry = recovered.get(OperationId(1)).unwrap();
         assert_eq!(entry.native_intent, Some(intent));
+        assert!(entry.matches_candidate(Some(&candidate)));
+        candidate.apps.remove("com.example.java");
         assert_eq!(entry.candidate(), Some(&candidate));
+        candidate.apps.clear();
+        assert!(!entry.matches_candidate(Some(&candidate)));
     }
 }

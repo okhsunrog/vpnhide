@@ -84,7 +84,7 @@ impl CoreState {
         }
         let config = store
             .config
-            .clone()
+            .as_ref()
             .ok_or("migration offer needs current config")?;
         let Some(boot) = self.native_context() else {
             return Ok(());
@@ -103,13 +103,11 @@ impl CoreState {
         {
             return Ok(());
         }
-        if !store.journal.operations.iter().any(|entry| {
-            entry.candidate() == Some(&config)
-                && entry.native_intent.as_ref() == Some(&authority.intent)
-                && entry.record.phases.iter().any(|phase| {
-                    phase.phase == ConfigPhase::Native && phase.outcome == PhaseOutcome::Confirmed
-                })
-        }) {
+        if !store
+            .journal
+            .get(authority.operation)
+            .is_some_and(|entry| entry.matches_grant(authority, config))
+        {
             return Ok(());
         }
         let recipient = authority
@@ -123,7 +121,7 @@ impl CoreState {
             || false,
         )
         .map_err(|e| e.to_string())?;
-        let preview = crate::native_boot::prepared::preview_choice(&env, &config, &packages)
+        let preview = crate::native_boot::prepared::preview_choice(&env, config, &packages)
             .map_err(|e| e.reason)?;
         let target =
             [NativeBackend::Builtin, NativeBackend::Kmod]

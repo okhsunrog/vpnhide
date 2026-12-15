@@ -50,13 +50,79 @@ impl<T: Serialize + Eq> ReceiptValue<T> {
     }
 }
 
+/// Keep package identity, including unavailable packages. UID resolution is
+/// redone on boot. Kernel overrides and Java or Ports roles do not affect Zygisk.
+fn zygisk_settings(config: &CanonicalConfig) -> CanonicalConfig {
+    let mut scoped = CanonicalConfig {
+        version: config.version,
+        debug: config.debug,
+        ..Default::default()
+    };
+    let feature = crate::config_edit::FILESYSTEM_FEATURE;
+    if config.settings.optional_features.contains(feature) {
+        scoped.settings.optional_features.insert(feature.into());
+    }
+    for (pkg, app) in &config.apps {
+        if app.native.enabled {
+            let role = &mut scoped.apps.entry(pkg.clone()).or_default().native;
+            role.enabled = true;
+            role.zygisk.clone_from(&app.native.zygisk);
+        }
+    }
+    scoped
+}
+
 impl JournalEntry {
+    fn confirmed_zygisk(&self) -> bool {
+        self.native_intent
+            .as_ref()
+            .is_some_and(|i| i.backend == NativeBackend::Zygisk)
+            && self.record.settled == Some(PhaseOutcome::Confirmed)
+            && !self.finalized_unknown
+            && !self.superseded_phases.contains(&super::ConfigPhase::Native)
+            && self.record.phases.iter().any(|p| {
+                p.phase == super::ConfigPhase::Native && p.outcome == PhaseOutcome::Confirmed
+            })
+            && !self
+                .record
+                .phases
+                .iter()
+                .any(|p| matches!(p.outcome, PhaseOutcome::Running | PhaseOutcome::Unknown))
+    }
+
+    /// Only after the last possible Persist readback. Interrupted commands
+    /// still need the complete file.
+    pub(super) fn retain_grant_settings(&mut self) {
+        if self.confirmed_zygisk()
+            && let Some(config) = self.candidate()
+        {
+            self.candidate = Some(zygisk_settings(config).into());
+        }
+    }
+
+    pub(crate) fn confirms_grant(&self, authority: &super::ZygiskAuthorityRecord) -> bool {
+        self.record.op == authority.operation
+            && self.native_intent.as_ref() == Some(&authority.intent)
+            && self.confirmed_zygisk()
+    }
+
+    pub(crate) fn matches_grant(
+        &self,
+        authority: &super::ZygiskAuthorityRecord,
+        config: &CanonicalConfig,
+    ) -> bool {
+        self.confirms_grant(authority) && self.matches_candidate(Some(config))
+    }
+
     pub(crate) fn candidate(&self) -> Option<&CanonicalConfig> {
         self.candidate.as_ref()?.exact()
     }
 
     pub(crate) fn matches_candidate(&self, config: Option<&CanonicalConfig>) -> bool {
         match (&self.candidate, config) {
+            (Some(ReceiptValue::Exact(old)), Some(value)) if self.confirmed_zygisk() => {
+                zygisk_settings(old) == zygisk_settings(value)
+            }
             (Some(proof), Some(value)) => proof.matches(value),
             (None, None) => true,
             _ => false,
@@ -67,7 +133,7 @@ impl JournalEntry {
         matches!(self.record.settled, Some(PhaseOutcome::Confirmed | PhaseOutcome::FailedKnown))
             && !self.finalized_unknown
             && !self.record.phases.iter().any(|p| matches!(p.outcome, PhaseOutcome::Running | PhaseOutcome::Unknown))
-            // The installer can need the original command and complete roles
+            // The installer needs the original command and Zygisk roles
             // for a prior or current Zygisk grant, including legacy handoff.
             && self.native_intent.as_ref().is_none_or(|i| i.backend != NativeBackend::Zygisk)
     }

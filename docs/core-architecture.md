@@ -89,8 +89,13 @@ protect all settings domains.
 Import records a SHA-256 digest of the requested configuration and the
 cleanup choice. A logging lease may change the effective `debug` value.
 Deduplication compares the original request, while crash readback compares
-the effective candidate. Pending or uncertain writes and Zygisk handoff
-retain exact candidates. Eligible settled candidates become fingerprints.
+the effective candidate. Pending or uncertain writes retain exact candidates.
+After a confirmed Zygisk grant, keep the enabled Native package names,
+Zygisk overrides, effective debug flag and filesystem setting. Compare those
+same fields for older full receipts during installation and migration offers.
+Java edits made before installation survive adoption. A concurrent change
+during installation still invalidates the file readback. Other eligible
+settled candidates become fingerprints.
 
 Receipts from schemas 1–22 retain their historical `edit` evidence, including
 the older tagged replacement digest. Only compatibility checks interpret
