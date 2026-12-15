@@ -4,18 +4,21 @@
 use super::{CanonicalConfig, ConfigEdit, JournalEntry, NativeBackend, PhaseOutcome};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ReceiptValue<T> {
     /// SHA-256 of the typed JSON, with deterministic map and set ordering.
     Fingerprint([u8; 32]),
-    Exact(Box<T>),
+    /// Only the record's progress changes while the writer prepares and
+    /// publishes a transition. All working copies share this immutable input.
+    Exact(Arc<T>),
 }
 
 impl<T> From<T> for ReceiptValue<T> {
     fn from(value: T) -> Self {
-        Self::Exact(Box::new(value))
+        Self::Exact(Arc::new(value))
     }
 }
 

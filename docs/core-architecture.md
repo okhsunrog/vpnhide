@@ -100,6 +100,16 @@ sides. All 64 outcomes and the ID floor survived a second read. This is a
 storage comparison for imports without grants or uncertainty. Ordinary Saves
 create no entry.
 
+During a specialized command the journal can have several in-memory
+copies for progress, publication and error recovery. They share immutable
+exact inputs through `Arc`. Phase transitions and compaction remain local
+to each copy. In a separate host fixture with one import in the running
+Persist phase and 500 Java-only apps, cloning the journal allocated 502
+bytes in 4 requests, down from 355,478 bytes in 1,170 requests. The
+173,390-byte journal was byte-identical. The 10- and 100-app cases also
+kept identical files. These figures describe a single in-memory clone,
+excluding initial construction, serialization and storage.
+
 ## Current delivery and remaining dependencies
 
 The public [Runtime](../crates/core-rpc/src/runtime.rs) owns Native startup

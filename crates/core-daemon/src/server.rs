@@ -224,21 +224,26 @@ impl CoreState {
         if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
-        let mut store = self.engine.store.lock().expect("config mutex").clone();
-        store.journal.issued_through = store
+        let mut journal = self
+            .engine
+            .store
+            .lock()
+            .expect("config mutex")
             .journal
+            .clone();
+        journal.issued_through = journal
             .issued_through
             .checked_add(1)
             .ok_or(SubmitError::Unavailable)?;
         if let Some(path) = &self.journal_path
-            && let Err(error) = journal::write_atomic(path, &store.journal)
+            && let Err(error) = journal::write_atomic(path, &journal)
         {
             let previous = self.engine.store.lock().expect("config mutex").clone();
             self.freeze_storage_fault(&previous, OperationId(0), &error);
             return Err(SubmitError::Unavailable);
         }
-        let id = OperationId(store.journal.issued_through);
-        *self.engine.store.lock().expect("config mutex") = store;
+        let id = OperationId(journal.issued_through);
+        self.engine.store.lock().expect("config mutex").journal = journal;
         Ok(id)
     }
 
@@ -1872,7 +1877,7 @@ impl CoreState {
             });
         }
         let intent = action.intent();
-        let edit = &action.take_edit();
+        let edit = action.take_edit();
         let lease = matches!(action, DurableAction::Capture { .. });
         let reset = matches!(action, DurableAction::FullReset);
         let automatic = matches!(action, DurableAction::AuthorizeNative);
@@ -1890,7 +1895,7 @@ impl CoreState {
                 return Err(SubmitError::IdReused);
             }
             return if previous.base == base
-                && previous.edit.matches(edit)
+                && previous.edit.matches(&edit)
                 && previous
                     .command
                     .as_ref()
@@ -1911,7 +1916,7 @@ impl CoreState {
                 reason: "operation identity was not allocated by core".into(),
             });
         }
-        config_edit::validate_edit(edit).map_err(|reason| SubmitError::Rejected { reason })?;
+        config_edit::validate_edit(&edit).map_err(|reason| SubmitError::Rejected { reason })?;
         use vpnhide_core_rpc::recovery::RecoveryAction;
         let guard = store.journal.maintenance_guard();
         let repair = matches!(edit, ConfigEdit::RepairActivation);
@@ -1989,23 +1994,20 @@ impl CoreState {
         {
             return Err(SubmitError::Unavailable);
         }
-        store.edits.check(base, store.config_revision, edit)?;
+        store.edits.check(base, store.config_revision, &edit)?;
         // Apply against fresh config. With none yet, only a Replace can bootstrap one.
         // RepairActivation requires an existing config (nothing to re-activate otherwise).
+        let empty = CanonicalConfig::default();
         let current = match &store.config {
-            Some(config) => config.clone(),
-            None => match edit {
-                ConfigEdit::Replace { .. } => CanonicalConfig::default(),
-                ConfigEdit::RepairActivation
-                    if matches!(intent, journal::CommandIntent::CleanupLegacy) =>
-                {
-                    CanonicalConfig::default()
-                }
-                ConfigEdit::RepairActivation => return Err(SubmitError::Unavailable),
-                _ => return Err(SubmitError::Unavailable),
-            },
+            Some(config) => config,
+            None if matches!(edit, ConfigEdit::Replace { .. })
+                || matches!(action, DurableAction::CleanupLegacy) =>
+            {
+                &empty
+            }
+            None => return Err(SubmitError::Unavailable),
         };
-        let mut next = apply_canonical_edit(&current, edit);
+        let mut next = apply_canonical_edit(current, &edit);
         // A logcat session's lease keeps debug logging on whatever the edit says (v9).
         if !repair && self.debug_lease_held() {
             next.debug = true;
@@ -2107,13 +2109,13 @@ impl CoreState {
                 store.config_revision
             },
             writes: if changed {
-                config_edit::write_set(edit)
+                config_edit::write_set(&edit)
             } else {
                 Vec::new()
             },
         };
         store.journal.upsert(JournalEntry {
-            maintenance: maintenance.clone(),
+            maintenance,
             maintenance_report: None,
             admission: Some(admission.clone()),
             command: Some(intent.clone()),
@@ -2121,7 +2123,7 @@ impl CoreState {
             superseded_phases: Vec::new(),
             finalized_unknown: false,
             base,
-            edit: edit.clone().into(),
+            edit: edit.into(),
             candidate: Some(next.clone().into()),
             native_intent: None,
             record: OperationRecord {
@@ -2144,7 +2146,7 @@ impl CoreState {
                 path: journal_path,
                 journal: &mut store.journal,
                 op,
-                edit,
+                action: &action,
                 candidate: &next,
                 ticket,
                 fence: &self.dispatch_fence,
@@ -2165,7 +2167,7 @@ impl CoreState {
         };
 
         if outcome.persisted {
-            store.config = if reset { None } else { Some(next.clone()) };
+            store.config = if reset { None } else { Some(next) };
             if reset {
                 store.journal.backend_choice = None;
             }
@@ -2343,7 +2345,7 @@ struct JournalPhaseHook<'a> {
     path: PathBuf,
     journal: &'a mut Journal,
     op: OperationId,
-    edit: &'a ConfigEdit,
+    action: &'a DurableAction,
     candidate: &'a CanonicalConfig,
     ticket: u64,
     fence: &'a AtomicU64,
@@ -2504,7 +2506,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
         }
         if phase == ConfigPhase::Native
             && self.runner.recover_startup
-            && self.edit == &ConfigEdit::RepairActivation
+            && matches!(self.action, DurableAction::RecoverActivation)
             && self.journal.bootstrap_uncertain()
         {
             let env = self

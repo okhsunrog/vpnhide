@@ -2152,6 +2152,45 @@ mod tests {
     }
 
     #[test]
+    fn pending_command_copies_share_inputs_but_settle_independently() {
+        let mut entry = confirmed(1);
+        entry.record.settled = None;
+        entry.record.phases[0].outcome = PhaseOutcome::Running;
+        entry.edit = ConfigEdit::Replace {
+            config: entry.candidate().unwrap().clone(),
+        }
+        .into();
+        let mut pending = Journal::default();
+        pending.upsert(entry);
+        let mut next = pending.clone();
+        let original = &pending.operations[0];
+        let copy = &next.operations[0];
+        assert!(std::ptr::eq(
+            original.edit.exact().unwrap(),
+            copy.edit.exact().unwrap()
+        ));
+        assert!(std::ptr::eq(
+            original.candidate().unwrap(),
+            copy.candidate().unwrap()
+        ));
+        set_phase(
+            &mut next,
+            OperationId(1),
+            ConfigPhase::Persist,
+            PhaseOutcome::Confirmed,
+        )
+        .unwrap();
+        let done = &mut next.operations[0];
+        done.record.settled = Some(PhaseOutcome::Confirmed);
+        done.compact_inputs();
+        assert!(done.candidate().is_none());
+        assert!(done.edit.exact().is_none());
+        assert_eq!(original.record.phases[0].outcome, PhaseOutcome::Running);
+        assert!(original.candidate().is_some());
+        assert!(original.edit.exact().is_some());
+    }
+
+    #[test]
     fn compact_evidence_cannot_be_substituted_for_pending_input_or_an_authorization() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("operations.json");
