@@ -170,10 +170,10 @@ impl CoreState {
         // enough to restore baseline once; an uncertain restore stays durable.
         let _ = self.call_writer_owned(
             |state| {
-                let mut store = state.engine.store.lock().expect("config mutex").clone();
-                if store.journal.debug_leases.is_empty() && store.journal.debug_restore.is_none() {
+                if !state.logging_pending() {
                     return Ok(());
                 }
+                let mut store = state.engine.store.lock().expect("config mutex").clone();
                 store.journal.debug_leases.clear();
                 state.persist_store(&store)?;
                 state.restore_debug_if_unleased(true)
@@ -874,37 +874,54 @@ impl CoreState {
         self.restore_debug_if_unleased(true)
     }
 
+    pub(crate) fn logging_pending(&self) -> bool {
+        let store = self.engine.store.lock().expect("config mutex");
+        !store.journal.debug_leases.is_empty() || store.journal.debug_restore.is_some()
+    }
+
     pub(crate) fn expire_debug_leases(&self) {
         self.expire_debug_leases_at(BootInstant::now().ok());
     }
 
     fn expire_debug_leases_at(&self, now: Option<BootInstant>) {
-        if self.shutting_down.load(Ordering::SeqCst) || self.snapshot().storage_fault.is_some() {
+        if self.shutting_down.load(Ordering::SeqCst)
+            || self.publisher.inspect(|s| s.storage_fault.is_some())
+            || (self.native_enabled() && self.native_context().is_none())
+        {
             return;
         }
-        if self.native_enabled() && self.native_context().is_none() {
-            return;
+        let expired = {
+            let store = self.engine.store.lock().expect("config mutex");
+            if store.journal.debug_leases.is_empty() {
+                None // May still owe a restore after worker restart.
+            } else {
+                let live = self.live_leases.lock().expect("live leases");
+                let current = |lease: &vpnhide_core_rpc::DebugLease| {
+                    live.get(&lease.id).is_some_and(|lease| lease.live_at(now))
+                };
+                if store.journal.debug_leases.iter().all(current) {
+                    return;
+                }
+                let mut next = store.clone();
+                next.journal.debug_leases.retain(current);
+                Some(next)
+            }
+        };
+        if let Some(store) = expired {
+            if self.persist_store(&store).is_err() {
+                return;
+            }
+            self.live_leases
+                .lock()
+                .expect("live leases")
+                .retain(|id, _| {
+                    store
+                        .journal
+                        .debug_leases
+                        .iter()
+                        .any(|lease| lease.id == *id)
+                });
         }
-        let mut store = self.engine.store.lock().expect("config mutex").clone();
-        let before = store.journal.debug_leases.len();
-        let live = self.live_leases.lock().expect("live leases").clone();
-        store
-            .journal
-            .debug_leases
-            .retain(|lease| live.get(&lease.id).is_some_and(|lease| lease.live_at(now)));
-        if before != store.journal.debug_leases.len() && self.persist_store(&store).is_err() {
-            return;
-        }
-        self.live_leases
-            .lock()
-            .expect("live leases")
-            .retain(|id, _| {
-                store
-                    .journal
-                    .debug_leases
-                    .iter()
-                    .any(|lease| lease.id == *id)
-            });
         let _ = self.restore_debug_if_unleased(false);
     }
 
@@ -953,12 +970,15 @@ impl CoreState {
     }
 
     fn restore_debug_if_unleased(&self, retry_known_failure: bool) -> Result<(), SubmitError> {
-        let mut store = self.engine.store.lock().expect("config mutex").clone();
-        if !store.journal.debug_leases.is_empty() {
-            return Ok(());
-        }
-        let Some((previous, previous_switch)) = store.journal.debug_restore else {
-            return Ok(());
+        let (mut store, (previous, previous_switch)) = {
+            let store = self.engine.store.lock().expect("config mutex");
+            if !store.journal.debug_leases.is_empty() {
+                return Ok(());
+            }
+            let Some(baseline) = store.journal.debug_restore else {
+                return Ok(());
+            };
+            (store.clone(), baseline)
         };
         if self.reconcile_held_persist(&mut store)? {
             self.persist_store(&store)?;

@@ -1534,8 +1534,8 @@ fn failed_lease_acquire_cannot_be_renewed_as_active_without_logging() {
     assert!(!state.current_debug().unwrap().0);
 }
 
-#[test]
-fn restart_retires_both_lease_owners_and_restores_the_original_baseline() {
+#[tokio::test]
+async fn restart_retires_both_lease_owners_and_restores_the_original_baseline() {
     let root = tempfile::tempdir().unwrap();
     let state = load(root.path(), 1);
     bootstrap(&state);
@@ -1548,9 +1548,18 @@ fn restart_retires_both_lease_owners_and_restores_the_original_baseline() {
     drop(state);
     let restarted = load(root.path(), 2);
     assert!(!restarted.debug_lease_held());
-    restarted
-        .call_writer(|state| state.expire_debug_leases())
-        .unwrap();
+    // No command or new client after restart. A pending restore alone must
+    // arm the writer timer even though the old leases have been retired.
+    let mut changes = restarted.publisher.subscribe();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        changes.wait_for(|p| p.snapshot.config.as_ref().is_some_and(|c| !c.debug)),
+    )
+    .await
+    .expect("logging restoration did not wake the idle writer")
+    .unwrap();
+    restarted.call_writer(|_| ()).unwrap();
+    assert!(!restarted.logging_pending());
     assert!(!restarted.current_debug().unwrap().0);
     assert!(
         restarted

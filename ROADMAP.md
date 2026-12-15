@@ -84,6 +84,7 @@ step. For each slice retire the old producers and their consumers together.
 | Slice | Remove or replace | Verification |
 |---|---|---|
 | Worker-local delivery | Removed reconstruction of current delivery by walking retained commands. Keep durable startup ownership. | Restart before new delivery, failed reapply, receipt pruning. |
+| Logging maintenance | Removed unconditional one-second writer wakeups and idle copies of the journal and settings. | Restore logging on restart with no incoming command. Check active leases, deadlines, loss of the clock and shutdown. See [measurements](docs/core-architecture.md#idle-writer-and-logging-recovery). |
 | Field batch reduction | Removed a whole-config clone per field and two redundant work copies in the writer. | Compare old and new results for 10, 100 and 500 edits. Verify repeated edits to a single app and an unchanged caller input. See [measurements](docs/core-architecture.md#batch-editing-cost). |
 | Direct field Save | Removed APK field Save ID allocation, terminal receipt queries, retained Save candidates and phase syncs on this path. Keep specialized grant and maintenance records. | Fault before/after rename, disconnect, stale editor, storage failure, independent IPv4/IPv6, unchanged journal. |
 | Recovery actions | Removed unconditional Apply again from failure notices and unconditional retry advice from translations. | Denied Repair with editable or paused settings, grant withdrawn while the notice is visible, allowed Repair. |

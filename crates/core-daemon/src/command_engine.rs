@@ -113,11 +113,18 @@ impl CommandEngine {
     pub(crate) fn start(&self, state: Weak<CoreState>) {
         let (sender, receiver) = mpsc::sync_channel(16);
         assert!(self.sender.set(sender).is_ok(), "engine initialized once");
+        // The writer is the sole owner of lease changes. With no pending
+        // restoration or live lease, only a new command can create work.
+        let mut timed = state.upgrade().is_some_and(|s| s.logging_pending());
         let thread = std::thread::Builder::new()
             .name("core-command-writer".into())
             .spawn(move || {
                 loop {
-                    let message = receiver.recv_timeout(std::time::Duration::from_secs(1));
+                    let message = if timed {
+                        receiver.recv_timeout(std::time::Duration::from_secs(1))
+                    } else {
+                        receiver.recv().map_err(mpsc::RecvTimeoutError::from)
+                    };
                     let Some(state) = state.upgrade() else { break };
                     match message {
                         Ok(Message::Command {
@@ -149,7 +156,10 @@ impl CommandEngine {
                         Ok(Message::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
-                    state.expire_debug_leases();
+                    timed = state.logging_pending();
+                    if timed {
+                        state.expire_debug_leases();
+                    }
                 }
             })
             .expect("start command engine");

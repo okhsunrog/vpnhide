@@ -221,6 +221,20 @@ Ports delivery. It does not measure flash wear or Android latency.
 | 100 | 11,801,858 | 12,898–12,899 |
 | 500 | 57,576,203 | 63,298–63,299 |
 
+### Idle writer and logging recovery
+
+Only the writer changes logging leases. While a lease or its restore is
+pending, the writer checks expiry after commands and on a one-second timeout.
+An interrupted capture can require restoration even after its leases have
+been retired. Otherwise the writer waits for a command without a timer.
+
+A host fixture with the real writer, a config file and 500 Java-only apps
+measured allocator requests over 2.1 seconds without commands after warmup.
+At `438891c9` two checks allocated 1,064,924 bytes in 3,500 requests.
+The idle writer now made zero requests in the same interval. These are
+cumulative Rust allocations in the isolated process. The fixture did not
+start Android, RPC, background observers or backend delivery.
+
 ### Batch editing cost
 
 The [field reducer](../crates/core-rpc/src/config_edit.rs) copies the original
