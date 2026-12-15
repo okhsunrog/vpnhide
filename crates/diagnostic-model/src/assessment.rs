@@ -1009,7 +1009,7 @@ pub(crate) mod tests {
             proc_interfaces: Unverified,
             proc_routes: Unverified,
         });
-        for backend in [Kmod, Builtin] {
+        for backend in [Kmod, Builtin, Kpm] {
             run.plan.context.native = NativeCoverage::Backend(backend);
             assert!(
                 run.assessment()
@@ -1017,7 +1017,7 @@ pub(crate) mod tests {
                     .contains(&RequiredCheck::IoctlFlags)
             );
         }
-        run.plan.context.native = NativeCoverage::Backend(Kpm);
+        run.plan.context.native = NativeCoverage::Backend(Zygisk);
         assert!(run.assessment().proven_ids().is_empty());
 
         run.plan.context.native = NativeCoverage::Backend(Builtin);

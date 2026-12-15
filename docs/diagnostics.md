@@ -36,7 +36,7 @@ framework-only subset does not establish full product readiness.
 | Path | Current observations and limitations |
 |---|---|
 | kmod and Builtin | Root establishes the owned fixtures. A [Core child](../crates/core-daemon/src/autonomous/kernel_worker.rs) uses the VPN Hide UID with no Linux capabilities and checks both the VPN fixture and the ordinary twin. It can run in a different SELinux domain from an ordinary app. No duplicate Android native collection. |
-| KPM | The kernel collector still depends on a qualified native RAW control where supported. Runtime support is not implied by the presence of KPM. |
+| KPM | Core uses the same TUN twin and kernel collector as kmod and Builtin. |
 | Zygisk | The real Android worker performs native reads. Direct syscalls are outside its libc coverage. The current [positive control requirement](../crates/diagnostic-model/src/assessment.rs) and [RAW backend selection](../crates/core-daemon/src/autonomous/mod.rs) leave the replacement incomplete. A synthetic unit-test receipt does not qualify a normal run. |
 | Java / Apps | A dedicated Android process observes bounded framework stimuli including network queries, callbacks, PendingIntent and package visibility. Keep Prepared, Raw, Protected and Revoked phases independent from native RAW retirement. |
 | Ports | Core and the Android worker use controlled local endpoints and temporary rules even without user-selected Ports targets. See [scoped Ports evidence](#scoped-ports-evidence). |

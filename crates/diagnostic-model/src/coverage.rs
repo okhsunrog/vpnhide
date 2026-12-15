@@ -15,7 +15,11 @@ impl NativeCoverage {
     pub fn uses_tun_twin(self) -> bool {
         matches!(
             self,
-            Self::Backend(DiagnosticNativeBackend::Kmod | DiagnosticNativeBackend::Builtin)
+            Self::Backend(
+                DiagnosticNativeBackend::Kmod
+                    | DiagnosticNativeBackend::Builtin
+                    | DiagnosticNativeBackend::Kpm
+            )
         )
     }
 }
