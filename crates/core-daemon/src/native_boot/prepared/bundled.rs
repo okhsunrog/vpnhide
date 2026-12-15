@@ -153,6 +153,7 @@ fn project_policies(
     config: &CanonicalConfig,
     packages: &PackageUidMap,
 ) -> Vec<(NativeBackend, crate::payloads::projection::Projection)> {
+    let inputs = crate::runtime::ProjectionInputs::new(config);
     [
         NativeBackend::Builtin,
         NativeBackend::Kmod,
@@ -161,7 +162,7 @@ fn project_policies(
     ]
     .into_iter()
     .filter_map(|backend| {
-        crate::payloads::projection::project(config, backend, packages)
+        crate::payloads::projection::project(&inputs, backend, packages)
             .ok()
             .map(|p| (backend, p))
     })

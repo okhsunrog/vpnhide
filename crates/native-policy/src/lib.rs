@@ -305,8 +305,8 @@ pub fn is_reduction(
 /// core's Save refusal and the app's pre-Save counter all follow these rules:
 /// uids across every profile / clone, non-app uids skipped, and the self package
 /// limited to its single main-profile slot.
-pub fn native_target_set(
-    selections: &BTreeMap<String, NativeSelection>,
+pub fn native_target_set<'a>(
+    selections: impl IntoIterator<Item = (&'a String, &'a NativeSelection)>,
     packages: &BTreeMap<String, Vec<u32>>,
     family: NativeHookFamily,
     filesystem_enabled: bool,
@@ -363,9 +363,9 @@ pub fn native_target_set(
 /// Project the native control-v2 wire, or refuse it whole when the target set does not
 /// fit a backend. Never truncates: dropping the highest uids would silently leave the
 /// most recently installed apps unprotected.
-pub fn project_native(
+pub fn project_native<'a>(
     debug: bool,
-    selections: &BTreeMap<String, NativeSelection>,
+    selections: impl IntoIterator<Item = (&'a String, &'a NativeSelection)>,
     packages: &BTreeMap<String, Vec<u32>>,
     family: NativeHookFamily,
     filesystem_enabled: bool,

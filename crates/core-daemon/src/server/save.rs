@@ -1,7 +1,7 @@
 //! Ordinary field edits. A save has one caller and one direct reply. The
 //! canonical rename is its only commit point. Recovery reads the file afresh.
 use super::*;
-use crate::runtime::{Inventory, PortsProjection};
+use crate::runtime::{PortsProjection, ProjectionInputs};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, ConfigAppField, ConfigSetField, ConfigToggle, NativeBackend,
     NativePolicyId, PortsRuntime, SaveError, SaveRequest, SaveResult,
@@ -287,8 +287,7 @@ impl CoreState {
     /// different UID inventories during one admission.
     pub(super) fn plan_native(
         &self,
-        next: &CanonicalConfig,
-        inventory: &Inventory,
+        inputs: &ProjectionInputs<'_>,
         check_staged: bool,
     ) -> Result<NativePlan, SubmitError> {
         let fixed = if check_staged {
@@ -319,13 +318,11 @@ impl CoreState {
         let unavailable = || SubmitError::Rejected {
             reason: "staged_backend_projection_unavailable".into(),
         };
-        let config = vpnhide_activator::parse_canonical(&config_file::to_json_string(next))
-            .map_err(|_| unavailable())?;
+        let config = inputs.policy().map_err(|_| unavailable())?;
         let project = |backend: NativeBackend| {
-            let family = crate::activation::family_of(backend);
             let empty = vpnhide_activator::PackageUidMap::default();
-            let packages = if vpnhide_activator::has_native_targets(&config, family) {
-                match inventory.packages() {
+            let packages = if vpnhide_activator::has_native_targets(config, backend) {
+                match inputs.packages() {
                     Ok(packages) => packages,
                     Err(_) if fixed == Some(backend) => return Err(unavailable()),
                     Err(_) => return Ok(NativePlan::Unavailable(ApplyError::PackageInventory)),
@@ -334,12 +331,12 @@ impl CoreState {
                 &empty
             };
             let wire = vpnhide_activator::project_native_with_resolver_for_family(
-                &config, packages, family,
+                config, packages, backend,
             )
             .map_err(|error| {
                 SubmitError::NativeCapacityExceeded(crate::activation::capacity_report(&error))
             })?;
-            let capacity = family.limits().wire_bytes;
+            let capacity = backend.limits().wire_bytes;
             if wire.len() > capacity {
                 return Err(SubmitError::Rejected {
                     reason: format!(
@@ -376,7 +373,7 @@ impl CoreState {
         let repair = matches!(cause, Reconcile::Repair);
         // Intent only matters when there is no recipient. A live receiver
         // always compares the actual UID-resolved wire.
-        let inventory = Inventory::default();
+        let inputs = ProjectionInputs::new(&next);
         // Keep the publication borrowed only for the in-memory comparison.
         // PackageManager, control-node inspection and firewall work can block.
         let (native_requested, selected, delivered) = self.publisher.inspect(|s| {
@@ -400,7 +397,7 @@ impl CoreState {
                 || selected.is_some()
                 || matches!(cause, Reconcile::BootNative))
         {
-            let plan = match self.plan_native(&next, &inventory, native_requested) {
+            let plan = match self.plan_native(&inputs, native_requested) {
                 Ok(plan) => plan,
                 Err(err) if native_requested => return Err(err.into()),
                 Err(SubmitError::NativeCapacityExceeded(report)) => {
@@ -454,7 +451,7 @@ impl CoreState {
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
         } else if repair || wants_ports || had_ports {
-            match PortsProjection::project(&next, &inventory) {
+            match PortsProjection::project(&inputs) {
                 Ok(projection) if projection.matches(&prior) => None,
                 Ok(mut projection) => {
                     projection.previous = prior;

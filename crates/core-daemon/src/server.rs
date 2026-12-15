@@ -2033,7 +2033,7 @@ impl CoreState {
             && !matches!(effect, Some((ConfigPhase::Secret, _)))
             && plan.contains(&ConfigPhase::Native)
         {
-            self.plan_native(&next, &crate::runtime::Inventory::default(), true)?
+            self.plan_native(&crate::runtime::ProjectionInputs::new(&next), true)?
                 .wire()
         } else {
             None

@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::os::raw::c_long;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -13,7 +13,6 @@ use vpnhide_protocol::parse_config;
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
-pub const CANONICAL_CONFIG: &str = "/data/system/vpnhide_config.json";
 pub const KMOD_CTL: &str = "/proc/vpnhide_ctl";
 pub const KMOD_MODULE_DIR: &str = "/data/adb/modules/vpnhide_kmod";
 /// Historical Magisk id for the removed companion module. Builtin is detected
@@ -99,11 +98,6 @@ unsafe extern "C" {
     fn syscall(num: c_long, ...) -> c_long;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PmReadyWait {
-    Bounded(u32),
-}
-
 mod kernel_control;
 mod kpm;
 pub mod kpm_inventory;
@@ -144,13 +138,6 @@ pub use ports::{
 pub const BUILTIN_BACKEND_ID: u32 = kernel_control::BUILTIN_BACKEND_ID;
 /// The backend id the loadable `.ko` reports.
 pub const KMOD_BACKEND_ID: u32 = kernel_control::KMOD_BACKEND_ID;
-
-/// Project a canonical-config JSON string into the native control-v2 wire for one backend
-/// family, resolving package uids from the live PackageManager (bounded wait). This is the
-/// same projection the per-backend activator binaries run.
-pub fn project_native_for_family(json: &str, family: NativeHookFamily) -> Result<String> {
-    project_native_with_pm_wait(json, family, PmReadyWait::Bounded(PM_READY_ATTEMPTS))
-}
 
 /// Deliver a native control-v2 `wire` to the control node at `path`, first reading the node
 /// and refusing unless it belongs to `expected_backend` (never configure a foreign owner).
@@ -245,14 +232,6 @@ pub fn wait_for_package_manager() {
             return;
         }
         thread::sleep(Duration::from_secs(1));
-    }
-}
-
-pub fn read_canonical() -> Result<String> {
-    match fs::read_to_string(CANONICAL_CONFIG) {
-        Ok(raw) => Ok(raw),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(empty_canonical_json().to_owned()),
-        Err(e) => Err(e.into()),
     }
 }
 
@@ -365,11 +344,12 @@ pub fn has_ports_targets(cfg: &CanonicalConfig) -> bool {
     cfg.apps.values().any(|app| app.ports)
 }
 
+#[cfg(test)]
 fn empty_canonical_json() -> &'static str {
     "{\"version\":1,\"debug\":false,\"apps\":{},\"settings\":{\"rememberSuperkey\":false}}\n"
 }
 
-fn wait_for_pm_ready(wait: PmReadyWait) -> Result<()> {
+fn wait_for_pm_ready() -> Result<()> {
     let mut attempts = 0;
     loop {
         attempts += 1;
@@ -378,7 +358,7 @@ fn wait_for_pm_ready(wait: PmReadyWait) -> Result<()> {
         {
             return Ok(());
         }
-        if matches!(wait, PmReadyWait::Bounded(max) if attempts >= max) {
+        if attempts >= PM_READY_ATTEMPTS {
             return Err(
                 format!("PackageManager did not expose {APP_PACKAGE} within {attempts}s").into(),
             );

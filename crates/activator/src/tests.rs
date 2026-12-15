@@ -641,7 +641,11 @@ fn projects_shared_fixture_ports_role() {
 #[test]
 fn absent_canonical_projects_to_empty_config_without_pm() {
     assert_eq!(
-        project_native(empty_canonical_json()).unwrap(),
+        project_native_from_config(
+            &parse_canonical(empty_canonical_json()).unwrap(),
+            NativeHookFamily::Kpm
+        )
+        .unwrap(),
         "vpnhide 2 config\ndebug 0\nend 0\n",
     );
 }

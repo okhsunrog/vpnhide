@@ -127,9 +127,8 @@ fn validate_disk_shape(root: &Value) -> io::Result<u32> {
     Ok(version)
 }
 
-/// Serialize the config to the on-disk JSON string (the polymorphic legacy format), the same
-/// text the privileged atomic writer persists. Core hands this to the activator projection, which parses
-/// exactly this shape (§4: core absorbs the activator, so it feeds it the durable canon).
+/// Compact schema-1 encoding for interchange and validation. The atomic
+/// writer uses the pretty encoding of the same document.
 pub fn to_json_string(config: &CanonicalConfig) -> String {
     // to_disk builds a finite, well-formed Value, so serialization cannot fail.
     serde_json::to_string(&to_disk(config)).expect("config serializes")

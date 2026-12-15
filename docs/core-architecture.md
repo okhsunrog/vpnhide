@@ -167,7 +167,12 @@ load a module or issue a Zygisk grant. Filesystem restart advice uses the
 active binding's load parameters and current hook observation.
 
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
-policy and receiver on the writer. Native uses a digest of the projected wire,
+policy and receiver on the writer. A request borrows the typed candidate
+and prepares only the Native and Ports roles. All selected and staged
+recipients share that input, including a validation failure. Bundle selection
+also prepares it once for all four candidates. The old schema-1 reader is a
+comparison fixture. Canonical file validation and persistence keep the same
+disk encoding. Native uses a digest of the projected wire,
 the selected family and, for kernel control nodes, the observed device/inode.
 Ports uses separate digests of the projected IPv4 and IPv6 rules and the netd
 socket identity when observable. `PortsRuntime` also owns the last attempt's
@@ -271,6 +276,24 @@ bytes requested per Save, including writer housekeeping, fell from 78,957
 to 52,477 with 10 apps, 830,304 to 489,594 with 100 and 3,905,304 to
 2,238,858 with 500. Both runs produced byte-identical config files at
 each size. This measures neither resident memory nor Android latency.
+
+### Typed projection cost
+
+The host comparison used an in-memory UID map with one UID per package.
+Each group of ten Java apps contained one Native target and one separate
+Ports target. Both paths produced identical kmod control bytes. The JSON
+path encoded a schema-1 document and parsed it with the legacy reader.
+Both paths used the same current projector.
+
+| Packages | JSON input | Typed input |
+|---:|---:|---:|
+| 10 | 160 µs | 7 µs |
+| 100 | 1,260 µs | 48 µs |
+| 500 | 6,554 µs | 237 µs |
+
+Times are medians of 15 batches of ten calls, divided by ten. The Rust
+libraries used an unoptimized test build. This measures only projection,
+excluding PackageManager, persistence, RPC and delivery.
 
 ### Batch editing cost
 

@@ -14,15 +14,12 @@ use std::borrow::Cow;
 
 use vpnhide_activator::{
     PackageUidMap, PortsApplyResult, PortsFamilyResult, PortsRuleset, apply_ports_rules_families,
-    parse_canonical, parse_pm_packages, project_ports_with_resolver, write_ports_core_owner_marker,
+    parse_pm_packages, project_ports_with_resolver, write_ports_core_owner_marker,
 };
 use vpnhide_core_rpc::{CanonicalConfig, FamilyApplyOutcome, PhaseOutcome, PortsFamilyReport};
 
+#[cfg(test)]
 use crate::config_file;
-
-fn has_ports_targets(cfg: &CanonicalConfig) -> bool {
-    cfg.apps.values().any(|app| app.ports)
-}
 
 /// When set to a truthy value (`1`, `true`, `yes`), core includes Ports in the
 /// operation plan and applies firewall rules.
@@ -68,10 +65,9 @@ pub fn to_family_report(r: &PortsApplyResult) -> PortsFamilyReport {
 /// Resolve every Android profile before replacing any live rule. An unavailable
 /// PackageManager is an error, never evidence that the target set is empty.
 pub(crate) fn resolve_uid_map<'a>(
-    candidate: &CanonicalConfig,
-    inventory: &'a crate::runtime::Inventory,
+    inputs: &'a crate::runtime::ProjectionInputs<'_>,
 ) -> Result<Cow<'a, PackageUidMap>, String> {
-    if !has_ports_targets(candidate) {
+    if !inputs.has_ports_targets() {
         return Ok(Cow::Owned(PackageUidMap::default()));
     }
     if let Ok(path) = std::env::var(PORTS_PM_DUMP_ENV) {
@@ -79,16 +75,16 @@ pub(crate) fn resolve_uid_map<'a>(
             .map(|text| Cow::Owned(parse_pm_packages(&text)))
             .map_err(|error| format!("ports UID dump unreadable ({path}): {error}"));
     }
-    inventory.packages().map(Cow::Borrowed)
+    inputs.packages().map(Cow::Borrowed)
 }
 
-pub fn project(
-    candidate: &CanonicalConfig,
+pub(crate) fn project(
+    inputs: &crate::runtime::ProjectionInputs<'_>,
     resolver: &PackageUidMap,
 ) -> Result<PortsRuleset, String> {
-    let json = config_file::to_json_string(candidate);
-    parse_canonical(&json)
-        .map(|config| project_ports_with_resolver(&config, resolver))
+    inputs
+        .policy()
+        .map(|config| project_ports_with_resolver(config, resolver))
         .map_err(|error| format!("ports projection failed: {error}"))
 }
 
@@ -840,9 +836,9 @@ fi
                 ..Default::default()
             },
         );
-        let inventory = crate::runtime::Inventory::default();
-        let resolver = resolve_uid_map(&cfg, &inventory).unwrap();
-        let rules = project(&cfg, &resolver).unwrap();
+        let inputs = crate::runtime::ProjectionInputs::new(&cfg);
+        let resolver = resolve_uid_map(&inputs).unwrap();
+        let rules = project(&inputs, &resolver).unwrap();
         assert_eq!(rules.target_count, 1);
         assert!(rules.ipv4.contains("10123"));
         assert!(!rules.ipv4.contains("10456"));

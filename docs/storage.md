@@ -35,7 +35,7 @@ Two formats, by function — not one format stretched over everything:
   hand-parsed, and kernel-safe. All native backends consume control v2; kmod and
   KPM emit telemetry v1. LSPosed also emits telemetry-shaped status/stats (§3)
   but reads desired state directly from JSON.
-- **The bridge = core** (Rust). It projects the JSON onto the wire for the
+- **The bridge = core** (Rust). It projects typed settings onto the wire for the
   selected native backend.
 
 Why split: the kernel consumer (KPM, freestanding C) cannot parse JSON (see
@@ -311,16 +311,16 @@ The projection is shared by all native backends (take the `native`-role
 packages → resolve to UIDs → emit a `vpnhide 2 config` snapshot), but the
 resolved hookmask uses the active backend family: `.ko`/built-in/KPM consume
 `kernel` overrides, while Zygisk consumes `zygisk` overrides. Only the delivery
-sink differs after that. Ports use the same canonical parser and package→UID
-resolver, but project `ports: true` roles into iptables rules.
+sink differs after that. Ports share the same validated inputs and package→UID
+resolver and project `ports: true` roles into iptables rules.
 
 ```
 crates/
   apatch-abi/       # read-only/load supercall command compatibility (KPM)
   protocol/         # lib, NO serde — the wire (parse/format), shared by the
                     #   Zygisk .so and core
-  activator/        # library linked into core (no bins): JSON schema (serde),
-                    #   pkg→uid resolution, project_native(), kmod finit_module,
+  activator/        # library linked into core (no bins): typed projection,
+                    #   pkg→uid resolution, kmod finit_module,
                     #   KPM load/ctl0, ports iptables-restore, live-kernel identity
   core-daemon/      # the `vpnhide-core` binary: socket server, operation
                     #   journal, once-per-boot native selection, root probes

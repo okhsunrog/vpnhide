@@ -2,11 +2,12 @@
 //! for each implementation. This retains the existing semantic family mapping;
 //! comparing libc hook IDs to kernel hook IDs would reject a valid alternative.
 use vpnhide_activator::PackageUidMap;
-use vpnhide_core_rpc::{CanonicalConfig, NativeBackend};
+use vpnhide_core_rpc::NativeBackend;
 use vpnhide_protocol::hook_ids::Hook;
 
 use super::selection::Policy;
-use crate::activation::{ProjectionError, project_native_wire_with_resolver};
+use crate::activation::{ProjectionError, capacity_report};
+use crate::runtime::ProjectionInputs;
 
 #[derive(Debug, Clone)]
 pub struct Projection {
@@ -14,12 +15,15 @@ pub struct Projection {
     pub requirements: Policy,
 }
 
-pub fn project(
-    config: &CanonicalConfig,
+pub(crate) fn project(
+    inputs: &ProjectionInputs<'_>,
     backend: NativeBackend,
     packages: &PackageUidMap,
 ) -> Result<Projection, ProjectionError> {
-    let wire = project_native_wire_with_resolver(config, backend, packages)?;
+    let config = inputs.policy().map_err(ProjectionError::Failed)?;
+    let wire =
+        vpnhide_activator::project_native_with_resolver_for_family(config, packages, backend)
+            .map_err(|error| ProjectionError::Capacity(capacity_report(&error)))?;
     let parsed = vpnhide_protocol::parse_config(wire.as_bytes())
         .ok_or_else(|| ProjectionError::Failed("invalid projected native policy".into()))?;
     let mut required_hooks = parsed
@@ -50,7 +54,7 @@ pub fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vpnhide_core_rpc::{AppConfig, NativeRole};
+    use vpnhide_core_rpc::{AppConfig, CanonicalConfig, NativeRole};
 
     fn policy() -> (CanonicalConfig, PackageUidMap) {
         let mut config = CanonicalConfig::default();
@@ -74,8 +78,9 @@ mod tests {
     #[test]
     fn families_use_the_same_profile_inventory_but_distinct_hook_requirements() {
         let (config, packages) = policy();
-        let kernel = project(&config, NativeBackend::Builtin, &packages).unwrap();
-        let libc = project(&config, NativeBackend::Zygisk, &packages).unwrap();
+        let inputs = ProjectionInputs::new(&config);
+        let kernel = project(&inputs, NativeBackend::Builtin, &packages).unwrap();
+        let libc = project(&inputs, NativeBackend::Zygisk, &packages).unwrap();
         let uids = |p: &Projection| {
             vpnhide_protocol::parse_config(p.wire.as_bytes())
                 .unwrap()
@@ -98,7 +103,12 @@ mod tests {
     #[test]
     fn load_time_filesystem_gate_is_not_mistaken_for_missing_required_coverage() {
         let (mut config, packages) = policy();
-        let disabled = project(&config, NativeBackend::Kmod, &packages).unwrap();
+        let disabled = project(
+            &ProjectionInputs::new(&config),
+            NativeBackend::Kmod,
+            &packages,
+        )
+        .unwrap();
         assert_eq!(
             disabled.requirements.required_hooks & Hook::FilesystemIfacePaths.bit(),
             0
@@ -115,7 +125,12 @@ mod tests {
             .settings
             .optional_features
             .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
-        let enabled = project(&config, NativeBackend::Kmod, &packages).unwrap();
+        let enabled = project(
+            &ProjectionInputs::new(&config),
+            NativeBackend::Kmod,
+            &packages,
+        )
+        .unwrap();
         assert_ne!(
             enabled.requirements.required_hooks & Hook::FilesystemIfacePaths.bit(),
             0

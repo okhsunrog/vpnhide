@@ -35,14 +35,100 @@ pub(crate) fn netd_identity() -> Option<(u64, u64)> {
     identity(Path::new("/dev/socket/netd"))
 }
 
-/// One bounded observation per writer pass. A failed or partial inventory
-/// is shared too, so no recipient sees an empty target list during an outage.
-#[derive(Default)]
-pub(crate) struct Inventory {
+/// Only roles used by the native and firewall projectors cross this boundary.
+/// Ignore dormant overrides exactly as the schema-1 writer does.
+pub(crate) fn projection_input(
+    config: &CanonicalConfig,
+) -> Result<vpnhide_activator::CanonicalConfig, String> {
+    use vpnhide_activator as act;
+    use vpnhide_core_rpc::PortProtocol;
+    let apps = config
+        .apps
+        .iter()
+        .filter(|(_, app)| app.native.enabled || app.ports)
+        .map(|(pkg, app)| {
+            let native = if app.native.enabled {
+                act::NativeSelection::Detailed(act::NativeSelectionDetail {
+                    enabled: true,
+                    kernel: app.native.kernel.clone(),
+                    zygisk: app.native.zygisk.clone(),
+                })
+            } else {
+                act::NativeSelection::default()
+            };
+            let port_policy =
+                app.port_policy
+                    .as_ref()
+                    .filter(|_| app.ports)
+                    .map(|p| act::PortPolicy {
+                        mode: Some(p.mode.clone()),
+                        preset: p.preset.clone().filter(|s| !s.is_empty()),
+                        rules: p
+                            .rules
+                            .iter()
+                            .map(|rule| act::PortRule {
+                                protocol: match rule.protocol {
+                                    PortProtocol::Both => act::PortProtocol::Both,
+                                    PortProtocol::Tcp => act::PortProtocol::Tcp,
+                                    PortProtocol::Udp => act::PortProtocol::Udp,
+                                },
+                                start: rule.start,
+                                end: (rule.end != rule.start).then_some(rule.end),
+                            })
+                            .collect(),
+                    });
+            (
+                pkg.clone(),
+                act::AppConfig {
+                    native,
+                    ports: app.ports,
+                    port_policy,
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    let input = act::CanonicalConfig {
+        version: config.version,
+        debug: config.debug,
+        apps,
+        settings: act::Settings {
+            optional_features: config.settings.optional_features.clone(),
+            ..Default::default()
+        },
+    };
+    act::validate_projection(&input).map_err(|e| e.to_string())?;
+    Ok(input)
+}
+
+/// Borrow one candidate per writer pass. All recipients share the same
+/// validated projection and the same bounded PackageManager observation.
+pub(crate) struct ProjectionInputs<'a> {
+    candidate: &'a CanonicalConfig,
+    policy: std::cell::OnceCell<Result<vpnhide_activator::CanonicalConfig, String>>,
     packages: std::cell::OnceCell<Result<PackageUidMap, String>>,
 }
 
-impl Inventory {
+impl<'a> ProjectionInputs<'a> {
+    pub fn new(candidate: &'a CanonicalConfig) -> Self {
+        Self {
+            candidate,
+            policy: Default::default(),
+            packages: Default::default(),
+        }
+    }
+
+    pub fn policy(&self) -> Result<&vpnhide_activator::CanonicalConfig, String> {
+        self.policy
+            .get_or_init(|| projection_input(self.candidate))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    pub fn has_ports_targets(&self) -> bool {
+        self.candidate.apps.values().any(|app| app.ports)
+    }
+
     pub fn packages(&self) -> Result<&PackageUidMap, String> {
         use std::time::{Duration, Instant};
         self.packages
@@ -68,20 +154,16 @@ pub(crate) struct PortsProjection {
 }
 impl PortsProjection {
     pub fn resolve(candidate: &CanonicalConfig) -> Result<Self, ProjectionFailure> {
-        Self::project(candidate, &Inventory::default())
+        Self::project(&ProjectionInputs::new(candidate))
     }
-    pub fn project(
-        candidate: &CanonicalConfig,
-        inventory: &Inventory,
-    ) -> Result<Self, ProjectionFailure> {
-        let packages = crate::ports::resolve_uid_map(candidate, inventory).map_err(|detail| {
-            ProjectionFailure {
+    pub fn project(inputs: &ProjectionInputs<'_>) -> Result<Self, ProjectionFailure> {
+        let packages =
+            crate::ports::resolve_uid_map(inputs).map_err(|detail| ProjectionFailure {
                 reason: ApplyError::PackageInventory,
                 detail,
-            }
-        })?;
+            })?;
         let rules =
-            crate::ports::project(candidate, &packages).map_err(|detail| ProjectionFailure {
+            crate::ports::project(inputs, &packages).map_err(|detail| ProjectionFailure {
                 reason: ApplyError::Projection,
                 detail,
             })?;
@@ -252,6 +334,106 @@ mod tests {
     use vpnhide_core_rpc::{AppConfig, NativeRole, Runtime};
 
     #[test]
+    fn typed_projection_matches_schema_one_for_every_recipient() {
+        use vpnhide_activator as act;
+        use vpnhide_core_rpc::{PortPolicy, PortProtocol, PortRule};
+        let raw = include_str!("../../../testdata/storage_config_v1.json");
+        let mut cfg = vpnhide_core_rpc::canonical::parse_import(raw).unwrap();
+        let packages = act::parse_pm_packages(
+            "package:com.example.bank uid:10234,110234\npackage:org.example.proxy uid:10234,10235\npackage:dev.okhsunrog.vpnhide uid:10123,110123\n",
+        );
+        let compare = |cfg: &CanonicalConfig| {
+            let old = act::parse_canonical(&crate::config_file::to_json_string(cfg)).unwrap();
+            let inputs = ProjectionInputs::new(cfg);
+            let typed = inputs.policy().unwrap();
+            assert!(std::ptr::eq(typed, inputs.policy().unwrap()));
+            for backend in [
+                NativeBackend::Builtin,
+                NativeBackend::Kmod,
+                NativeBackend::Kpm,
+                NativeBackend::Zygisk,
+            ] {
+                assert_eq!(
+                    act::has_native_targets(typed, backend),
+                    act::has_native_targets(&old, backend)
+                );
+                let wire = |c| act::project_native_with_resolver_for_family(c, &packages, backend);
+                assert_eq!(wire(typed), wire(&old), "{backend:?}");
+            }
+            assert_eq!(
+                crate::ports::project(&inputs, &packages).unwrap(),
+                act::project_ports_with_resolver(&old, &packages)
+            );
+        };
+        compare(&cfg);
+        cfg.settings
+            .optional_features
+            .insert(act::OPTIONAL_FEATURE_FILESYSTEM_IFACE_PATHS.into());
+        let proxy = cfg.apps.get_mut("org.example.proxy").unwrap();
+        proxy.native.zygisk = Some(vec!["zygisk_getifaddrs".into()]);
+        proxy.port_policy = Some(PortPolicy {
+            mode: "custom".into(),
+            preset: None,
+            rules: [PortProtocol::Tcp, PortProtocol::Udp, PortProtocol::Both]
+                .into_iter()
+                .map(|protocol| PortRule {
+                    protocol,
+                    start: 1080,
+                    end: if protocol == PortProtocol::Both {
+                        1080
+                    } else {
+                        1090
+                    },
+                })
+                .collect(),
+        });
+        compare(&cfg);
+        cfg.apps.get_mut("com.example.bank").unwrap().ports = true;
+        compare(&cfg);
+        let bank = cfg.apps.get_mut("com.example.bank").unwrap();
+        bank.native.enabled = false;
+        bank.native.kernel = Some(vec!["dev_ioctl".into()]);
+        compare(&cfg);
+        let invalid = |cfg: &CanonicalConfig| {
+            let old = act::parse_canonical(&crate::config_file::to_json_string(cfg)).unwrap_err();
+            assert_eq!(projection_input(cfg).unwrap_err(), old.to_string());
+            assert!(crate::ports::project(&ProjectionInputs::new(cfg), &packages).is_err());
+            assert!(
+                crate::activation::project_native_wire_with_resolver(
+                    cfg,
+                    NativeBackend::Kmod,
+                    &packages
+                )
+                .is_err()
+            );
+        };
+        for start in [0, 1091] {
+            cfg.apps
+                .get_mut("org.example.proxy")
+                .unwrap()
+                .port_policy
+                .as_mut()
+                .unwrap()
+                .rules[0]
+                .start = start;
+            invalid(&cfg);
+        }
+        cfg.apps
+            .get_mut("org.example.proxy")
+            .unwrap()
+            .port_policy
+            .as_mut()
+            .unwrap()
+            .rules
+            .clear();
+        invalid(&cfg);
+        cfg.apps.get_mut("org.example.proxy").unwrap().ports = false;
+        compare(&cfg);
+        cfg.version = 2;
+        invalid(&cfg);
+    }
+
+    #[test]
     fn equal_json_cannot_hide_a_new_uid_or_receiver() {
         let mut cfg = CanonicalConfig::default();
         cfg.apps.insert(
@@ -276,7 +458,7 @@ mod tests {
             )
             .unwrap();
             let ports = PortsProjection::new(
-                crate::ports::project(&cfg, &map).unwrap(),
+                crate::ports::project(&ProjectionInputs::new(&cfg), &map).unwrap(),
                 Some((3, receiver)),
             );
             (

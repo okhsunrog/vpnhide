@@ -20,17 +20,14 @@
 use std::path::{Path, PathBuf};
 
 use vpnhide_activator::{
-    BUILTIN_BACKEND_ID, KMOD_BACKEND_ID, NativeCapacityExceeded, NativeHookFamily, PackageUidMap,
-    deliver_kernel_config, parse_canonical, project_native_for_family,
-    project_native_with_resolver_for_family,
+    BUILTIN_BACKEND_ID, KMOD_BACKEND_ID, NativeCapacityExceeded, PackageUidMap,
+    deliver_kernel_config, project_native_from_config, project_native_with_resolver_for_family,
 };
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, CanonicalConfig, DeliveryId, NativeBackend, NativeCapacityPackage,
     NativeCapacityReport, NativeDeliveryDetail, NativePolicyId, NativeRuntime, PhaseOutcome,
 };
 use vpnhide_protocol::{Status, parse_status_fields};
-
-use crate::config_file;
 
 /// A request-local result. Only the specialized writer needs the lossy
 /// receipt classification. Runtime always receives the original result.
@@ -186,16 +183,6 @@ fn send_policy(
     }
 }
 
-/// The activator's hook-mask family for a backend (projection depends on it).
-pub(crate) fn family_of(backend: NativeBackend) -> NativeHookFamily {
-    match backend {
-        NativeBackend::Kmod => NativeHookFamily::Kmod,
-        NativeBackend::Builtin => NativeHookFamily::Builtin,
-        NativeBackend::Kpm => NativeHookFamily::Kpm,
-        NativeBackend::Zygisk => NativeHookFamily::Zygisk,
-    }
-}
-
 /// The kernel control-node backend id for a backend, or `None` for families that do not
 /// deliver through `/proc/vpnhide_ctl` (KPM has its own CLI, Zygisk uses `targets.txt`).
 fn kernel_backend_id(backend: NativeBackend) -> Option<u32> {
@@ -263,8 +250,8 @@ pub fn project_native_wire(
     config: &CanonicalConfig,
     backend: NativeBackend,
 ) -> Result<String, ProjectionError> {
-    let json = config_file::to_json_string(config);
-    project_native_for_family(&json, family_of(backend)).map_err(|e| {
+    let input = crate::runtime::projection_input(config).map_err(ProjectionError::Failed)?;
+    project_native_from_config(&input, backend).map_err(|e| {
         match e.downcast_ref::<NativeCapacityExceeded>() {
             Some(exceeded) => ProjectionError::Capacity(capacity_report(exceeded)),
             None => ProjectionError::Failed(e.to_string()),
@@ -278,9 +265,8 @@ pub fn project_native_wire_with_resolver(
     backend: NativeBackend,
     resolver: &PackageUidMap,
 ) -> Result<String, ProjectionError> {
-    let json = config_file::to_json_string(config);
-    let cfg = parse_canonical(&json).map_err(|e| ProjectionError::Failed(e.to_string()))?;
-    project_native_with_resolver_for_family(&cfg, resolver, family_of(backend))
+    let input = crate::runtime::projection_input(config).map_err(ProjectionError::Failed)?;
+    project_native_with_resolver_for_family(&input, resolver, backend)
         .map_err(|e| ProjectionError::Capacity(capacity_report(&e)))
 }
 

@@ -6,8 +6,8 @@ use vpnhide_protocol::hook_ids::Hook;
 
 use crate::ports::build_ports_ruleset;
 use crate::{
-    NO_DEFAULT_MASK, PM_READY_ATTEMPTS, PORTS_CHAIN4, PORTS_CHAIN6, PmReadyWait, Result,
-    has_native_targets, is_app_uid, pm_list_packages, pm_list_users, wait_for_pm_ready,
+    NO_DEFAULT_MASK, PORTS_CHAIN4, PORTS_CHAIN6, Result, has_native_targets, is_app_uid,
+    pm_list_packages, pm_list_users, wait_for_pm_ready,
 };
 
 pub const OPTIONAL_FEATURE_FILESYSTEM_IFACE_PATHS: &str = Hook::FilesystemIfacePaths.name();
@@ -147,7 +147,20 @@ impl PackageUidMap {
         &self.packages
     }
     pub fn from_pm() -> Result<Self> {
-        Self::from_pm_with_wait(PmReadyWait::Bounded(PM_READY_ATTEMPTS))
+        wait_for_pm_ready()?;
+        let users_output = pm_list_users()?;
+        let user_ids = parse_pm_user_ids(&users_output);
+        if user_ids.is_empty() {
+            return Err("PackageManager returned no Android users".into());
+        }
+
+        let mut packages = BTreeMap::<String, Vec<u32>>::new();
+        for user_id in user_ids {
+            let user = user_id.to_string();
+            let stdout = pm_list_packages(&["list", "packages", "-U", "--user", user.as_str()])?;
+            merge_pm_packages(&mut packages, parse_pm_packages(&stdout));
+        }
+        Ok(Self { packages })
     }
 
     /// One complete multi-user observation with an aggregate request budget.
@@ -203,23 +216,6 @@ impl PackageUidMap {
         Ok(Self { packages })
     }
 
-    fn from_pm_with_wait(wait: PmReadyWait) -> Result<Self> {
-        wait_for_pm_ready(wait)?;
-        let users_output = pm_list_users()?;
-        let user_ids = parse_pm_user_ids(&users_output);
-        if user_ids.is_empty() {
-            return Err("PackageManager returned no Android users".into());
-        }
-
-        let mut packages = BTreeMap::<String, Vec<u32>>::new();
-        for user_id in user_ids {
-            let user = user_id.to_string();
-            let stdout = pm_list_packages(&["list", "packages", "-U", "--user", user.as_str()])?;
-            merge_pm_packages(&mut packages, parse_pm_packages(&stdout));
-        }
-        Ok(Self { packages })
-    }
-
     pub(crate) fn uids_for(&self, package: &str) -> &[u32] {
         self.packages.get(package).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -258,14 +254,15 @@ fn merge_pm_packages(destination: &mut BTreeMap<String, Vec<u32>>, source: Packa
 
 pub fn parse_canonical(json: &str) -> Result<CanonicalConfig> {
     let cfg: CanonicalConfig = serde_json::from_str(json)?;
-    if cfg.version > schema_version() {
-        return Err(format!("unsupported vpnhide config version {}", cfg.version).into());
-    }
-    validate_port_policies(&cfg)?;
+    validate_projection(&cfg)?;
     Ok(cfg)
 }
 
-fn validate_port_policies(cfg: &CanonicalConfig) -> Result<()> {
+/// Check the same version and explicit ranges for disk and typed inputs.
+pub fn validate_projection(cfg: &CanonicalConfig) -> Result<()> {
+    if cfg.version > schema_version() {
+        return Err(format!("unsupported vpnhide config version {}", cfg.version).into());
+    }
     for (pkg, app) in &cfg.apps {
         let Some(policy) = &app.port_policy else {
             continue;
@@ -286,26 +283,17 @@ fn validate_port_policies(cfg: &CanonicalConfig) -> Result<()> {
     Ok(())
 }
 
-pub fn project_native(json: &str) -> Result<String> {
-    project_native_with_pm_wait(
-        json,
-        NativeHookFamily::Kpm,
-        PmReadyWait::Bounded(PM_READY_ATTEMPTS),
-    )
-}
-
-pub(crate) fn project_native_with_pm_wait(
-    json: &str,
+/// Resolve live package IDs only when the selected family needs them.
+pub fn project_native_from_config(
+    cfg: &CanonicalConfig,
     family: NativeHookFamily,
-    wait: PmReadyWait,
 ) -> Result<String> {
-    let cfg = parse_canonical(json)?;
-    if !has_native_targets(&cfg, family) {
+    if !has_native_targets(cfg, family) {
         return Ok(format_config(cfg.debug, NO_DEFAULT_MASK, &[]));
     }
-    let resolver = PackageUidMap::from_pm_with_wait(wait)?;
+    let resolver = PackageUidMap::from_pm()?;
     Ok(project_native_with_resolver_for_family(
-        &cfg, &resolver, family,
+        cfg, &resolver, family,
     )?)
 }
 
@@ -316,13 +304,8 @@ pub(crate) fn native_target_set(
     resolver: &PackageUidMap,
     family: NativeHookFamily,
 ) -> BTreeMap<u32, (vpnhide_native_policy::HookSet, BTreeSet<String>)> {
-    let selections = cfg
-        .apps
-        .iter()
-        .map(|(package, app)| (package.clone(), app.native.clone()))
-        .collect();
     vpnhide_native_policy::native_target_set(
-        &selections,
+        cfg.apps.iter().map(|(package, app)| (package, &app.native)),
         &resolver.packages,
         family,
         cfg.settings
@@ -336,14 +319,9 @@ pub fn project_native_with_resolver_for_family(
     resolver: &PackageUidMap,
     family: NativeHookFamily,
 ) -> std::result::Result<String, NativeCapacityExceeded> {
-    let selections = cfg
-        .apps
-        .iter()
-        .map(|(package, app)| (package.clone(), app.native.clone()))
-        .collect();
     vpnhide_native_policy::project_native(
         cfg.debug,
-        &selections,
+        cfg.apps.iter().map(|(package, app)| (package, &app.native)),
         &resolver.packages,
         family,
         cfg.settings
