@@ -1340,16 +1340,10 @@ impl CoreState {
             let ports = if state.dispatch_fence.load(Ordering::SeqCst) != ticket {
                 PortsRuntime::both(ApplyState::Unavailable(ApplyError::DispatchCancelled))
             } else {
-                let (_, _, ports) = crate::ports::deliver(
-                    projection.as_ref(),
-                    state.native_handle().as_ref(),
-                    source,
-                    netd_ready,
-                );
-                state.publish_native_boot(None);
+                let (_, _, ports) = crate::ports::deliver(projection.as_ref(), source, netd_ready);
                 ports
             };
-            state.publisher.update(|s| s.runtime.ports = ports);
+            state.publisher.update(|s| s.runtime.ports = ports.clone());
             Ok(Some(ports))
         })?
     }
@@ -2217,7 +2211,7 @@ impl CoreState {
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store_with(&store, |snapshot| {
             self.publish_delivery(snapshot, &record, native_intent.as_ref());
-            if let Some(ports) = runner.ports_runtime.get() {
+            if let Some(ports) = runner.ports_runtime.take() {
                 snapshot.runtime.ports = ports;
             }
         });
@@ -2225,11 +2219,11 @@ impl CoreState {
             .phases
             .iter()
             .any(|p| p.phase == ConfigPhase::Native && p.outcome == PhaseOutcome::Confirmed);
-        let ran_native_or_ports = outcome.phases.iter().any(|p| {
-            matches!(p.phase, ConfigPhase::Native | ConfigPhase::Ports)
-                && p.outcome != PhaseOutcome::NotAttempted
-        });
-        if ran_native_or_ports {
+        let ran_native = outcome
+            .phases
+            .iter()
+            .any(|p| p.phase == ConfigPhase::Native && p.outcome != PhaseOutcome::NotAttempted);
+        if ran_native {
             self.publish_native_boot(runner.selected().filter(|_| native_ok));
         }
         drop(store);

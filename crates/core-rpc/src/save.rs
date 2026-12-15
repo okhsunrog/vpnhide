@@ -79,6 +79,13 @@ mod tests {
                 netd: Some((1, 2)),
             }),
             ipv6: ApplyState::Failed(ApplyError::FirewallRejected),
+            last_attempt: Some(crate::PortsAttempt {
+                source: crate::PortsSource::Edit,
+                target_count: 2,
+                netd_ready: None,
+                detail: "firewall refused".into(),
+                at_ms: 3,
+            }),
         });
         for reply in [
             Ok(SaveResult {

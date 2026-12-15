@@ -239,16 +239,19 @@ impl<P> From<rpc::ApplyState<P>> for CoreApplyState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CorePortsRuntime {
     pub ipv4: CoreApplyState,
     pub ipv6: CoreApplyState,
+    #[uniffi(default = None)]
+    pub last_attempt: Option<crate::CorePortsAttempt>,
 }
 impl From<rpc::PortsRuntime> for CorePortsRuntime {
     fn from(state: rpc::PortsRuntime) -> Self {
         Self {
             ipv4: state.ipv4.into(),
             ipv6: state.ipv6.into(),
+            last_attempt: state.last_attempt.map(Into::into),
         }
     }
 }

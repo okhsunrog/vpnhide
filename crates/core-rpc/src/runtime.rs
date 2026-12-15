@@ -26,10 +26,22 @@ pub enum RestartScope {
     TargetApplications,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortsRuntime {
     pub ipv4: ApplyState<PortsPolicyId>,
     pub ipv6: ApplyState<PortsPolicyId>,
+    /// Context for the most recent attempt. The two family states are the
+    /// only source of delivery outcomes.
+    pub last_attempt: Option<PortsAttempt>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortsAttempt {
+    pub source: crate::PortsSource,
+    pub target_count: u32,
+    pub netd_ready: Option<bool>,
+    pub detail: String,
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +105,7 @@ impl PortsRuntime {
         Self {
             ipv4: state,
             ipv6: state,
+            last_attempt: None,
         }
     }
 

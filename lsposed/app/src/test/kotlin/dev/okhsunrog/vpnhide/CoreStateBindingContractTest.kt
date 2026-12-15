@@ -119,7 +119,12 @@ class CoreStateBindingContractTest {
             debugLeases = emptyList(),
             operations = emptyList(),
             nativePolicy = CoreApplyState.RestartRequired(CoreRestartScope.TARGET_APPLICATIONS),
-            portsRuntime = CorePortsRuntime(CoreApplyState.Applied, CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED)),
+            portsRuntime =
+                CorePortsRuntime(
+                    CoreApplyState.Applied,
+                    CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED),
+                    CorePortsAttempt(CorePortsSource.EDIT, 7u, null, "family failure", 91uL),
+                ),
             heldResources = listOf(CoreConfigPhase.NATIVE),
         )
 
@@ -131,6 +136,8 @@ class CoreStateBindingContractTest {
         assertEquals(setOf(ConfigPhase.Native), bound.heldResources)
         assertEquals(CoreApplyState.RestartRequired(CoreRestartScope.TARGET_APPLICATIONS), bound.nativePolicy)
         publication.portsRuntime.ipv6 = CoreApplyState.Unknown
+        requireNotNull(publication.portsRuntime.lastAttempt).detail = "later"
+        assertEquals("family failure", bound.portsRuntime.lastAttempt?.detail)
         assertEquals(CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED), bound.portsRuntime.ipv6)
         assertEquals(publication.backendChoice, bound.backendChoice)
         requireNotNull(publication.backendChoice).desired = uniffi.vpnhide_core_ffi.CoreBackendChoice.Auto

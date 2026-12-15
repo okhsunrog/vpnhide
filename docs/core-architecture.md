@@ -114,7 +114,11 @@ existence of a chain cannot establish delivery.
 policy and receiver on the writer. Native uses a digest of the projected wire,
 the selected family and, for kernel control nodes, the observed device/inode.
 Ports uses separate digests of the projected IPv4 and IPv6 rules and the netd
-socket identity when observable. An unchanged confirmed family can be skipped
+socket identity when observable. `PortsRuntime` also owns the last attempt's
+source, target count, netd readiness, log detail and time. Only the two family
+states determine delivery. A firewall update cannot republish startup Native
+facts over a newer observation. A time or log change does not invalidate
+diagnostics. An unchanged confirmed family can be skipped
 when the other needs repair. The [observer](../crates/core-daemon/src/observer.rs)
 uses its existing 30-second pass. It checks package-list metadata, kernel
 availability and, for applied families with requested Ports targets, samples

@@ -1,5 +1,5 @@
 {
-    "schema": 17,
+    "schema": 18,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -43,15 +43,6 @@
                 "kmod": null,
                 "zygiskTargets": {
                     "kind": "not_installed"
-                },
-                "ports": {
-                    "source": "Boot",
-                    "ipv4": "Confirmed",
-                    "ipv6": "Confirmed",
-                    "targetCount": 0,
-                    "netdReady": true,
-                    "detail": "",
-                    "atMs": 1
                 },
                 "obsoleteModules": []
             },
@@ -348,6 +339,13 @@
                 "reason": "firewall_rejected",
                 "restart": null
             }
+        },
+        "portsAttempt": {
+            "source": "boot",
+            "targetCount": 2,
+            "netdReady": true,
+            "detail": "IPv6 rejected",
+            "atMs": 1
         }
     },
     "nativeVerdict": null,
@@ -693,6 +691,13 @@
                         "reason": "firewall_rejected",
                         "restart": null
                     }
+                },
+                "portsAttempt": {
+                    "source": "boot",
+                    "targetCount": 2,
+                    "netdReady": true,
+                    "detail": "IPv6 rejected",
+                    "atMs": 1
                 }
             }
         },
@@ -962,6 +967,13 @@
                     "reason": "firewall_rejected",
                     "restart": null
                 }
+            },
+            "portsAttempt": {
+                "source": "boot",
+                "targetCount": 2,
+                "netdReady": true,
+                "detail": "IPv6 rejected",
+                "atMs": 1
             }
         },
         "protection": null,

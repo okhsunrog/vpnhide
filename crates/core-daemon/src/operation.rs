@@ -537,7 +537,6 @@ impl PhaseRunner for RealPhaseRunner {
                 let projection = crate::runtime::PortsProjection::resolve(candidate);
                 let (outcome, report, runtime) = crate::ports::deliver(
                     projection.as_ref(),
-                    self.native.as_ref(),
                     vpnhide_core_rpc::PortsSource::Edit,
                     None,
                 );

@@ -20,6 +20,8 @@ import dev.okhsunrog.vpnhide.startup.StartupTrace
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import uniffi.vpnhide_core_ffi.CoreApplyState
+import uniffi.vpnhide_core_ffi.CorePortsRuntime
 import java.io.File
 import uniffi.vpnhide_core_ffi.CoreDiagnosticProbe as CoreProbe
 
@@ -117,7 +119,7 @@ internal data class PortsApplyProblem(
 internal fun detectPortsApplyProblem(
     ports: ModuleState,
     targetCount: Int,
-    lastApply: PortsBootStatus?,
+    lastApply: CorePortsRuntime?,
     portsDisabled: Boolean,
 ): PortsApplyProblem? {
     val installed = ports as? ModuleState.Installed ?: return null
@@ -130,14 +132,28 @@ internal fun detectPortsApplyProblem(
     // nag "iptables rules are not active" for a deliberately disabled module.
     if (portsDisabled) return null
 
-    // Core publishes its last Ports apply this boot: a family that did not confirm
-    // carries the reason the rules could be missing.
     val detail =
-        lastApply?.takeIf { !it.applied }?.let { apply ->
-            apply.detail.trim().ifBlank { "IPv4 ${apply.ipv4}, IPv6 ${apply.ipv6}" }
-        }
+        lastApply
+            ?.takeIf { it.lastAttempt != null && (it.ipv4 !is CoreApplyState.Applied || it.ipv6 !is CoreApplyState.Applied) }
+            ?.let { apply ->
+                apply.lastAttempt
+                    ?.detail
+                    ?.trim()
+                    ?.ifBlank { "IPv4 ${apply.ipv4.label()}, IPv6 ${apply.ipv6.label()}" }
+            }
     return PortsApplyProblem(failureDetail = detail)
 }
+
+private fun CoreApplyState.label(): String =
+    when (this) {
+        CoreApplyState.Applied -> "Confirmed"
+        CoreApplyState.Applying -> "Applying"
+        CoreApplyState.Unknown -> "Unknown"
+        is CoreApplyState.RestartRequired -> scope.name
+        is CoreApplyState.Unavailable -> reason.name
+        is CoreApplyState.Failed -> reason.name
+        is CoreApplyState.Uncertain -> reason.name
+    }
 
 internal data class ModuleMismatch(
     val kind: FlashableModuleKind,
@@ -584,7 +600,7 @@ private suspend fun deriveEnvironmentFacts(
     targetsSnapshot: TargetsSnapshot,
     ports: ModuleState,
     portsTargetCount: Int,
-    nativeBoot: NativeBootStatus?,
+    portsRuntime: CorePortsRuntime?,
     nativeStatus: NativeStatusSnapshot,
 ): EnvironmentFacts =
     EnvironmentFacts(
@@ -603,7 +619,7 @@ private suspend fun deriveEnvironmentFacts(
             detectPortsApplyProblem(
                 ports,
                 portsTargetCount,
-                nativeBoot?.takeIf { it.isFreshFor(sections["current_boot_id"].orEmpty()) }?.ports,
+                portsRuntime,
                 portsDisabled = sections["core_disabled"].orEmpty().trim() == "1",
             ),
         obsoleteModules = parseObsoleteModules(sections),
@@ -720,7 +736,10 @@ internal suspend fun deriveDashboardRootFacts(
             targetsSnapshot = targetsSnapshot,
             ports = modules.ports.state,
             portsTargetCount = targets.ports,
-            nativeBoot = rootSnapshot.nativeBoot,
+            portsRuntime =
+                rootSnapshot.core.state
+                    ?.portsRuntime
+                    .takeIf { rootSnapshot.core.current },
             nativeStatus = nativeStatus,
         )
     VpnHideLog.i(TAG, "selfNeedsRestart=$selfNeedsRestart")

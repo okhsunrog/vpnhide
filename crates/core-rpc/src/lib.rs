@@ -502,19 +502,6 @@ pub enum PortsSource {
     Edit,
 }
 
-/// The last Ports apply (v6), replacing the legacy Ports `load_status`/`load_log`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PortsStatus {
-    pub source: PortsSource,
-    pub ipv4: FamilyApplyOutcome,
-    pub ipv6: FamilyApplyOutcome,
-    pub target_count: u32,
-    /// Whether netd's `bw_OUTPUT` existed before the boot pass (`None` outside boot).
-    pub netd_ready: Option<bool>,
-    pub detail: String,
-    pub at_ms: u64,
-}
-
 /// The typed per-boot native status core publishes (v6).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NativeBootStatus {
@@ -538,8 +525,6 @@ pub struct NativeBootStatus {
     #[serde(default)]
     pub kmod: Option<KmodBootReport>,
     pub zygisk_targets: ZygiskTargets,
-    #[serde(default)]
-    pub ports: Option<PortsStatus>,
     /// Installed 1.x modules that 2.0 replaced (`vpnhide_ports`, `vpnhide_builtin`).
     /// Their own boot scripts still run beside core, so they are reported even
     /// when the app is never opened (v7).
@@ -1146,15 +1131,6 @@ mod tests {
                     uname: "6.1.0".into(),
                 }),
                 zygisk_targets: ZygiskTargets::Retired,
-                ports: Some(PortsStatus {
-                    source: PortsSource::BootRetry,
-                    ipv4: FamilyApplyOutcome::Confirmed,
-                    ipv6: FamilyApplyOutcome::Unknown,
-                    target_count: 2,
-                    netd_ready: Some(false),
-                    detail: "f".into(),
-                    at_ms: 3,
-                }),
                 obsolete_modules: vec!["vpnhide_ports".into()],
             }
         }
@@ -1194,7 +1170,6 @@ mod tests {
                 detail: "read-only".into(),
             };
             retire.kmod = None;
-            retire.ports = None;
             all.push(retire);
             let json = serde_json::to_string_pretty(&all).unwrap() + "\n";
             let path = concat!(

@@ -682,7 +682,6 @@ mod tests {
             staged: vec![],
             kmod: None,
             zygisk_targets: ZygiskTargets::NotInstalled,
-            ports: None,
             obsolete_modules: vec![],
         };
         snapshot.backend.boot = Some(status.clone());

@@ -829,45 +829,18 @@ impl From<rpc::PortsSource> for CorePortsSource {
         }
     }
 }
-impl From<CorePortsSource> for rpc::PortsSource {
-    fn from(value: CorePortsSource) -> Self {
-        match value {
-            CorePortsSource::Boot => Self::Boot,
-            CorePortsSource::BootRetry => Self::BootRetry,
-            CorePortsSource::Edit => Self::Edit,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CorePortsStatus {
+pub struct CorePortsAttempt {
     pub source: CorePortsSource,
-    pub ipv4: CoreFamilyApplyOutcome,
-    pub ipv6: CoreFamilyApplyOutcome,
     pub target_count: u32,
     pub netd_ready: Option<bool>,
     pub detail: String,
     pub at_ms: u64,
 }
-impl From<rpc::PortsStatus> for CorePortsStatus {
-    fn from(value: rpc::PortsStatus) -> Self {
+impl From<rpc::PortsAttempt> for CorePortsAttempt {
+    fn from(value: rpc::PortsAttempt) -> Self {
         Self {
             source: value.source.into(),
-            ipv4: value.ipv4.into(),
-            ipv6: value.ipv6.into(),
-            target_count: value.target_count,
-            netd_ready: value.netd_ready,
-            detail: value.detail,
-            at_ms: value.at_ms,
-        }
-    }
-}
-impl From<CorePortsStatus> for rpc::PortsStatus {
-    fn from(value: CorePortsStatus) -> Self {
-        Self {
-            source: value.source.into(),
-            ipv4: value.ipv4.into(),
-            ipv6: value.ipv6.into(),
             target_count: value.target_count,
             netd_ready: value.netd_ready,
             detail: value.detail,
@@ -890,7 +863,6 @@ pub struct CoreNativeBootStatus {
     pub staged: Vec<CoreNativeBackend>,
     pub kmod: Option<CoreKmodBootReport>,
     pub zygisk_targets: CoreZygiskTargets,
-    pub ports: Option<CorePortsStatus>,
     pub obsolete_modules: Vec<String>,
 }
 impl From<rpc::NativeBootStatus> for CoreNativeBootStatus {
@@ -912,7 +884,6 @@ impl From<rpc::NativeBootStatus> for CoreNativeBootStatus {
             staged: value.staged.into_iter().map(|value| value.into()).collect(),
             kmod: value.kmod.map(|value| value.into()),
             zygisk_targets: value.zygisk_targets.into(),
-            ports: value.ports.map(|value| value.into()),
             obsolete_modules: value.obsolete_modules,
         }
     }
@@ -936,7 +907,6 @@ impl From<CoreNativeBootStatus> for rpc::NativeBootStatus {
             staged: value.staged.into_iter().map(|value| value.into()).collect(),
             kmod: value.kmod.map(|value| value.into()),
             zygisk_targets: value.zygisk_targets.into(),
-            ports: value.ports.map(|value| value.into()),
             obsolete_modules: value.obsolete_modules,
         }
     }

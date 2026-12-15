@@ -19,6 +19,7 @@ import dev.okhsunrog.vpnhide.debug.RootShellDiag
 import dev.okhsunrog.vpnhide.debug.VPNHIDE_STATE_SCHEMA
 import dev.okhsunrog.vpnhide.debug.VpnHideState
 import dev.okhsunrog.vpnhide.debug.toJson
+import dev.okhsunrog.vpnhide.diagnostics.PortsAttemptInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -249,6 +250,7 @@ internal fun sampleAutonomousDiagnosticInfo(): dev.okhsunrog.vpnhide.diagnostics
         mutationHeld = false,
         heldResources = emptyList(),
         delivery = sampleDelivery(),
+        portsAttempt = PortsAttemptInfo("boot", 2, true, "IPv6 rejected", 1),
         run = sampleAutonomousRun(),
         assessment =
             dev.okhsunrog.vpnhide.diagnostics.AutonomousAssessmentInfo(
@@ -353,5 +355,4 @@ private fun sampleBoot() =
         staged = emptyList(),
         kmod = null,
         zygiskTargets = ZygiskTargetsState.NotInstalled,
-        ports = PortsBootStatus(PortsBootSource.Boot, FamilyOutcome.Confirmed, FamilyOutcome.Confirmed, 0, true, "", 1),
     )

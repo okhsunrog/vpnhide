@@ -28,15 +28,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -70,15 +61,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -119,15 +101,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -159,15 +132,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -199,15 +163,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -241,15 +196,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -283,15 +229,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -342,15 +279,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -384,15 +312,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -425,15 +344,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -473,15 +383,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -514,15 +415,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -554,15 +446,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -590,15 +473,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -630,15 +504,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -672,15 +537,6 @@
       "uname": "6.1.0"
     },
     "zygisk_targets": "Retired",
-    "ports": {
-      "source": "BootRetry",
-      "ipv4": "Confirmed",
-      "ipv6": "Unknown",
-      "target_count": 2,
-      "netd_ready": false,
-      "detail": "f",
-      "at_ms": 3
-    },
     "obsolete_modules": [
       "vpnhide_ports"
     ]
@@ -706,7 +562,6 @@
         "detail": "read-only"
       }
     },
-    "ports": null,
     "obsolete_modules": [
       "vpnhide_ports"
     ]

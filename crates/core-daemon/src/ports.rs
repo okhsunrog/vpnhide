@@ -115,7 +115,7 @@ fn summarize(result: PortsApplyResult) -> (PhaseOutcome, PortsFamilyReport, Stri
         eprintln!("core: failed to write ports owner marker: {err}");
     }
     let report = to_family_report(&result);
-    // The result is published typed (`PortsApply` in the native boot status / receipts);
+    // The result is published typed (`PortsApply` in PortsRuntime / specialized receipts);
     // the 1.x `load_status`/`load_log` files are no longer written.
     let detail = format!("ipv4={:?} ipv6={:?}", report.ipv4, report.ipv6);
     let log = result.log.trim();
@@ -150,7 +150,6 @@ pub fn run_ports_phase_detailed(
 /// the latter need the legacy phase and family receipt.
 pub(crate) fn deliver(
     projection: Result<&crate::runtime::PortsProjection, &crate::runtime::ProjectionFailure>,
-    native: Option<&crate::operation::NativeBootHandle>,
     source: vpnhide_core_rpc::PortsSource,
     netd_ready: Option<bool>,
 ) -> (
@@ -158,27 +157,22 @@ pub(crate) fn deliver(
     PortsFamilyReport,
     vpnhide_core_rpc::PortsRuntime,
 ) {
-    let (outcome, report, detail, runtime) = apply_projection(projection);
+    let (outcome, report, detail, mut runtime) = apply_projection(projection);
     crate::alog::info(&format!(
         "ports: {source:?} pass ipv4={:?} ipv6={:?} targets={}",
         report.ipv4, report.ipv6, report.target_count
     ));
-    if let Some(native) = native {
-        native
-            .lock()
-            .expect("native boot")
-            .record_ports(vpnhide_core_rpc::PortsStatus {
-                source,
-                ipv4: report.ipv4,
-                ipv6: report.ipv6,
-                target_count: report.target_count,
-                netd_ready,
-                detail,
-                at_ms: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0),
-            });
+    if projection.is_ok() {
+        runtime.last_attempt = Some(vpnhide_core_rpc::PortsAttempt {
+            source,
+            target_count: report.target_count,
+            netd_ready,
+            detail,
+            at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+        });
     }
     (outcome, report, runtime)
 }
@@ -353,15 +347,32 @@ esac
             };
             let state = load(12);
             let original = fs::read(&journal).unwrap();
+            // The startup scan saw no modules. A newer observation must survive
+            // a completely unrelated firewall publication.
+            let env = crate::native_boot::NativeEnv::from_env(Some(root.join("missing"))).unwrap();
+            state.install_native_boot(crate::native_boot::NativeBoot::no_backend(env, 12));
+            state.publisher.update(|s| {
+                s.backend.observed_freshness = vpnhide_core_rpc::ObservationFreshness::Current;
+                s.backend.installed = vec![vpnhide_core_rpc::NativeBackend::Kpm];
+            });
+            let observation = state.snapshot().backend;
             let first = reapply_ports(&state, PortsSource::Boot, Some(true));
             assert!(first.is_applied_ok() && first.op.is_none());
+            assert_eq!(state.snapshot().backend, observation);
             let initial = state.snapshot().runtime.ports;
             assert!(matches!(initial.ipv4, ApplyState::Applied(_)));
             // netd may have flushed both chains without changing any input.
             fs::remove_file(&marker).unwrap();
             let retry = reapply_ports(&state, PortsSource::BootRetry, None);
             assert!(retry.is_applied_ok() && retry.op.is_none() && marker.exists());
-            assert_eq!(initial, state.snapshot().runtime.ports);
+            assert_eq!(
+                initial.last_attempt.as_ref().unwrap().source,
+                PortsSource::Boot
+            );
+            let retried = state.snapshot().runtime.ports;
+            assert_eq!(initial.ipv4, retried.ipv4);
+            assert_eq!(initial.ipv6, retried.ipv6);
+            assert_eq!(retried.last_attempt.unwrap().source, PortsSource::BootRetry);
             // The delayed pass must resolve the new UID, not replay the first ruleset.
             fs::write(&dump, "package:org.example.boot uid:10222\n").unwrap();
             assert!(reapply_ports(&state, PortsSource::BootRetry, None).is_applied_ok());

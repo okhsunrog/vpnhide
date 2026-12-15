@@ -157,7 +157,6 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
             &boot.obsolete_modules,
             &boot.selection_evidence,
             &boot.selection_conflict,
-            boot.ports.as_ref().map(|ports| (ports.ipv4, ports.ipv6)),
         )
     });
     let runtime = (
@@ -2031,7 +2030,6 @@ mod tests {
                     staged: vec![],
                     kmod: None,
                     zygisk_targets: ZygiskTargets::NotInstalled,
-                    ports: None,
                     obsolete_modules: vec![],
                 }),
                 ..Default::default()
@@ -2228,6 +2226,17 @@ mod tests {
         use vpnhide_core_rpc::{ApplyError, ApplyState};
         let mut snapshot = state().snapshot();
         let before = context_digests(&snapshot);
+        snapshot.runtime.ports.last_attempt = Some(vpnhide_core_rpc::PortsAttempt {
+            source: vpnhide_core_rpc::PortsSource::BootRetry,
+            target_count: 2,
+            netd_ready: None,
+            detail: "same policy".into(),
+            at_ms: 99,
+        });
+        assert_eq!(context_digests(&snapshot), before);
+        snapshot.runtime.ports.ipv6 = ApplyState::Failed(ApplyError::FirewallRejected);
+        assert_ne!(context_digests(&snapshot), before);
+        snapshot.runtime.ports = Default::default();
         snapshot.runtime.native.policy = ApplyState::Applying;
         assert_eq!(context_digests(&snapshot), before);
         snapshot.runtime.native.policy = ApplyState::Applied(crate::runtime::native_id(

@@ -50,6 +50,16 @@ internal data class AutonomousDiagnosticInfo(
     val run: AutonomousRunInfo?,
     val assessment: AutonomousAssessmentInfo?,
     val delivery: Map<String, PolicyDeliveryInfo> = emptyMap(),
+    val portsAttempt: PortsAttemptInfo? = null,
+)
+
+@Serializable
+internal data class PortsAttemptInfo(
+    val source: String,
+    val targetCount: Int,
+    val netdReady: Boolean?,
+    val detail: String,
+    val atMs: Long,
 )
 
 @Serializable
@@ -386,4 +396,8 @@ internal fun AutonomousDiagnosticSnapshot.toDiagnosticInfo(): AutonomousDiagnost
             sources.core.state
                 ?.let { policyDeliveryInfo(it.nativePolicy, it.portsRuntime) }
                 .orEmpty(),
+        portsAttempt =
+            sources.core.state?.portsRuntime?.lastAttempt?.let {
+                PortsAttemptInfo(it.source.name.lowercase(Locale.ROOT), it.targetCount.toInt(), it.netdReady, it.detail, it.atMs.toLong())
+            },
     )

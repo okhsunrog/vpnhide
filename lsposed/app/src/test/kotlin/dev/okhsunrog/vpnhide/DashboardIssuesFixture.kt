@@ -54,7 +54,6 @@ internal abstract class DashboardIssuesFixture {
         staged = staged,
         kmod = null,
         zygiskTargets = zygiskTargets,
-        ports = null,
     )
 
     protected fun facts(

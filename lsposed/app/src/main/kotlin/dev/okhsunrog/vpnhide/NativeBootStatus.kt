@@ -21,7 +21,6 @@ internal data class NativeBootStatus(
     val staged: List<NativeBackendId>,
     val kmod: KmodBootReport?,
     val zygiskTargets: ZygiskTargetsState,
-    val ports: PortsBootStatus?,
     /**
      * Installed 1.x modules core found at its boot scan (core.log has the same line).
      * The Dashboard reads the live root-snapshot list instead; this is the record
@@ -177,25 +176,4 @@ internal sealed interface ZygiskTargetsState {
     data class RetireFailed(
         val detail: String,
     ) : ZygiskTargetsState
-}
-
-@Serializable
-internal enum class PortsBootSource { Boot, BootRetry, Edit }
-
-@Serializable
-internal enum class FamilyOutcome { Confirmed, FailedKnown, Unknown, NotAttempted }
-
-@Serializable
-internal data class PortsBootStatus(
-    val source: PortsBootSource,
-    val ipv4: FamilyOutcome,
-    val ipv6: FamilyOutcome,
-    val targetCount: Int,
-    val netdReady: Boolean?,
-    val detail: String,
-    val atMs: Long,
-) {
-    /** Both families applied (or a family was not needed). */
-    val applied: Boolean
-        get() = listOf(ipv4, ipv6).all { it == FamilyOutcome.Confirmed || it == FamilyOutcome.NotAttempted }
 }

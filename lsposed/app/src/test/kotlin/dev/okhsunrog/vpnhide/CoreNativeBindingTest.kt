@@ -32,7 +32,6 @@ class CoreNativeBindingTest {
                 emptyList(),
                 null,
                 CoreZygiskTargets.NotInstalled,
-                null,
                 listOf("obsolete"),
             )
         val selected = record.toBootStatus()

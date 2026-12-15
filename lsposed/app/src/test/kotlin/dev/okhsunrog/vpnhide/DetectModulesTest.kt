@@ -2,6 +2,11 @@ package dev.okhsunrog.vpnhide
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreApplyError
+import uniffi.vpnhide_core_ffi.CoreApplyState
+import uniffi.vpnhide_core_ffi.CorePortsAttempt
+import uniffi.vpnhide_core_ffi.CorePortsRuntime
+import uniffi.vpnhide_core_ffi.CorePortsSource
 
 class DetectModulesTest {
     @Test
@@ -55,10 +60,10 @@ class DetectModulesTest {
     }
 
     private fun portsApply(
-        ipv4: FamilyOutcome = FamilyOutcome.Confirmed,
-        ipv6: FamilyOutcome = FamilyOutcome.Confirmed,
+        ipv4: CoreApplyState = CoreApplyState.Applied,
+        ipv6: CoreApplyState = CoreApplyState.Applied,
         detail: String = "",
-    ) = PortsBootStatus(PortsBootSource.Boot, ipv4, ipv6, targetCount = 1, netdReady = true, detail = detail, atMs = 1)
+    ) = CorePortsRuntime(ipv4, ipv6, CorePortsAttempt(CorePortsSource.BOOT, 1u, true, detail, 1uL))
 
     @Test
     fun `ports apply problem carries core's boot failure detail`() {
@@ -67,12 +72,12 @@ class DetectModulesTest {
             detectPortsApplyProblem(
                 ports,
                 1,
-                portsApply(ipv4 = FamilyOutcome.FailedKnown, detail = "iptables-restore failed"),
+                portsApply(ipv4 = CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED), detail = "iptables-restore failed"),
                 portsDisabled = false,
             )
 
         assertEquals("iptables-restore failed", problem?.failureDetail)
-        val unknown = detectPortsApplyProblem(ports, 1, portsApply(ipv6 = FamilyOutcome.Unknown), portsDisabled = false)
+        val unknown = detectPortsApplyProblem(ports, 1, portsApply(ipv6 = CoreApplyState.Unknown), portsDisabled = false)
         assertEquals("IPv4 Confirmed, IPv6 Unknown", unknown?.failureDetail)
     }
 
@@ -95,7 +100,12 @@ class DetectModulesTest {
 
         assertEquals(
             null,
-            detectPortsApplyProblem(ports, 1, portsApply(ipv4 = FamilyOutcome.FailedKnown), portsDisabled = true),
+            detectPortsApplyProblem(
+                ports,
+                1,
+                portsApply(ipv4 = CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED)),
+                portsDisabled = true,
+            ),
         )
     }
 

@@ -190,7 +190,7 @@ internal class ConfigCoordinator(
             if (before != null &&
                 (
                     !wasCurrent || before.canonical != after.canonical || before.nativeBoot != after.nativeBoot ||
-                        before.backend != after.backend
+                        before.backend != after.backend || before.portsRuntime != after.portsRuntime
                 )
             ) {
                 invalidateObservations()

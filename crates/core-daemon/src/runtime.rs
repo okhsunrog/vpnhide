@@ -107,7 +107,7 @@ impl PortsProjection {
             rules,
         }
     }
-    pub fn matches(&self, current: PortsRuntime) -> bool {
+    pub fn matches(&self, current: &PortsRuntime) -> bool {
         current.ipv4.matches(&self.ipv4) && current.ipv6.matches(&self.ipv6)
     }
     pub fn apply(&self) -> vpnhide_activator::PortsApplyResult {
@@ -143,6 +143,7 @@ impl PortsProjection {
         PortsRuntime {
             ipv4: family(report.ipv4, self.ipv4),
             ipv6: family(report.ipv6, self.ipv6),
+            last_attempt: None,
         }
     }
 }
@@ -191,7 +192,7 @@ impl RuntimeWatch {
         };
         if config.apps.values().any(|a| a.ports) {
             let netd = netd_identity();
-            let runtime = snapshot.runtime.ports;
+            let runtime = &snapshot.runtime.ports;
             changes.ipv4 = Self::lost(&mut self.v4, runtime.ipv4, netd, || {
                 PortsFamily::Ipv4.observe()
             });
@@ -279,15 +280,16 @@ mod tests {
         runtime.ports = PortsRuntime {
             ipv4: ApplyState::Applied(ports.ipv4),
             ipv6: ApplyState::Applied(ports.ipv6),
+            last_attempt: None,
         };
-        assert!(ports.matches(runtime.ports));
+        assert!(ports.matches(&runtime.ports));
         for (uid, receiver) in [(10102, 8), (10101, 9)] {
             let (next, projected) = project(uid, receiver);
             assert!(!runtime.native.policy.matches(&next));
-            assert!(!projected.matches(runtime.ports));
+            assert!(!projected.matches(&runtime.ports));
         }
         let restarted = Runtime::default();
-        assert!(!ports.matches(restarted.ports));
+        assert!(!ports.matches(&restarted.ports));
         assert!(!restarted.native.policy.matches(&native));
     }
 

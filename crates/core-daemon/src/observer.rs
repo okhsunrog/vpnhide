@@ -122,7 +122,6 @@ mod tests {
             staged: vec![],
             kmod: None,
             zygisk_targets: ZygiskTargets::Retired,
-            ports: None,
             obsolete_modules: vec![],
         };
         let mut current = NativeBackendStatus {

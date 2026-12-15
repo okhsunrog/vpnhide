@@ -156,6 +156,9 @@ impl CoreState {
                         s.native_view.delivery = None;
                         s.backend.applied = None;
                     }
+                    if changes.ipv4 || changes.ipv6 {
+                        s.runtime.ports.last_attempt = None;
+                    }
                     if changes.ipv4 {
                         s.runtime.ports.ipv4 = ApplyState::Unavailable(ApplyError::RulesLost);
                     }
@@ -426,9 +429,9 @@ impl CoreState {
         let had_ports = old.is_some_and(|old| old.apps.values().any(|a| a.ports));
         // An explicit Repair must also restore rules whose loss was not observed.
         let prior = if repair {
-            PortsRuntime::default()
+            &PortsRuntime::default()
         } else {
-            snapshot.runtime.ports
+            &snapshot.runtime.ports
         };
         let refresh_ports =
             refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6 || prior.waiting_for_packages());
@@ -442,12 +445,12 @@ impl CoreState {
             match PortsProjection::project(&next, &inventory) {
                 Ok(projection) if projection.matches(prior) => None,
                 Ok(mut projection) => {
-                    projection.previous = prior;
+                    projection.previous = prior.clone();
                     Some(Ok(projection))
                 }
                 Err(error)
                     if refresh.is_some()
-                        && prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
+                        && *prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
                 {
                     None
                 }
@@ -488,6 +491,7 @@ impl CoreState {
                 s.backend.applied = None;
             }
             if let Some(plan) = &ports {
+                s.runtime.ports.last_attempt = None;
                 if let Ok(projection) = plan {
                     if !prior.ipv4.matches(&projection.ipv4) {
                         s.runtime.ports.ipv4 = ApplyState::Applying;
@@ -510,15 +514,13 @@ impl CoreState {
                 Ok(projection) => {
                     let (_, _, runtime) = crate::ports::deliver(
                         Ok(&projection),
-                        handle.as_ref(),
                         vpnhide_core_rpc::PortsSource::Edit,
                         None,
                     );
-                    self.publish_native_boot(None);
                     runtime
                 }
             };
-            self.publisher.update(|s| s.runtime.ports = status);
+            self.publisher.update(|s| s.runtime.ports = status.clone());
             status
         });
         let native = native.map(|plan| {

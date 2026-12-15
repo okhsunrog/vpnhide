@@ -139,7 +139,6 @@ fn native_none(state: &CoreState, root: &std::path::Path) {
             staged: Vec::new(),
             kmod: None,
             zygisk_targets: ZygiskTargets::NotInstalled,
-            ports: None,
             obsolete_modules: Vec::new(),
         },
     });
@@ -1207,7 +1206,6 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
             staged: Vec::new(),
             kmod: None,
             zygisk_targets: ZygiskTargets::NotInstalled,
-            ports: None,
             obsolete_modules: Vec::new(),
         },
     });

@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema 17, paired APK/Core RPC50 and diagnostic contract13. Historical captures use
+schema 18, paired APK/Core RPC50 and diagnostic contract13. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -47,7 +47,8 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
-| 17 | main (unreleased) | The autonomous snapshot adds `delivery` for `native`, `ports_ipv4` and `ports_ipv6`. Each has a state and optional reason or restart scope. Interpret these with the publication currentness flag. |
+| 18 | main (unreleased) | Ports attempt context is now in the autonomous snapshot's `portsAttempt`. The two family results remain in `delivery`. Native boot metadata no longer repeats the Ports attempt. |
+| 17 | development | The autonomous snapshot adds `delivery` for `native`, `ports_ipv4` and `ports_ipv6`. Each has a state and optional reason or restart scope. Interpret these with the publication currentness flag. |
 | 16 | main (unreleased) | `nativeStatus.delivery.operation` can be absent for direct field Saves. The delivery belongs to the current worker. A durable receipt is no longer required. |
 | 15 | main (unreleased) | Diagnostic coverage follows backend and platform applicability, including out-of-scope observations. |
 | 14 | main (unreleased) | `assessment.checks` records the outcome and reason per check, including Android access denial as an observation. `assessment.verdict` is computed from the rows. `assessment.failure` carries the typed stage and cause of an interruption. |

@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vpnhide_activator::{CoreKpm, KmodLoadFailure, KpmLiveCheck, KpmLoadFailure, KpmRuntimeProbe};
 use vpnhide_core_rpc::{
     KmodBootReport, MAX_DMESG_TAIL, NativeBackend, NativeBootOutcome, NativeBootStatus,
-    PortsStatus, SelectionMode, ZygiskTargets,
+    SelectionMode, ZygiskTargets,
 };
 
 use crate::alog;
@@ -662,7 +662,6 @@ impl NativeBoot {
                 staged: Vec::new(),
                 kmod: None,
                 zygisk_targets: ZygiskTargets::Pending,
-                ports: None,
                 obsolete_modules: Vec::new(),
             },
             env,
@@ -868,7 +867,6 @@ impl NativeBoot {
                 staged: ordered(facts.staged.iter().copied()),
                 kmod: kmod_report,
                 zygisk_targets: ZygiskTargets::NotInstalled,
-                ports: None,
                 obsolete_modules: env
                     .modules
                     .as_deref()
@@ -959,11 +957,6 @@ impl NativeBoot {
             backend: selection.backend,
             report,
         };
-        self.status.updated_at_ms = now_ms();
-    }
-
-    pub fn record_ports(&mut self, ports: PortsStatus) {
-        self.status.ports = Some(ports);
         self.status.updated_at_ms = now_ms();
     }
 

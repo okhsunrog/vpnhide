@@ -1,12 +1,10 @@
 package dev.okhsunrog.vpnhide
 
 import kotlinx.serialization.json.Json
-import uniffi.vpnhide_core_ffi.CoreFamilyApplyOutcome
 import uniffi.vpnhide_core_ffi.CoreNativeBackend
 import uniffi.vpnhide_core_ffi.CoreNativeBootOutcome
 import uniffi.vpnhide_core_ffi.CoreNativeBootStatus
 import uniffi.vpnhide_core_ffi.CoreNativeCapacityReport
-import uniffi.vpnhide_core_ffi.CorePortsSource
 import uniffi.vpnhide_core_ffi.CoreSelectionMode
 import uniffi.vpnhide_core_ffi.CoreZygiskTargets
 import uniffi.vpnhide_core_ffi.nativeSelectionEvidenceJson
@@ -32,17 +30,6 @@ internal fun CoreNativeBootStatus.toBootStatus(): NativeBootStatus =
         staged.map { it.toBackend() },
         kmod?.let { KmodBootReport(it.kprobes, it.kretprobes, it.gkiVariant, it.version, it.uname) },
         zygiskTargets.toTargets(),
-        ports?.let {
-            PortsBootStatus(
-                it.source.toSource(),
-                it.ipv4.toFamily(),
-                it.ipv6.toFamily(),
-                it.targetCount.toInt(),
-                it.netdReady,
-                it.detail,
-                it.atMs.toLong(),
-            )
-        },
         obsoleteModules,
         selectionEvidence?.let { Json.parseToJsonElement(nativeSelectionEvidenceJson(it)) },
         selectionConflict?.let { Json.parseToJsonElement(nativeSelectionEvidenceJson(it)) },
@@ -132,19 +119,4 @@ private fun CoreSelectionMode.toMode(): NativeSelectionMode =
         CoreSelectionMode.ADOPTED -> NativeSelectionMode.Adopted
         CoreSelectionMode.LOADED -> NativeSelectionMode.Loaded
         CoreSelectionMode.AUTHORIZED -> NativeSelectionMode.Authorized
-    }
-
-private fun CorePortsSource.toSource(): PortsBootSource =
-    when (this) {
-        CorePortsSource.BOOT -> PortsBootSource.Boot
-        CorePortsSource.BOOT_RETRY -> PortsBootSource.BootRetry
-        CorePortsSource.EDIT -> PortsBootSource.Edit
-    }
-
-private fun CoreFamilyApplyOutcome.toFamily(): FamilyOutcome =
-    when (this) {
-        CoreFamilyApplyOutcome.CONFIRMED -> FamilyOutcome.Confirmed
-        CoreFamilyApplyOutcome.FAILED_KNOWN -> FamilyOutcome.FailedKnown
-        CoreFamilyApplyOutcome.UNKNOWN -> FamilyOutcome.Unknown
-        CoreFamilyApplyOutcome.NOT_ATTEMPTED -> FamilyOutcome.NotAttempted
     }
