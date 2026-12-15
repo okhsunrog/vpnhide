@@ -157,6 +157,19 @@ Ports delivery. It does not measure flash wear or Android latency.
 | 100 | 11,801,858 | 12,898–12,899 |
 | 500 | 57,576,203 | 63,298–63,299 |
 
+### Batch editing cost
+
+The [field reducer](../crates/core-rpc/src/config_edit.rs) copies the original
+configuration once for a batch. It then applies fields in order to the private
+candidate. The writer validates the result before publishing anything.
+
+A host microbenchmark compared the reducer in `4bc72e96` with that change
+in one Rust binary at optimization level 1. Start with N Java-only packages
+and set Hidden on each in a single batch. Check equal outputs before timing.
+Median time per batch over 11 samples, including dropping the result, was
+2.53 ms versus 0.091 ms for 100 packages and 57.88 ms versus 0.551 ms for 500.
+This excludes RPC, storage, UID lookup and delivery.
+
 ## Process and storage lifecycle
 
 The manager starts `service.sh`. The [supervisor](../crates/core-daemon/src/service.rs)

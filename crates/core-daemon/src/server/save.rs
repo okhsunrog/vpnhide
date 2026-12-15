@@ -82,21 +82,20 @@ impl CoreState {
         if !vpnhide_core_rpc::recovery::allows_save(&snapshot) {
             return Err(SubmitError::Busy.into());
         }
-        let (current, revision) = {
+        let debug = self.debug_lease_held();
+        let (next, revision, changed) = {
             let store = self.engine.store.lock().expect("config mutex");
             store.edits.check(base, store.config_revision, &edit)?;
-            (
-                store.config.clone().ok_or(SubmitError::Unavailable)?,
-                store.config_revision,
-            )
+            let current = store.config.as_ref().ok_or(SubmitError::Unavailable)?;
+            let mut next = apply_canonical_edit(current, &edit);
+            if debug {
+                next.debug = true;
+            }
+            let changed = *current != next;
+            (next, store.config_revision, changed)
         };
-        let mut next = apply_canonical_edit(&current, &edit);
-        if self.debug_lease_held() {
-            next.debug = true;
-        }
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
-        let changed = current != next;
         self.reconcile(next, revision, Reconcile::Save(changed.then_some(&edit)))
     }
 
@@ -480,7 +479,7 @@ impl CoreState {
         }
         self.publisher.update(|s| {
             if commit.is_some() {
-                s.config = Some(next.clone());
+                s.config = Some(next);
                 s.config_revision = revision;
             }
             if native.is_some() {

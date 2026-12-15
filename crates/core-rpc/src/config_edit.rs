@@ -18,14 +18,24 @@ pub fn has_any_role(app: &AppConfig) -> bool {
 
 /// Apply one typed edit to a config, returning the new config. Pure.
 pub fn apply_canonical_edit(config: &CanonicalConfig, edit: &ConfigEdit) -> CanonicalConfig {
+    if let ConfigEdit::Replace { config } = edit {
+        return config.clone();
+    }
     let mut next = config.clone();
+    apply_in_place(&mut next, edit);
+    next
+}
+
+/// Mutate only this request's private candidate. A batch never clones the
+/// whole configuration for each field or exposes a partial change.
+fn apply_in_place(next: &mut CanonicalConfig, edit: &ConfigEdit) {
     match edit {
         ConfigEdit::Batch { edits } => {
             for edit in edits {
-                next = apply_canonical_edit(&next, edit);
+                apply_in_place(next, edit);
             }
         }
-        ConfigEdit::Toggle { field, enabled } => apply_toggle(&mut next, *field, *enabled),
+        ConfigEdit::Toggle { field, enabled } => apply_toggle(next, *field, *enabled),
         ConfigEdit::SettingSet { field, values } => match field {
             ConfigSetField::OptionalFeatures => next.settings.optional_features = values.clone(),
             ConfigSetField::AutoHideExcludedPackages => {
@@ -36,8 +46,11 @@ pub fn apply_canonical_edit(config: &CanonicalConfig, edit: &ConfigEdit) -> Cano
             }
         },
         ConfigEdit::App { pkg, field, value } => {
-            let base = next.apps.get(pkg).cloned().unwrap_or_default();
-            let merged = merge_app(&base, value, *field);
+            let merged = merge_app(
+                next.apps.get(pkg).unwrap_or(&AppConfig::default()),
+                value,
+                *field,
+            );
             if has_any_role(&merged) {
                 next.apps.insert(pkg.clone(), merged);
             } else {
@@ -47,10 +60,9 @@ pub fn apply_canonical_edit(config: &CanonicalConfig, edit: &ConfigEdit) -> Cano
         ConfigEdit::RemoveApp { pkg } => {
             next.apps.remove(pkg);
         }
-        ConfigEdit::Replace { config } => next = config.clone(),
+        ConfigEdit::Replace { config } => next.clone_from(config),
         ConfigEdit::RepairActivation => {}
     }
-    next
 }
 
 fn apply_toggle(config: &mut CanonicalConfig, field: ConfigToggle, enabled: bool) {
@@ -318,6 +330,45 @@ mod tests {
             },
         );
         assert_eq!(edited, replacement);
+    }
+
+    #[test]
+    fn batch_merges_each_field_against_the_previous_one_and_leaves_the_input_untouched() {
+        let mut current = empty();
+        current.apps.insert("com.keep".into(), app_with(true));
+        current.apps.insert("com.edit".into(), app_with(true));
+        let original = current.clone();
+        let edits = vec![
+            ConfigEdit::RemoveApp {
+                pkg: "com.edit".into(),
+            },
+            ConfigEdit::App {
+                pkg: "com.edit".into(),
+                field: ConfigAppField::Java,
+                value: AppConfig {
+                    java: true,
+                    ..Default::default()
+                },
+            },
+            ConfigEdit::App {
+                pkg: "com.edit".into(),
+                field: ConfigAppField::Ports,
+                value: AppConfig {
+                    ports: true,
+                    ..Default::default()
+                },
+            },
+            ConfigEdit::Toggle {
+                field: ConfigToggle::DebugSwitch,
+                enabled: true,
+            },
+        ];
+        let next = apply_canonical_edit(&current, &ConfigEdit::Batch { edits });
+        assert_eq!(current, original);
+        assert!(next.debug_switch);
+        assert_eq!(next.apps["com.keep"], original.apps["com.keep"]);
+        let edited = &next.apps["com.edit"];
+        assert!(edited.java && edited.ports && !edited.native.enabled);
     }
 
     #[test]
