@@ -80,20 +80,12 @@ impl CoreState {
             || self
                 .native_handle()
                 .is_some_and(|native| native.lock().expect("native boot").selected().is_none());
-        self.execute_edit_opts(
+        self.execute_durable(
             op,
             base,
-            &edit,
-            SubmitOptions {
-                plan: persist_only.then_some(PlanKind::PersistOnly),
-                ..Default::default()
-            },
-            CommandSpec {
-                intent: journal::CommandIntent::PrepareSelfTargets,
-                admitted,
-                maintenance: prepared.map(|p| p.plan),
-                ..Default::default()
-            },
+            DurableAction::PrepareSelfTargets { edit, persist_only },
+            prepared.map(|p| p.plan),
+            admitted,
         )
     }
 }

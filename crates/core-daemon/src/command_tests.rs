@@ -1291,10 +1291,7 @@ fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
     ];
     for expired in [false, true] {
         for bits in 0..32 {
-            for (kind, resource) in [
-                (operation::PlanKind::NativeOnly, ConfigPhase::Native),
-                (operation::PlanKind::PortsOnly, ConfigPhase::Ports),
-            ] {
+            for resource in [ConfigPhase::Native, ConfigPhase::Ports] {
                 let root = tempfile::tempdir().unwrap();
                 let config = CanonicalConfig::default();
                 crate::config_file::write_atomic(&root.path().join("config.json"), &config)
@@ -1335,7 +1332,7 @@ fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
                 assert_eq!(
                     report.op.is_some(),
                     allowed && resource == ConfigPhase::Native,
-                    "bits={bits}, expired={expired}, {kind:?}: {report:?}"
+                    "bits={bits}, expired={expired}, {resource:?}: {report:?}"
                 );
                 if !allowed {
                     assert_eq!(report.status, crate::boot::BootApplyStatus::HeldUnknown);
@@ -2085,12 +2082,12 @@ fn missing_config_revocation_repair_recovers_a_durable_completion_without_new_po
             // Paired admission/intent + revocation completion are durable;
             // fail only final operation settlement, after the effect's own receipt.
             journal::fail_write(3, false);
-            state.execute_edit_opts(
+            state.execute_durable(
                 op,
                 BaseRef { revision: 7 },
-                &ConfigEdit::RepairActivation,
-                SubmitOptions::default(),
-                CommandSpec::default(),
+                DurableAction::Repair,
+                None,
+                None,
             )
         })
         .unwrap()
@@ -2247,12 +2244,12 @@ fn narrow_repair_first_write_and_completion_faults_leave_no_orphan_hold_even_at_
         let result = state
             .call_writer(move |state| {
                 journal::fail_write(fail, false);
-                state.execute_edit_opts(
+                state.execute_durable(
                     op,
                     BaseRef { revision: 0 },
-                    &ConfigEdit::RepairActivation,
-                    SubmitOptions::default(),
-                    CommandSpec::default(),
+                    DurableAction::Repair,
+                    None,
+                    None,
                 )
             })
             .unwrap();

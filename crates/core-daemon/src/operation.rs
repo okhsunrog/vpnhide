@@ -27,54 +27,6 @@ pub trait PhaseHook {
     fn after(&mut self, phase: ConfigPhase, outcome: PhaseOutcome) -> Result<(), PhaseOutcome>;
 }
 
-/// What an admitted edit needs to run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlanKind {
-    /// Durable config only (no native control node, or config unchanged).
-    PersistOnly,
-    /// Persist then activate (config changed and a control node is configured).
-    PersistThenNative,
-    /// Persist then Ports (config changed, Ports opted in, no native node).
-    PersistThenPorts,
-    /// Persist, Native, then Ports.
-    PersistThenNativeThenPorts,
-    /// Activation repair: re-apply native policy without rewriting canonical config.
-    NativeOnly,
-    /// Ports-only repair / re-apply without rewriting canonical config.
-    PortsOnly,
-    /// Repair with both Native and Ports (no Persist).
-    NativeThenPorts,
-}
-
-/// The phase plan for an edit, in [`ConfigPhase`] order.
-/// These common plans compose desired-state persistence and independent runtime
-/// resources. Command admission adds coupled Secret/Cleanup dependencies.
-pub fn plan_for(native: bool) -> Vec<ConfigPhase> {
-    plan_kind(if native {
-        PlanKind::PersistThenNative
-    } else {
-        PlanKind::PersistOnly
-    })
-}
-
-pub fn plan_kind(kind: PlanKind) -> Vec<ConfigPhase> {
-    match kind {
-        PlanKind::PersistOnly => vec![ConfigPhase::Persist],
-        PlanKind::PersistThenNative => vec![ConfigPhase::Persist, ConfigPhase::Native],
-        PlanKind::PersistThenPorts => vec![ConfigPhase::Persist, ConfigPhase::Ports],
-        PlanKind::PersistThenNativeThenPorts => {
-            vec![
-                ConfigPhase::Persist,
-                ConfigPhase::Native,
-                ConfigPhase::Ports,
-            ]
-        }
-        PlanKind::NativeOnly => vec![ConfigPhase::Native],
-        PlanKind::PortsOnly => vec![ConfigPhase::Ports],
-        PlanKind::NativeThenPorts => vec![ConfigPhase::Native, ConfigPhase::Ports],
-    }
-}
-
 /// What running a plan produced: the per-phase record, the settled outcome, and whether the
 /// candidate was durably persisted (so the caller commits it into the in-memory store).
 pub struct PlanOutcome {
@@ -172,7 +124,7 @@ pub fn run_plan_hooked(
 /// command for one of these operations.
 pub struct RealPhaseRunner {
     pub effect_paths: Option<crate::effects::EffectPaths>,
-    pub effects: Vec<(ConfigPhase, vpnhide_core_rpc::RootEffect)>,
+    pub(crate) effect: Option<(ConfigPhase, vpnhide_core_rpc::RootEffect)>,
     pub maintenance: Option<crate::maintenance::MaintenancePlan>,
     maintenance_report: std::cell::RefCell<Option<crate::maintenance::MaintenanceReport>>,
     pub reset_config: bool,
@@ -219,7 +171,7 @@ impl RealPhaseRunner {
     ) -> Self {
         Self {
             effect_paths: None,
-            effects: Vec::new(),
+            effect: None,
             maintenance: None,
             maintenance_report: std::cell::RefCell::new(None),
             reset_config: false,
@@ -610,7 +562,7 @@ impl PhaseRunner for RealPhaseRunner {
                 let Some(paths) = &self.effect_paths else {
                     return PhaseOutcome::FailedKnown;
                 };
-                let Some((_, effect)) = self.effects.iter().find(|(p, _)| *p == phase) else {
+                let Some((_, effect)) = self.effect.as_ref().filter(|(p, _)| *p == phase) else {
                     return PhaseOutcome::NotAttempted;
                 };
                 let result = match effect {
@@ -881,26 +833,6 @@ mod tests {
         assert_eq!(
             real.run(ConfigPhase::Native, &CanonicalConfig::default()),
             PhaseOutcome::NotAttempted,
-        );
-    }
-
-    #[test]
-    fn persist_then_ports_plan_includes_ports() {
-        assert_eq!(
-            plan_kind(PlanKind::PersistThenPorts),
-            vec![ConfigPhase::Persist, ConfigPhase::Ports]
-        );
-        assert_eq!(
-            plan_kind(PlanKind::PersistThenNativeThenPorts),
-            vec![
-                ConfigPhase::Persist,
-                ConfigPhase::Native,
-                ConfigPhase::Ports
-            ]
-        );
-        assert_eq!(
-            plan_kind(PlanKind::NativeThenPorts),
-            vec![ConfigPhase::Native, ConfigPhase::Ports]
         );
     }
 

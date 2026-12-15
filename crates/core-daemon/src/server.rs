@@ -26,10 +26,12 @@ use crate::boot_time::{BootDeadline, BootInstant};
 use crate::config_edit::{self, apply_canonical_edit};
 use crate::config_file;
 use crate::journal::{self, Journal, JournalEntry};
-use crate::operation::{self, PhaseHook, PlanKind, RealPhaseRunner};
+use crate::operation::{self, PhaseHook, RealPhaseRunner};
 use crate::publisher::Publisher;
 pub(crate) mod backend_choice;
 mod core_maintenance;
+mod durable;
+use durable::{CaptureChange, DurableAction};
 mod install_continuity;
 pub(crate) mod projection_boot;
 mod revocation;
@@ -90,30 +92,6 @@ impl LiveLease {
     }
 }
 
-struct CommandSpec {
-    admitted: Option<crate::command_engine::AdmissionReply>,
-    intent: journal::CommandIntent,
-    effect: Option<(ConfigPhase, RootEffect)>,
-    plan: Option<Vec<ConfigPhase>>,
-    maintenance: Option<crate::maintenance::MaintenancePlan>,
-    reset: bool,
-    lease: bool,
-}
-
-impl Default for CommandSpec {
-    fn default() -> Self {
-        Self {
-            admitted: None,
-            intent: journal::CommandIntent::Edit,
-            effect: None,
-            plan: None,
-            maintenance: None,
-            reset: false,
-            lease: false,
-        }
-    }
-}
-
 /// The core's owned state: the published-state store plus the authoritative config.
 pub struct CoreState {
     pub publisher: Publisher,
@@ -160,13 +138,6 @@ pub struct CoreState {
     logcat: crate::logcat_session::Recorder,
     // Drop singleton ownership last, after every stateful owner.
     instance_guard: std::sync::OnceLock<crate::instance::InstanceGuard>,
-}
-
-/// Private plan selection for specialized commands only.
-#[derive(Debug, Clone, Copy, Default)]
-struct SubmitOptions {
-    plan: Option<PlanKind>,
-    automatic_repair: bool,
 }
 
 impl CoreState {
@@ -442,11 +413,7 @@ impl CoreState {
         let current_base = original_base.unwrap_or_else(|| BaseRef {
             revision: self.config_revision(),
         });
-        let remember_edit = |enabled| ConfigEdit::Toggle {
-            field: vpnhide_core_rpc::ConfigToggle::RememberSuperkey,
-            enabled,
-        };
-        let (base, edit, mut spec) = match command {
+        let (base, action) = match command {
             CoreCommand::StageCoreReplacement { .. } => {
                 return Err(SubmitError::Rejected {
                     reason: "replacement_preparation_required".into(),
@@ -465,9 +432,7 @@ impl CoreState {
             CoreCommand::PrepareSelfTargets { base } => {
                 return self.execute_self_targets(op, base, maintenance, false, admitted);
             }
-            CoreCommand::Repair { base } => {
-                (base, ConfigEdit::RepairActivation, CommandSpec::default())
-            }
+            CoreCommand::Repair { base } => (base, DurableAction::Repair),
             CoreCommand::SetSuperkey {
                 base,
                 remember,
@@ -482,37 +447,18 @@ impl CoreState {
                         reason: "invalid superkey".into(),
                     });
                 }
-                (
-                    base,
-                    remember_edit(remember),
-                    CommandSpec {
-                        intent: journal::CommandIntent::SetSuperkey { remember },
-                        effect: Some((ConfigPhase::Secret, RootEffect::SetSuperkey { superkey })),
-                        ..Default::default()
-                    },
-                )
+                (base, DurableAction::SetSuperkey { remember, superkey })
             }
-            CoreCommand::ClearSuperkey { base } => (
-                base,
-                remember_edit(false),
-                CommandSpec {
-                    intent: journal::CommandIntent::ClearSuperkey,
-                    effect: Some((ConfigPhase::Secret, RootEffect::ClearSuperkey)),
-                    ..Default::default()
-                },
-            ),
+            CoreCommand::ClearSuperkey { base } => (base, DurableAction::ClearSuperkey),
             CoreCommand::Import {
                 base,
                 config,
                 cleanup_legacy,
             } => (
                 base,
-                ConfigEdit::Replace { config },
-                CommandSpec {
-                    intent: journal::CommandIntent::Import { cleanup_legacy },
-                    effect: cleanup_legacy
-                        .then_some((ConfigPhase::Cleanup, RootEffect::DeleteLegacyConfig)),
-                    ..Default::default()
+                DurableAction::Import {
+                    config,
+                    cleanup_legacy,
                 },
             ),
             CoreCommand::MigrateLegacy { base, mode } => {
@@ -554,66 +500,23 @@ impl CoreState {
                     mode,
                     vpnhide_migration_policy::APP_PACKAGE,
                 );
-                (
-                    base,
-                    ConfigEdit::Replace { config },
-                    CommandSpec {
-                        intent: journal::CommandIntent::MigrateLegacy { mode },
-                        effect: Some((ConfigPhase::Cleanup, RootEffect::DeleteLegacyConfig)),
-                        ..Default::default()
-                    },
-                )
+                (base, DurableAction::MigrateLegacy { config, mode })
             }
-            CoreCommand::CleanupLegacy => (
-                current_base,
-                ConfigEdit::RepairActivation,
-                CommandSpec {
-                    intent: journal::CommandIntent::CleanupLegacy,
-                    effect: Some((ConfigPhase::Cleanup, RootEffect::DeleteLegacyConfig)),
-                    plan: Some(vec![ConfigPhase::Cleanup]),
-                    ..Default::default()
-                },
-            ),
+            CoreCommand::CleanupLegacy => (current_base, DurableAction::CleanupLegacy),
             CoreCommand::FullReset => {
                 if self.logcat.is_active() || self.debug_lease_held() {
                     return Err(SubmitError::Busy);
                 }
-                (
-                    current_base,
-                    ConfigEdit::Replace {
-                        config: CanonicalConfig::default(),
-                    },
-                    CommandSpec {
-                        intent: journal::CommandIntent::FullReset,
-                        effect: Some((ConfigPhase::Cleanup, RootEffect::FullReset)),
-                        plan: Some(
-                            std::iter::once(ConfigPhase::Persist)
-                                .chain(self.native_enabled().then_some(ConfigPhase::Native))
-                                .chain(self.ports_enabled().then_some(ConfigPhase::Ports))
-                                .chain(std::iter::once(ConfigPhase::Cleanup))
-                                .collect(),
-                        ),
-                        maintenance: None,
-                        reset: true,
-                        lease: false,
-                        admitted: None,
-                    },
-                )
+                (current_base, DurableAction::FullReset)
             }
         };
-        if let Some(prepared) = maintenance.as_mut() {
-            if let ConfigEdit::Replace { config } = &edit {
-                prepared.bind_replacement(config);
-            }
-            spec.maintenance = Some(prepared.plan.clone());
+        if let Some(prepared) = maintenance.as_mut()
+            && let DurableAction::Import { config, .. }
+            | DurableAction::MigrateLegacy { config, .. } = &action
+        {
+            prepared.bind_replacement(config);
         }
-        if spec.effect.is_some() && self.effect_paths.read().expect("effect paths").is_none() {
-            return Err(SubmitError::Rejected {
-                reason: "root effects disabled".into(),
-            });
-        }
-        spec.admitted = admitted;
-        self.execute_edit_opts(op, base, &edit, SubmitOptions::default(), spec)
+        self.execute_durable(op, base, action, maintenance.map(|p| p.plan), admitted)
     }
 
     fn publish_progress(&self, journal: &Journal) {
@@ -1088,30 +991,22 @@ impl CoreState {
             self.persist_store(&store)?;
             op
         };
-        self.execute_edit_opts(
+        let change = if retrying_apply {
+            CaptureChange::RetryRestore
+        } else {
+            CaptureChange::Restore
+        };
+        self.execute_durable(
             op,
             BaseRef {
                 revision: self.config_revision(),
             },
-            &ConfigEdit::Toggle {
-                field: vpnhide_core_rpc::ConfigToggle::Debug,
+            DurableAction::Capture {
                 enabled: target,
+                change,
             },
-            SubmitOptions {
-                plan: retrying_apply.then_some(
-                    match (self.native_enabled(), self.ports_enabled()) {
-                        (true, true) => PlanKind::PersistThenNativeThenPorts,
-                        (true, false) => PlanKind::PersistThenNative,
-                        (false, true) => PlanKind::PersistThenPorts,
-                        (false, false) => PlanKind::PersistOnly,
-                    },
-                ),
-                ..SubmitOptions::default()
-            },
-            CommandSpec {
-                lease: true,
-                ..Default::default()
-            },
+            None,
+            None,
         )?;
         let mut store = self.engine.store.lock().expect("config mutex").clone();
         if store
@@ -1147,28 +1042,17 @@ impl CoreState {
         let Ok(op) = self.issue_operation_id_direct() else {
             return false;
         };
-        let edit = ConfigEdit::Toggle {
-            field: vpnhide_core_rpc::ConfigToggle::Debug,
-            enabled,
-        };
-        let result = self.execute_edit_opts(
+        let result = self.execute_durable(
             op,
             BaseRef {
                 revision: self.config_revision(),
             },
-            &edit,
-            SubmitOptions {
-                plan: Some(if self.native_enabled() {
-                    PlanKind::PersistThenNative
-                } else {
-                    PlanKind::PersistOnly
-                }),
-                ..Default::default()
+            DurableAction::Capture {
+                enabled,
+                change: CaptureChange::Acquire,
             },
-            CommandSpec {
-                lease: true,
-                ..Default::default()
-            },
+            None,
+            None,
         );
         result.is_ok()
             && self
@@ -1419,16 +1303,7 @@ impl CoreState {
         base: BaseRef,
     ) -> Result<Accepted, SubmitError> {
         self.call_writer(move |state| {
-            state.execute_edit_opts(
-                op,
-                base,
-                &ConfigEdit::RepairActivation,
-                SubmitOptions {
-                    plan: Some(PlanKind::NativeOnly),
-                    automatic_repair: true,
-                },
-                CommandSpec::default(),
-            )
+            state.execute_durable(op, base, DurableAction::DeliverNative, None, None)
         })?
     }
 
@@ -2045,14 +1920,26 @@ impl CoreState {
 
     /// Execute a specialized command's private persistence and delivery plan.
     /// Ordinary field Saves never enter this path.
-    fn execute_edit_opts(
+    fn execute_durable(
         &self,
         op: OperationId,
         base: BaseRef,
-        edit: &ConfigEdit,
-        options: SubmitOptions,
-        mut spec: CommandSpec,
+        mut action: DurableAction,
+        maintenance: Option<crate::maintenance::MaintenancePlan>,
+        mut admitted: Option<crate::command_engine::AdmissionReply>,
     ) -> Result<Accepted, SubmitError> {
+        let effect = action.take_effect();
+        let effect_paths = self.effect_paths.read().expect("effect paths").clone();
+        if effect.is_some() && effect_paths.is_none() {
+            return Err(SubmitError::Rejected {
+                reason: "root effects disabled".into(),
+            });
+        }
+        let intent = action.intent();
+        let edit = &action.take_edit();
+        let lease = matches!(action, DurableAction::Capture { .. });
+        let reset = matches!(action, DurableAction::FullReset);
+        let automatic = matches!(action, DurableAction::DeliverNative);
         if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
             return Err(SubmitError::Unavailable);
         }
@@ -2063,7 +1950,7 @@ impl CoreState {
             // No secret or secret verifier is durable. Repeating a secret-bearing
             // request cannot establish payload identity; recover it by querying
             // the original receipt rather than claiming the new secret matched.
-            if matches!(spec.intent, journal::CommandIntent::SetSuperkey { .. }) {
+            if matches!(intent, journal::CommandIntent::SetSuperkey { .. }) {
                 return Err(SubmitError::IdReused);
             }
             return if previous.base == base
@@ -2072,7 +1959,7 @@ impl CoreState {
                     .command
                     .as_ref()
                     .unwrap_or(&journal::CommandIntent::Edit)
-                    == &spec.intent
+                    == &intent
             {
                 Ok(Accepted { op })
             } else {
@@ -2092,7 +1979,7 @@ impl CoreState {
         use vpnhide_core_rpc::recovery::RecoveryAction;
         let guard = store.journal.maintenance_guard();
         let repair = matches!(edit, ConfigEdit::RepairActivation);
-        let recovery_action = match spec.intent {
+        let recovery_action = match intent {
             journal::CommandIntent::SetSuperkey { .. } => Some(RecoveryAction::SetSuperkey),
             journal::CommandIntent::ClearSuperkey => Some(RecoveryAction::ClearSuperkey),
             journal::CommandIntent::FullReset => Some(RecoveryAction::FullReset),
@@ -2106,35 +1993,35 @@ impl CoreState {
             == vpnhide_core_rpc::recovery::MaintenanceGuard::NativeUncertain
             && !held.contains(&ConfigPhase::Persist)
             && !held.contains(&ConfigPhase::Cleanup)
-            && spec.intent == journal::CommandIntent::PrepareSelfTargets
-            && options.plan == Some(PlanKind::PersistOnly);
+            && matches!(
+                action,
+                DurableAction::PrepareSelfTargets {
+                    persist_only: true,
+                    ..
+                }
+            );
         if !independent_boot
             && (guard.blocks_runtime()
                 || recovery_action.is_some_and(|action| guard.blocks(action)))
         {
             return Err(SubmitError::Busy);
         }
-        if repair
-            && spec.intent == journal::CommandIntent::Edit
-            && !options.automatic_repair
+        if matches!(action, DurableAction::Repair)
             && store.config.is_none()
             && store.journal.revocation_uncertain()
         {
-            return self.execute_revocation_repair(op, base, spec.admitted.take(), store);
+            return self.execute_revocation_repair(op, base, admitted.take(), store);
         }
         if recovery_action
             .is_some_and(|action| !vpnhide_core_rpc::recovery::permits_held(action, &held))
         {
             return Err(SubmitError::Unavailable);
         }
-        if options.automatic_repair
-            && (!repair
-                || options.plan != Some(PlanKind::NativeOnly)
-                || !vpnhide_core_rpc::recovery::permits_boot_phase(ConfigPhase::Native, &held))
+        if automatic && !vpnhide_core_rpc::recovery::permits_boot_phase(ConfigPhase::Native, &held)
         {
             return Err(SubmitError::Unavailable);
         }
-        let persist_readback = if repair || spec.lease {
+        let persist_readback = if repair || lease {
             self.reconcile_held_persist(&mut store)?
         } else {
             false
@@ -2153,7 +2040,7 @@ impl CoreState {
                 .iter()
                 .all(|entry| entry.held_phases().is_empty());
         if store.journal.has_unknown()
-            && !spec.lease
+            && !lease
             && !repair
             && recovery_action.is_none()
             && !bootstrap_with_startup_hold
@@ -2169,7 +2056,7 @@ impl CoreState {
             None => match edit {
                 ConfigEdit::Replace { .. } => CanonicalConfig::default(),
                 ConfigEdit::RepairActivation
-                    if matches!(spec.intent, journal::CommandIntent::CleanupLegacy) =>
+                    if matches!(intent, journal::CommandIntent::CleanupLegacy) =>
                 {
                     CanonicalConfig::default()
                 }
@@ -2177,7 +2064,6 @@ impl CoreState {
                 _ => return Err(SubmitError::Unavailable),
             },
         };
-        let repair = matches!(edit, ConfigEdit::RepairActivation);
         let mut next = apply_canonical_edit(&current, edit);
         // A logcat session's lease keeps debug logging on whatever the edit says (v9).
         if !repair && self.debug_lease_held() {
@@ -2185,7 +2071,7 @@ impl CoreState {
         }
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
-        let changed = if spec.reset {
+        let changed = if reset {
             // Reset is also a canonical generation fence, including a prior
             // uncertain bootstrap that memory could not confirm.
             true
@@ -2193,47 +2079,15 @@ impl CoreState {
             store.config.as_ref() != Some(&next)
         };
 
-        // Run the operation's phase plan. The runner performs the durable write (Persist) and,
-        // when a control node is configured, delivers the native wire (Native). Repair skips
-        // Persist and only activates. Blocking IO under the lock serializes writers; the RPC
-        // layer detaches via spawn_blocking so connection loss cannot cancel ownership.
-        let native = self.kmod_ctl_path.is_some();
-        let ports = self.ports_enabled;
-        let kind = if repair {
-            match (native, ports) {
-                (true, true) => PlanKind::NativeThenPorts,
-                (true, false) => PlanKind::NativeOnly,
-                (false, true) => PlanKind::PortsOnly,
-                (false, false) => PlanKind::PersistOnly,
-            }
-        } else if changed || matches!(spec.effect, Some((ConfigPhase::Secret, _))) {
-            match (native, ports) {
-                (true, true) => PlanKind::PersistThenNativeThenPorts,
-                (true, false) => PlanKind::PersistThenNative,
-                (false, true) => PlanKind::PersistThenPorts,
-                (false, false) => PlanKind::PersistOnly,
-            }
-        } else {
-            PlanKind::PersistOnly
-        };
-        let kind = options.plan.unwrap_or(kind);
-        let mut plan = operation::plan_kind(kind);
-        if persist_readback && !plan.contains(&ConfigPhase::Persist) {
-            plan.insert(0, ConfigPhase::Persist);
-        }
-        if let Some(forced) = &spec.plan {
-            plan = forced.clone();
-        } else if let Some((phase, _)) = &spec.effect {
-            if *phase == ConfigPhase::Cleanup {
-                plan.push(*phase);
-            } else {
-                let index = usize::from(plan.first() == Some(&ConfigPhase::Persist));
-                plan.insert(index, *phase);
-            }
-        }
+        let plan = action.phases(
+            self.native_enabled(),
+            self.ports_enabled(),
+            changed,
+            persist_readback,
+        );
         let native_wire = if changed
             && !repair
-            && !matches!(spec.effect, Some((ConfigPhase::Secret, _)))
+            && !matches!(effect, Some((ConfigPhase::Secret, _)))
             && plan.contains(&ConfigPhase::Native)
         {
             self.admit_native_capacity(&next)?
@@ -2251,7 +2105,7 @@ impl CoreState {
         let mut runner = RealPhaseRunner::new_with_ports(
             self.config_path.clone(),
             self.kmod_ctl_path.clone(),
-            ports,
+            self.ports_enabled(),
         );
         runner.native = self.native_handle();
         let bundled = runner.native.as_ref().is_some_and(|n| {
@@ -2263,21 +2117,21 @@ impl CoreState {
             })
         });
         runner.recover_startup = (store.journal.native_startup.is_some() || bundled)
-            && !options.automatic_repair
+            && !automatic
             && (repair
                 || (bundled && store.config.is_none())
-                || matches!(spec.intent, journal::CommandIntent::SetSuperkey { .. }))
+                || matches!(intent, journal::CommandIntent::SetSuperkey { .. }))
             && (store.journal.native_startup_uncertain()
                 || runner
                     .native
                     .as_ref()
                     .is_some_and(|n| n.lock().expect("native boot").selected().is_none()));
-        runner.effect_paths = self.effect_paths.read().expect("effect paths").clone();
-        runner.effects = spec.effect.iter().cloned().collect();
-        runner.maintenance = spec.maintenance.clone();
-        runner.reset_config = spec.reset;
+        runner.effect_paths = effect_paths;
+        runner.effect = effect;
+        runner.maintenance = maintenance.clone();
+        runner.reset_config = reset;
         runner.remember_secret = !matches!(
-            spec.intent,
+            intent,
             journal::CommandIntent::SetSuperkey { remember: false }
         );
         runner.epoch = self.epoch.load(Ordering::SeqCst);
@@ -2321,10 +2175,10 @@ impl CoreState {
             },
         };
         store.journal.upsert(JournalEntry {
-            maintenance: spec.maintenance.clone(),
+            maintenance: maintenance.clone(),
             maintenance_report: None,
             admission: Some(admission.clone()),
-            command: Some(spec.intent.clone()),
+            command: Some(intent.clone()),
             superseded_by: None,
             superseded_phases: Vec::new(),
             finalized_unknown: false,
@@ -2361,11 +2215,11 @@ impl CoreState {
                 fence: &self.dispatch_fence,
                 runner: &runner,
                 state: self,
-                admitted: spec.admitted.take(),
+                admitted: admitted.take(),
             };
             operation::run_plan_hooked(&plan, &next, changed, &runner, Some(&mut hook))
         } else {
-            if let Some(reply) = spec.admitted.take() {
+            if let Some(reply) = admitted.take() {
                 let _ = reply.send(Ok(Accepted { op }));
             }
             let mut hook = FenceOnlyHook {
@@ -2376,8 +2230,8 @@ impl CoreState {
         };
 
         if outcome.persisted {
-            store.config = if spec.reset { None } else { Some(next.clone()) };
-            if spec.reset {
+            store.config = if reset { None } else { Some(next.clone()) };
+            if reset {
                 store.journal.backend_choice = None;
             }
             store.config_revision = admission.commit_revision;
@@ -2385,15 +2239,14 @@ impl CoreState {
                 .edits
                 .record(&admission.writes, admission.commit_revision);
         }
-        let ports_report = runner.take_ports_report();
         let record = OperationRecord {
             op,
             phases: outcome.phases.clone(),
             settled: Some(outcome.settled),
-            ports: ports_report.clone(),
+            ports: runner.take_ports_report(),
         };
         // Settlement may immediately prune this command, even with zero retention.
-        let intent = store.journal.get(op).and_then(|e| e.native_intent.clone());
+        let native_intent = store.journal.get(op).and_then(|e| e.native_intent.clone());
         if let Some(journal_path) = &self.journal_path {
             let pending = store.journal.clone();
             let revision_for_journal = store.config_revision;
@@ -2423,10 +2276,10 @@ impl CoreState {
         }
 
         let durable_settled = store.journal.clone();
-        if spec.lease
-            || (matches!(spec.intent, journal::CommandIntent::Edit) && repair)
+        if lease
+            || (matches!(intent, journal::CommandIntent::Edit) && repair)
             || matches!(
-                spec.intent,
+                intent,
                 journal::CommandIntent::FullReset
                     | journal::CommandIntent::CleanupLegacy
                     | journal::CommandIntent::SetSuperkey { .. }
@@ -2436,7 +2289,7 @@ impl CoreState {
             let replacement_confirmed = |resource| {
                 outcome.phases.iter().any(|phase| {
                     phase.phase == resource && phase.outcome == PhaseOutcome::Confirmed
-                }) || (spec.reset
+                }) || (reset
                     && resource == ConfigPhase::Secret
                     && outcome.phases.iter().any(|phase| {
                         phase.phase == ConfigPhase::Cleanup
@@ -2455,7 +2308,7 @@ impl CoreState {
                     continue;
                 }
                 for held in entry.held_phases() {
-                    if (spec.reset && held == ConfigPhase::Secret && replacement_confirmed(held))
+                    if (reset && held == ConfigPhase::Secret && replacement_confirmed(held))
                         || outcome.phases.iter().any(|phase| {
                             phase.phase == held
                                 && (phase.outcome == PhaseOutcome::Confirmed
@@ -2489,7 +2342,7 @@ impl CoreState {
 
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store_with(&store, |snapshot| {
-            self.publish_delivery(snapshot, &record, intent.as_ref());
+            self.publish_delivery(snapshot, &record, native_intent.as_ref());
             if let Some(ports) = runner.ports_runtime.get() {
                 snapshot.runtime.ports = ports;
             }

@@ -378,15 +378,12 @@ impl CoreState {
                 return ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown);
             };
             if self
-                .execute_edit_opts(
+                .execute_durable(
                     op,
                     BaseRef { revision },
-                    &ConfigEdit::RepairActivation,
-                    SubmitOptions {
-                        plan: Some(PlanKind::NativeOnly),
-                        automatic_repair: true,
-                    },
-                    CommandSpec::default(),
+                    DurableAction::DeliverNative,
+                    None,
+                    None,
                 )
                 .is_err()
             {

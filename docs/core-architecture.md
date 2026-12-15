@@ -121,8 +121,13 @@ authorize an empty replacement. See [observation inputs](../crates/core-daemon/s
   prerequisites can still stop startup.
 - RPC50 removes the durable `Edit` command. `Repair` takes a base revision
   without any editable payload. `Import` is the explicit broad replacement.
-  The old journal entry format stays readable for recovery. The internal phase
-  executor still serves specialized commands and startup.
+  The old journal entry format stays readable for recovery. The remaining
+  [durable actions](../crates/core-daemon/src/server/durable.rs) define their
+  own plan. Explicit Repair can reapply Native and Ports. Automatic Native
+  delivery can only target Native. Reset finishes with cleanup, and credentials
+  keep the secret outside the journal. Ordinary field edits and the two boot
+  Ports passes never request a durable plan. Current Native startup, grants,
+  logging restoration and maintenance still have dedicated recovery needs.
 
 ### Save write cost
 
