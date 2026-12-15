@@ -1,3 +1,8 @@
+> **15 December 2026 · scope amendment.** Use [0007](0007-native-lifecycle.md) for Builtin precedence, KPM in Auto, bounded fallback, Zygisk consent and migration. [0006](0006-core-state.md) revises ordinary operation history and [0009](0009-release-and-compatibility.md) covers releases. Retain the technical safeguards until replacements are verified.
+> See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
+
+---
+
 # RFC 0005: Backend continuity and bounded KMOD qualification
 
 Status: **Accepted for implementation and publication of verified code to main.**

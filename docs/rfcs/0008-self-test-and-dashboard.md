@@ -1,0 +1,88 @@
+# 0008 · What the device self-test means
+
+**Decision · 15 December 2026.** This governs the user-facing result and its
+lifetime. It carries forward the November 26 and 28 controls in
+[0002](0002-autonomous-diagnostics.md#уточнение-от-26-ноября-2026).
+See [current evaluation](../diagnostics.md) for what the code can do today.
+
+## Scope
+
+The self-test asks whether supported observations hide a controlled local VPN
+signal on this device while a comparable ordinary object remains visible.
+“VPN скрыт” describes that observation. No attribution to a specific component
+is required for the user result. Do not promise invisibility to every app,
+preservation of the traffic path, a clean exit IP or acceptance by a server.
+
+Core owns the run independently of the UI. No external VPN, VPN routing of
+the APK, network access to a service, or real user target is a prerequisite.
+This includes [game accelerators with fixed app lists](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/docs/help/zh/game-accelerators.md#L18-L23).
+No extra check of every user's UID/mask after each Save. Use ordinary delivery
+results. Per-application setup/routing analysis is deferred beyond 2.0.
+
+## Per-check decisions
+
+- Derive applicability from the supported family, platform and effective
+  features before measuring. A missing expected hook cannot shrink the plan.
+  Keep Ports and package visibility eligible even with empty target lists.
+  The two optional filesystem groups follow the feature. Outside-scope readers
+  and inapplicable platform cases stay visible and do not inflate successes.
+- An observed leak on a covered path survives later timeouts, teardown problems
+  and missing unrelated samples. Preserve the affected check and its reason.
+- A qualified observation that the OS restricts an ordinary app's access to a
+  relevant surface can count as hidden there. Retain the reason in details.
+  A generic error, a missing app permission, no stimulus, or an unexpected
+  denial in the Core collector does not establish that fact. Do not call every
+  access error SELinux. No duplicate Android native pass solely for attribution.
+- Keep missing evidence distinct from a leak. An absent callback alone cannot
+  prove success. Do not turn timeouts or failed setup into green rows.
+- Compute the summary from typed row outcomes. Use the same publication for
+  Dashboard, details, bridge and export. The source and scope of an older
+  measurement cannot be reassigned to the latest selected backend.
+
+## Dashboard
+
+Layer readiness, policy delivery and the test verdict are separate. A
+Java-only run can finish successfully. **Both Java and Native are required
+for the full green Dashboard.** An unavailable requested feature or failed
+delivery must be visible even when the self-test itself passed.
+
+| Situation | What the user should learn |
+|---|---|
+| Mandatory layers ready and current applicable self-test passes | VPN hidden within measured scope. Show configured apps separately. |
+| No user-selected apps | Explain that setup is ready for selection. Never count VPN Hide itself as user coverage. |
+| OS prevents the relevant observation | Keep the technical cause in details without an unnecessary fix prompt. |
+| Partial hook mask | Keep useful coverage. Show structural information in details. Escalate a measured impact or an explicitly requested feature Core knows it cannot provide. |
+| Required result unavailable | Explain what is being checked or could not be established. Do not claim a leak or complete success. |
+| Missing prerequisite or restart | Identify the affected component and one useful action. Distinguish restarting an app from rebooting the phone. |
+| Known leak or unavailable mandatory layer | No overall success. Explain the scope and preserve other functioning components. |
+
+Exact colors, copy, treatment of an empty target list and grace periods remain
+UI decisions. [1.3.1 layer ranking](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/HeroVisual.kt#L235-L264),
+[missing-hook impact](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/DashboardIssues.kt#L592-L617)
+and [measurement summary](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/MeasurementData.kt#L107-L140)
+are the reference.
+
+## Triggers and controls
+
+Run after relevant startup readiness, effective component/feature changes,
+changes to the self-target or explicit Retry. No daily full run, 24-hour
+expiry, automatic run on screen open, or dependency on Wi-Fi, airplane mode,
+user VPN or split routing. Ordinary changes to other apps and logging do not
+invalidate the suite. A real failure to apply remains visible independently.
+Show the time and context of the last result. Never present stale evidence as
+current. Keep the last complete report separate from a running or failed attempt.
+Retry only transient faults with bounds and confirmed cleanup. Investigate
+repeated timeouts before increasing limits, including on slow devices.
+
+Retain the root control and comparable TUN twin for kernel self-tests, with
+one dedicated Core child under the diagnostic app UID and no capabilities.
+Check non-target visibility in QEMU. Android workers cover framework, Ports
+and Zygisk's in-process checks. Keep synthetic framework phases. Retire
+native RAW callers and wire together only after the replacement is qualified,
+including deliberate failure cases. No new native RAW requirement for Zygisk
+or stock KPM. Keep selective per-row retries and universal process tracking
+outside this scope.
+
+Use the [coverage work list](../../ROADMAP.md#diagnostic-self-test-simplification)
+to compare released behavior with 2.0. Test actual failure reporting as well
+as all-green runs.

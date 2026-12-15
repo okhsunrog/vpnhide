@@ -6,10 +6,9 @@
 
 <p align="center">对选定应用隐藏活动的 Android VPN 连接。</p>
 
-> **VPN Hide 2.0：**安装同一次构建的 **`vpnhide.apk`** 和一个 **`vpnhide-core.zip`**。Core 已包含 kmod/KPM payload 和两种 Zygisk ABI，负责选择并启动适用后端、写入配置和应用 Ports。应用仅使用本地套接字，不调用 `su`。无需单独安装后端 ZIP。
-
-> **main 状态：**2.0 重构仍在进行。自动维护、扩展自主诊断和设备验收尚未完成，实际进度见 [roadmap](ROADMAP.md)。
-
+> 本分支介绍**开发中的 2.0**。使用 **1.3.1** 时，请参阅[发布文件](https://github.com/okhsunrog/vpnhide/releases/tag/v1.3.1)和[对应版本的说明](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/README.zh.md)。
+>
+> 测试 2.0 时，请安装同一次构建的 **`vpnhide.apk`** 和 **`vpnhide-core.zip`**。Core 已包含 Ports，无需单独下载各后端。参见[开发进度和待验证项目](ROADMAP.md)。
 
 <p align="center">
   <a href="https://github.com/okhsunrog/vpnhide/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/okhsunrog/vpnhide/ci.yml?label=CI" alt="CI"></a>
@@ -246,3 +245,5 @@ MIT。见 [LICENSE](LICENSE)。
     <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=okhsunrog/vpnhide&type=date&legend=top-left&sealed_token=L6VLoQFGmusCfaI01irFbE2MJWoOX9V4Z66YMzG6z0vD-xjku8IZX4jnDHFYeAjjEne48AgxfoSExLa90tYlqeYq7E32T0DGbdKrR8UTyp0zVCfDeKGdCIku_20sKVi9WBuO4aqa3nBKDnKepezie3AC67kmr-2mazo76SIUyXWpRp8Lb038KZtafha8" />
   </picture>
 </a>
+
+[贡献指南](CONTRIBUTING.md) · [项目目标](docs/product.md) · [架构](docs/architecture.md) · [开发代理指南](AGENTS.md)

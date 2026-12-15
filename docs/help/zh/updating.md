@@ -2,7 +2,9 @@
 
 VPN Hide 使用 APK 和一个完整的 **VPN Hide Core** ZIP。Core 内含原生组件并选择适用的后端。
 请使用[同一官方发布版本](https://github.com/okhsunrog/vpnhide/releases)中的兼容文件。
-本测试版的 Zygisk 发布生命周期仍在重新评审；仅有归档布局并不能证明后端已经可用。
+
+如果你已经使用由 Core 管理的 Zygisk 组件，请先查看[更新说明](zygisk-install.md)。
+此版本可能拒绝只手动更新 Core。遇到这种情况时请保留当前安装。
 
 ## 如何更新
 

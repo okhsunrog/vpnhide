@@ -1,16 +1,11 @@
 # What each diagnostic result means
 
-- **Verified** — the required RAW signal, protected result and preservation controls
-  were verified for this vector and recorded context.
-- **Leak** — the protected worker could still observe the test signal. Other
-  incomplete checks do not erase this evidence.
-- **Unverified** — stimulus, observations, controls or attribution were incomplete.
-  An empty enumeration or clean Java response alone cannot prove hiding.
-- **Infrastructure error** — Core could not prepare, dispatch or complete the
-  worker/fixture. Read its detail and use **Retry** after resolving the cause.
-- **Cleanup incomplete** — resources could not be confirmed removed. Core retains
-  this state and prevents unsafe reuse.
-
+- **Verified** — the test confirmed the expected result with the necessary control observations.
+- **Leak** — the protected test process saw the test signal. Another unfinished check does not cancel that result.
+- **Unverified** — the test did not obtain enough information. A timeout alone does not mean a leak.
+- **Blocked by Android** — the system restricted access. This can prevent a measurement and does not by itself mean your installation is broken.
+- **Infrastructure failure** — Core could not finish the run. Check the stated reason before retrying.
+- **Cleanup incomplete** — Core cannot confirm that temporary resources have been removed. This can delay a new run.
 - **Outside scope** — the selected backend or enabled features do not cover this
   reader. For example, direct syscalls bypass Zygisk's libc hooks. The limitation
   stays visible even when the covered libc check succeeds.

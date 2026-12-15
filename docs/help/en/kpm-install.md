@@ -46,8 +46,8 @@ See [Installed but not active](module-not-active.md) or
 
 ## Where to download and how to install KPatch-Next-Module
 
-KernelPatch provisioning is separate from VPN Hide's universal installer. Use a
-supported runtime installation path for your actual root/kernel combination and
-retain a recoverable original boot image. A package name alone does not establish
-compatibility. Core's KPM payload is not an engine installer; do not apply an old
-unverified boot-patching recipe to resolve a Core status error.
+KPM is included in Core. The KernelPatch environment is separate. Check the
+[external project](https://github.com/KernelSU-Next/KPatch-Next-Module) for
+supported configurations. Reinstalling Core cannot add missing kernel support.
+If compatibility is unclear, [collect a report](collect-report.md) before
+changing your system. Never include a SuperKey in a report.

@@ -1,5 +1,7 @@
 # Persistent state - every path the project touches
 
+> Paths used by current code. See [0006](rfcs/0006-core-state.md) for intended lifetimes. Do not remove live recovery records based on the future model.
+
 Reference catalogue for answering "where is this stored?", "who reads X?",
 and "what survives a reboot?". The storage source of truth is now the canonical
 JSON config; native runtime channels use the control-v2 / telemetry-v1 text wire
@@ -112,12 +114,11 @@ Installer/recovery shims are not runtime activators. See
 | Core `payloads/zygisk/` | One passive pair; no main-Core top-level `zygisk/` discovery directory |
 | Legacy `vpnhide_kmod`, `vpnhide_kpm`, `vpnhide_zygisk` | Explicit inventory/migration/recovery compatibility; not required separate installs for the unified bundle |
 
-Managed Zygisk discovery is still incomplete. The accepted policy requires explicit
-informed choice; new Zygisk is never automatic fallback or standby. The inert
-preparation component reserves `modules/vpnhide_zygisk_runtime` and
-`modules_update/vpnhide_zygisk_runtime` for checked manager output, but production
-dispatch/boot authorization is not connected and does not create those paths.
-A staged device-local kernel preference uses the same writer (introduced in journal16).
+Core can stage `modules_update/vpnhide_zygisk_runtime` and verify
+`modules/vpnhide_zygisk_runtime` after promotion. This separate entry is
+managed by Core under [current lifecycle rules](core-module-lifecycle.md).
+The [long-term packaging decision](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
+is open. Never infer hook activity from either directory alone.
 
 The in-tree (`CONFIG_VPNHIDE=y`) backend has no module: core adopts it when
 `/proc/vpnhide_ctl` reports backend `0x4`.
@@ -240,8 +241,8 @@ ctl0 request/response channel.
 Legacy `/data/adb/modules/vpnhide_zygisk/targets.txt` is derived compatibility
 state. The bundled contract uses a verified recipient and boot/operation/
 generation-bound authorization, with journaled publication/revocation. Removing
-authorization does not unload existing process hooks. New passive-package
-discovery remains incomplete pending RFC0003 review.
+authorization does not unload existing process hooks. The [current writer](core-architecture.md#managed-lifecycle-writer-rpc34--journal21)
+checks the managed recipient separately from the Core catalog.
 
 ---
 
@@ -419,7 +420,6 @@ Zygisk (when a supported discovery/authorization path exists):
   non-target and server callbacks retire the library
   report actual consumed generation; old hooks may outlive revoked authority
 
-New passive-package discovery/transition policy remains under RFC0003 review.
 ```
 
 
@@ -439,17 +439,13 @@ New passive-package discovery/transition policy remains under RFC0003 review.
 | Wiped on module reinstall | files under `/data/adb/modules/vpnhide_*/` |
 | Wiped on app reinstall | app SharedPreferences (except Vector redirects the physical path under `/data/misc/<uuid>/prefs/`) and the `ui_settings` DataStore |
 
-The autonomous diagnostic prototype (RPC14) owns one nonpersistent, DOWN TUN via
-an exclusive CLOEXEC descriptor in Core. Its `tun<12 hex>` name is bound to the
-Core session and root-observed ifindex; no address/route/rule is added by the
-interface-only fixture. It is closed and disappearance is read back on completion,
-worker timeout, cancellation and launch failure. No cleanup path deletes an
-interface by name. Run/cache/fingerprint and one previous scoped completion live
-in Core memory; a Core restart creates a new epoch and obtains new evidence.
-The fixed `:diagnostics` Android Service reads the app DE socket and performs
-bounded unprivileged observations; it writes no privileged state. This partial
-run cannot publish complete hook-health PASS.
-
+Core owns temporary diagnostic resources and verifies teardown. A managed
+TUN has a descriptor and a session-bound identity. Never remove an interface
+by name alone. Address, route, rule, framework and Ports fixtures have their
+own controls. Preserve pending cleanup across interruption where required.
+Run evidence is in memory and expires with the Core epoch. The Android worker
+performs bounded unprivileged observations. See the [collector map](diagnostics.md)
+for the current split between processes.
 
 `/data/adb/vpnhide/core/maintenance/<operation-id>/` is private persistent source
 retention outside replaceable module directories. The legacy maintenance executor
@@ -458,9 +454,8 @@ moves the bound original inode to `*.retired` with no-replace rename and verifie
 its identity/content. The retired inode is retained, so a legacy process still
 holding it cannot lose later writes. Source/destination symlinks are refused;
 changed sources are preserved/restored without overwriting a new original path.
-Journal schema12 stores each source identity/hash, plan and cleanup report before
-claiming completion; it reads schemas1–11 without resetting native/preflight budgets,
-Zygisk exposure or holds. Interrupted cleanup stays Unknown and is never replayed.
+The journal stores source identity, plan and cleanup results. Older readers
+must not reset native attempt limits, exposure or holds. Interrupted cleanup stays Unknown and is never replayed.
 FullReset preserves this Core state/retention directory alongside the journal.
 
 The APK replacement document adapter writes only its app-private

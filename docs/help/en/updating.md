@@ -3,8 +3,10 @@
 VPN Hide uses the APK and one full **VPN Hide Core** ZIP. Core contains the
 native payloads and selects the applicable backend. Use compatible artifacts from
 the [same official release](https://github.com/okhsunrog/vpnhide/releases).
-This beta's Zygisk publication lifecycle is still under review; package layout
-alone does not establish that the backend is ready.
+
+If you already use the Zygisk component managed by Core, check
+[its update instructions](zygisk-install.md) first. This build can refuse
+a manual Core-only replacement. Keep the existing installation if that happens.
 
 ## How to update
 

@@ -1,5 +1,7 @@
 # vpnhide — storage & activation architecture
 
+> Current storage and delivery. For the planned split of user settings, current state and unfinished effects see [0006](rfcs/0006-core-state.md).
+
 How configuration is **stored**, who **reads** it, and how it is **activated** into
 each backend. This is the layer *above* the wire protocol: [protocol.md](protocol.md)
 defines the bytes exchanged with the kernel/native backends at runtime; this file
@@ -290,24 +292,17 @@ The verified bundled catalog and complete UID inventory freeze backend/payload/
 policy projections before journaled effects. Builtin and bundled alternatives
 are assessed for actual applicability; coexisting payload files are not a conflict.
 Actual incompatible residents or unknown load effects stop unsafe progression.
-There is no automatic inter-family fallback. Unknown effects or diagnostic
-failures do not authorize another family.
-Save/Repair preserve attempt identity and delivery evidence. `native_boot.json`
-is diagnostic output; the private journal is authority. See
-[Core architecture](core-architecture.md) and [module lifecycle](core-module-lifecycle.md).
+Current fresh Auto considers Builtin and kmod without an automatic family
+switch. See [0007](rfcs/0007-native-lifecycle.md) for the agreed changes.
+The private journal currently owns attempt and delivery evidence.
+`native_boot.json` is diagnostic output. See [Core](core-architecture.md)
+and [module lifecycle](core-module-lifecycle.md).
 
-The main Core package now contains one passive Zygisk pair and no top-level
-`zygisk/` directory. A complete discovery runtime has not been implemented;
-the [accepted continuity policy](rfcs/0005-unified-backend-lifecycle-policy.md)
-requires explicit informed Zygisk selection. The inert projection format and Root
-preparation/readback and journal17 dispatch/recovery component exist. Production
-boot binds an exact retained active recipient, and journal18 freezes/checks that
-recipient separately from the catalog for policy preparation and same-boot restore.
-Journal19 separately retains an empty-worker grant and boot publication outcome;
-this never confirms user-policy application. Production choice admission and owned
-withdrawal/update remain unimplemented. Legacy module-dir
-readers remain scoped to compatibility/recovery. Existing possible-hook-exposure
-guards prohibit same-boot kernel transitions after Zygisk consumption.
+The main package carries one passive Zygisk pair. Explicit confirmed selection
+can stage a managed recipient. The existing writer handles publication,
+boot binding, withdrawal and combined update. Current boot authorization is
+distinct from delivery of user policy and observed behavior. Revocation does
+not prove running code has exited. Keep legacy readers scoped to migration.
 
 ### 4.1 Workspace layout
 

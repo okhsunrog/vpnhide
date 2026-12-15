@@ -1,0 +1,124 @@
+# 0009 · Releases, installation and compatibility
+
+**Decision · 15 December 2026.** This supersedes [0004](0004-core-attention-notifications.md)
+for scheduling update checks. The [release procedure](../releasing.md) still
+describes existing tooling. Do not cut a release based on this design.
+
+## One sequence, two installable artifacts
+
+Use one monotonically increasing sequence of project releases and numeric
+`vX.Y.Z` tags. Each changed component takes the release number. An unchanged
+component keeps **its previous version, versionCode and exact signed bytes**.
+Skipped numbers are expected. Do not create a third independently managed
+“installed bundle version”. Track the actual APK and Core separately.
+
+| Public tag | APK | Core | Existing user action |
+|---|---|---|---|
+| v2.0.0 | 2.0.0 | 2.0.0 | Initial 2.0 installation or migration |
+| v2.0.1 | 2.0.1 | 2.0.0 | Update APK only |
+| v2.0.2 | 2.0.1 | 2.0.2 | Update Core only |
+| v2.0.3 | 2.0.1 | 2.0.3 | Update Core only |
+| v2.1.0 | 2.1.0 | 2.1.0 | Both in this example because the RPC changed incompatibly |
+
+Every stable release publishes a compatible pair, `vpnhide.apk` and the full
+`vpnhide-core.zip`. Metadata may accompany them. No separate public backend
+download is required. Name the changed component(s), retained versions, required
+actions and restart scope in release notes. The maintainer chooses release
+scope. Changes to shared source may require both artifacts. Verify the pair,
+the origin of reused assets and their original signatures and digests.
+A re-upload date or new release tag must not imply a new executable build.
+
+Old clients [from 0.5.0](https://github.com/okhsunrog/vpnhide/blob/v0.5.0/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/UpdateChecker.kt#L84-L96)
+through [1.3.1](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/UpdateChecker.kt#L145-L162)
+read the latest numeric tag and look for an APK. A Core-only release must
+remain discoverable even years after 2.0.0. New clients compare their own
+installed versions to the advertised **component** versions. Preserve the old
+module identities in legacy feeds. Never offer Core as an in-place replacement
+under another module's ID.
+
+## Compatibility boundaries
+
+- Compatible APK and Core versions can differ without a warning. A UI fix must
+  not force a Core update or reboot. Identify whether the code loaded by
+  system_server changed. A Core-only fix must not require another APK.
+- Support a bounded RPC compatibility window. Additive features can require a
+  newer component without disabling basic operations. For an incompatible
+  change require the compatible pair, disable unsafe edits and keep recovery
+  and version guidance available in either update order.
+- Preferred design for review: keep the typed Rust client, tarpc and JSON.
+  Only break the base generation on incompatible changes. Negotiate optional
+  capabilities with a stable handshake. Unknown optional capabilities can be
+  ignored. Unknown mandatory semantics cannot become success. Avoid full
+  replacement by an older client that drops unfamiliar fields. Cross-test old
+  and new clients/servers with independent messages. Exact handshake format,
+  generation numbers and transition window remain open.
+- Version the in-tree driver independently from Linux, APK and Core. Support
+  older drivers whose implementation version is unknown when their actual
+  contract is compatible. A new APK RPC number alone never requires a kernel
+  rebuild. Keep native wire, on-disk settings and supervisor readiness independent.
+  Revisit Zygisk runtime compatibility after the packaging trial.
+- Keep existing trust, signature, artifact identity and rollback checks.
+  A release number is not an executable authorization. Decide the signed metadata
+  layout and component-specific build floors before reusing a signed artifact
+  from an earlier workflow. Do not regenerate signatures just to change a tag.
+
+## Updates and notifications
+
+The APK owns optional network checks for both components and displays Android
+notifications. Reuse WorkManager, permission handling, settings and deduplication.
+Keep checking possible when the daemon is absent. A network failure does not
+establish that versions are current. Distinguish an available update from a
+required compatibility repair. Root-manager notifications should follow the
+actual Core version even when the project publishes an APK-only release.
+
+No unattended installation or automatic reboot. Normal 2.0 update path: explicit
+APK installation and the root manager's full ZIP installation as needed. Keep
+the previous working setup until the replacement is safely prepared. Updating
+both need not be physically atomic. A user must be able to interrupt, reconnect
+and complete either order without relying on a compatible RPC to repair that RPC.
+The current managed Zygisk updater restriction is a release risk.
+
+Further automatic Core installation, single-APK bootstrap, cross-RPC live
+replacement and a new background update engine are not 2.0 prerequisites.
+Existing managed updater code needs a separate keep/retire decision. Core is
+the source for operational health. Whether and how it signals the APK about
+persistent problems is open. Do not turn temporary recovery into a stream of
+notifications.
+
+## Installation and migration
+
+- Prepare an automatic transition from released 0.x/1.x after the user's
+  installation action. Preserve package choices and credentials appropriately.
+  Keep [direct legacy readers](../migration.md) in later 2.x versions. Do not
+  require installing intermediate versions. Retire only recognized obsolete
+  components after verifying their replacement. Preserve unresolved sources.
+- Exercise 0.7.1, early and late 1.x, clean installs and updates with and without
+  Ports. Include Zygisk plus Ports, disabled old modules, mixed profiles, loss
+  of the client, interrupted manager work and an unsupported system. Follow
+  [0007](0007-native-lifecycle.md) for existing Zygisk users.
+- The APK is required for normal use in this cycle. Check both install orders,
+  including a boot before APK installation. A socket rebind alone does not
+  establish Native or Java readiness. Long-term APK-less operation and trust
+  after reinstalling a differently signed APK need a separate decision.
+- No promise to migrate every unpublished 2.0 journal schema. Define a safe
+  transition for test devices that preserves user config and outstanding
+  ownership/recovery evidence. Do not erase an unknown operation to permit a load.
+- Separate UI preference reset, VPN Hide policy reset and full removal. Reset
+  must not strand stale policy. Full removal includes owned settings, secrets
+  and components, respects manager ownership and explains any reboot. Leave
+  external providers and the user's kernel alone. The exact sequence is open.
+
+## Later work
+
+Telemetry would be a change from the published no-telemetry promise. If pursued,
+ask on first install **and** upgrade from pre-consent versions. Respect refusal
+and allow a later change. Exact model and firmware matter for OEM diagnosis.
+Review fields, linkage, transport, retention and language before claiming
+anonymity or shipping collection. Keep operational counters, aggregate analytics
+and explicitly shared support reports separate.
+
+Per-app troubleshooting is a possible 2.1 feature. Use local structured
+evidence first. [PR 367](https://github.com/okhsunrog/vpnhide/pull/367) is an
+unmerged support sketch tied to the old routing gate. Do not make a cloud service
+a prerequisite for setup, protection or self-tests. Do not send private messages,
+package inventories, logs or credentials as implicit usage statistics.

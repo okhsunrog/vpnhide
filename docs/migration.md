@@ -1,5 +1,7 @@
 # Configuration migration boundary
 
+> The current adapters below cover settings. The complete [installation and migration flow](rfcs/0009-release-and-compatibility.md#installation-and-migration) still needs verification, including direct upgrades long after 2.0.0.
+
 Support direct upgrades from both 0.x and 1.x. Do not remove an adapter merely
 because intermediate releases have existed for a long time.
 

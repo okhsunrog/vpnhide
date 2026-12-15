@@ -1,5 +1,7 @@
 # App configuration intents
 
+> Current receipt-based path. [0006](rfcs/0006-core-state.md) replaces ordinary receipt history. Migrate the writer and consumers together.
+
 Current 2.0 contract. [Core architecture](core-architecture.md) describes the
 privileged owner; this document covers app-local intent, drafts and feedback.
 

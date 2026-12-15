@@ -1,5 +1,7 @@
 # Core IPC authorization
 
+> Existing API and authorization. Follow [0006](rfcs/0006-core-state.md) for the future Save path and [0009](rfcs/0009-release-and-compatibility.md) for compatibility. Keep peer authentication and bounded requests through the cutover.
+
 The app runs no root process. It reaches core with the in-process UniFFI client
 (`crates/core-ffi`, loaded through JNA) over a path socket that core binds **inside the app's
 own device-encrypted data dir**. Core is the only root process and the only writer of the

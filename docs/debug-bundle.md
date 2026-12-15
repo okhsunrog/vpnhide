@@ -288,7 +288,7 @@ current APK packaging is not presented as a completed Core-owned session.
 
 ## Capture clock limits
 
-Paired RPC31 adds the typed logcat auto-stop reason `clock_unavailable`. Core uses
+RPC31 introduced the typed logcat auto-stop reason `clock_unavailable`. Core uses
 CLOCK_BOOTTIME for temporary logging authority and the recording cap, so suspend
 does not extend either. Active waits recheck at most every250ms after resume;
 no cleanup is claimed while the CPU sleeps. With clock failure, duration is the

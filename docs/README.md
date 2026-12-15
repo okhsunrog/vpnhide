@@ -1,5 +1,7 @@
 # VPN Hide documentation
 
+> New to the project? Start with [product goals](product.md), the [architecture map](architecture.md) and [repository rules](../AGENTS.md). Follow the [decision index](rfcs/README.md) for accepted changes and unresolved choices. The reference pages below describe code, including transitional behavior.
+
 [ROADMAP.md](../ROADMAP.md) is the single current work index. It distinguishes
 implemented code, remaining implementation, decisions under review and device gates.
 
@@ -18,7 +20,7 @@ ZIPs and daemon-only base archives are internal build inputs.
 | [Core architecture](core-architecture.md) | Ownership, single writer, typed commands, read replicas and recovery |
 | [IPC authorization](core-ipc-auth.md) | Socket identity, client/server peer credentials, resource bounds |
 | [Module lifecycle](core-module-lifecycle.md) | Actual service/startup, disable/update/removal and unimplemented boundaries |
-| [Maintenance](core-maintenance.md) | Implemented authenticated preparation/image fences; executor work still pending |
+| [Maintenance](core-maintenance.md) | Current authenticated replacement executor, manager handoff and recovery limits |
 | [App transitions](app-state-transitions.md) | Current Core-session, draft, diagnostic and export transitions |
 | [Config coordinator](config-coordinator.md) | App intents, drafts, Save and operation reconciliation |
 | [Observation coordinator](observation-coordinator.md) | Current/retained evidence, source joins and invalidation |
@@ -34,9 +36,8 @@ ZIPs and daemon-only base archives are internal build inputs.
 
 ## Decisions and historical evidence
 
-[`rfcs/`](rfcs/README.md) records proposals and explicit decisions. Accepted means
-approved implementation, not a completed feature or device proof. Reopened means
-renewed review; consult the latest scope before changing policy.
+[`rfcs/`](rfcs/README.md) records proposals and explicit decisions. The newest explicit decision governs its scope. A proposal alone does not
+change behavior. Keep code, device evidence and product intent separate.
 
 [`archive/`](archive/README.md) preserves dated audits, old plans, device evidence
 and implementation history. Old VPN-dependent state machines and activator

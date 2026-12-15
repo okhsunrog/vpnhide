@@ -1,5 +1,7 @@
 # Core module lifecycle
 
+> Current implementation. [0007](rfcs/0007-native-lifecycle.md) revises selection and reopens the installed Zygisk layout. [0009](rfcs/0009-release-and-compatibility.md) defines the upgrade goals.
+
 Users install the full universal `vpnhide-core.zip` with a compatible APK. The
 Magisk-format main module is `vpnhide_core`; Core owns selection, policy and effects.
 See [architecture](core-architecture.md), [maintenance](core-maintenance.md) and
@@ -13,14 +15,12 @@ places the selected ARM ABI executable, sets its mode and calls the root-only
 manager-applied policy. Recovery installer shims are installation adapters. The
 scaffold check enforces these boundaries; backend activation is not shell logic.
 
-The full package contains both daemon ABIs before customization, a verified payload
-manifest, seven ko candidates, KPM and one passive Zygisk ABI pair. The current
-package cutover has no main-Core `zygisk/` discovery directory; it is not a
-completed Zygisk runtime. The accepted [continuity policy](rfcs/0005-unified-backend-lifecycle-policy.md)
-keeps working backends and excludes automatic cross-family fallback. The existing
-writer can stage a device-local kernel choice for the next device boot; it does
-not change the running family. Core-package update PendingRestart is a separate
-maintenance receipt. Managed Zygisk dispatch/withdrawal and authenticated combined update now use the existing writer; explicit warned legacy adoption and bounded old-Core install continuity are connected; final acceptance remains separate.
+The full package contains two daemon ABIs before customization, a verified
+payload manifest, seven kmod candidates, KPM and one passive Zygisk ABI pair.
+There is no top-level `zygisk/` in the main module. Current Auto considers
+Builtin and kmod. Explicit Zygisk selection goes through Core's managed
+component. Backend switching and Core package replacement have distinct
+pending-restart states. Real provider behavior needs qualification.
 
 ## Service startup
 
@@ -56,7 +56,8 @@ there is no automatic reboot. Missing-Core/incompatible-RPC bootstrap/manager
 handoff remains incomplete. See [maintenance](core-maintenance.md).
 Compatible client/UI-only APK changes need not imply a Core reinstall; actual
 Java hook, runtime and contract changes have separate lifecycle requirements.
-A compatible APK-only change requires no device reboot. Preparing a backend is
+A UI-only APK change requires no device reboot. Updating hooks already loaded
+in `system_server` may require one. Preparing a backend is
 separate from rebooting; Core never reboots the device automatically.
 
 For a standard KernelSU manager install, a Core supervisor with live activation
@@ -129,7 +130,7 @@ user-policy application claim. New managed recipients
 require current-boot journaled authority and exact consumed generation/policy proof;
 a qualified worker response to an empty bootstrap proves code consumption only,
 never hooks or behavioral coverage.
-RPC34/journal21 connect explicit publication, boot-bound withdrawal and
+The managed writer connects explicit publication, boot-bound withdrawal and
 authenticated Core/companion update. Current-boot code/grant stays in place;
 new kernel admission needs fresh new-boot tombstone/no-grant proof. Source-only
 updates after withdrawal preserve that inert tombstone. Explicit Repair can settle current-boot bootstrap Unknown from exact source/grant readback and an independent fresh worker; historical Unknown and exposure remain. Later non-Zygisk choices and warned reentry after withdrawal retain separate receipts and prior-cycle history. Explicit withdrawal may settle an absent or exact older bootstrap grant without reauthorization; other holds, Unknown and exposure remain. Explicit warned legacy adoption and bounded old-Core install continuity are connected; same-family reauthorization without an exact current grant remains held. The secondary32 launcher/system-server hook is deferred by the maintainer outside current delivery and is absent from this checkout; unproven legacy Zygisk replacement remains refused.

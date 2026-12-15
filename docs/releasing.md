@@ -1,5 +1,7 @@
 # Releasing
 
+> **Current scripts.** The [agreed release model](rfcs/0009-release-and-compatibility.md) uses numeric project tags and retains unchanged signed artifacts. The tooling below still bumps the components together. Check the [release gates](../ROADMAP.md#final-build-and-acceptance-gates) before preparing 2.0.
+
 ## Model
 
 - `VERSION` file = **the last released version** on `main`. It is only modified by `release.py`.

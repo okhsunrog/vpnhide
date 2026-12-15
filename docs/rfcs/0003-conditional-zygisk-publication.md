@@ -1,3 +1,8 @@
+> **15 December 2026 · scope amendment.** Read [0007](0007-native-lifecycle.md#zygisk-packaging-experiment) first. The installed layout is open. Keep explicit choice and ownership safeguards. Earlier approvals and pauses below describe their original dates.
+> See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
+
+---
+
 > Decision update (3 November 2026): [RFC0005](0005-unified-backend-lifecycle-policy.md)
 > now governs the approved continuity/selection policy. Its implementation is
 > authorized; publication of verified changes to main was separately confirmed

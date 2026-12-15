@@ -1,0 +1,109 @@
+# 0007 · Native selection, continuity and Zygisk
+
+**Decision · 15 December 2026.** Replaces selection and transition policy in
+[0001](0001-automatic-gki-kmi-selection.md), [0003](0003-conditional-zygisk-publication.md)
+and [0005](0005-unified-backend-lifecycle-policy.md) where they conflict. Keep
+artifact, ownership, explicit consent and recovery safeguards. This document
+does not qualify an installer or select a Zygisk packaging design.
+
+## One Native family
+
+```rust
+enum BackendPreference { Auto, Kmod, Kpm, Zygisk }
+enum NativeBackend { Builtin, Kmod, Kpm, Zygisk }
+enum LoadableKernelBackend { Kmod, Kpm }
+```
+
+These illustrate distinct domains. An in-tree driver comes with the kernel.
+Expose its status and version when known. Do not put it in the manual list.
+Keep the stored preference even when Builtin takes precedence. Distinguish the
+user's selection, observed owner, actual policy delivery and next-boot change.
+An expected override is explainable without showing “unverified” forever.
+
+| Situation | Agreed behavior |
+|---|---|
+| Conflict, untrusted ownership or possibly unfinished activation | Establish safe ownership before competing activation. Never test coexistence on a phone. Preserve independent functions. |
+| Compatible Builtin present | Prefer it over Auto or manual selection when safe. Do not load kmod or KPM alongside it. If prior Zygisk use needs retirement, resolve that boundary first. |
+| Builtin present but unusable | Explain the incompatibility. No competing native load. |
+| Builtin disappears on a later kernel | Re-evaluate the saved preference against current conditions. A stored name alone cannot authorize an unsafe or new Zygisk activation. |
+| Explicit kmod or KPM | Honor the choice when available. Explain a missing prerequisite and offer a deliberate change if unavailable. |
+| Auto with working compatible kmod or KPM | Keep it. Do not replace working KPM merely because kmod is now eligible. |
+| Fresh Auto or previous choice no longer viable | Prefer compatible Builtin, then eligible kmod, then KPM when the required environment is already available. No automatic external runtime installation or boot modification. |
+| No suitable kernel alternative | Offer Zygisk with an informed choice and prerequisites. An observed provider or imported config alone is insufficient. |
+| User leaves Zygisk with no alternative | Allow withdrawal and return to Auto. Explain missing Native after the transition. Do not trap the user in the old choice. |
+
+## When a choice may change
+
+- A kernel change includes a user-installed custom kernel. Re-evaluate actual
+  compatibility, preserve what works and show one informational explanation of
+  a successful automatic change on the next app visit.
+- Automatic selection can proceed past an ineligible candidate or a proven
+  no-effect refusal only when the previous executor is finished, absence of
+  conflicting effects is established and remaining checks pass. An arbitrary
+  nonzero exit, timeout or missing observation is insufficient.
+- After activation, partial coverage and failed diagnostics never initiate
+  a chain of replacements. Keep useful coverage and explain measured impact
+  under [0008](0008-self-test-and-dashboard.md).
+- Switching an active family requires a user-controlled reboot. Until then keep
+  the current working setup where safe and show what will change. A prepared
+  change is not an active backend. Do not automatically reboot.
+- Keep the KMI and artifact verification requirements of 0001. No modification
+  of candidate bytes or bypass of loader checks. Approval of this policy does
+  not admit experimental preflight into production.
+
+## Zygisk user contract
+
+One public Core ZIP, no independent activator or user-managed second policy.
+Preserve an existing working choice on compatible updates. For a released 1.x
+Zygisk installation with a genuinely usable kernel alternative, **offer a
+choice** during migration. Do not silently switch or repeatedly prompt. Without
+a viable alternative skip the comparison. Confirm ambiguous ownership or new
+use explicitly. Maintain a way to leave Zygisk independent of an upgrade offer.
+
+After ordinary settings changes explain that affected apps need a restart.
+[1.3.1 behavior](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/docs/help/ru/saving-applying.md#L23-L37)
+is sufficient. Do not require a census of running apps or proof that all old
+processes consumed new settings. A missing census does not prove old effects
+have ceased. Keep the checks required to prevent activation conflicts.
+
+Store the current identity and unfinished transitions needed for safe recovery.
+A fixed history of successful transitions must not create a lifetime switch or
+update limit. Represent installation, pending maintenance and measured health
+separately. Do not assume deleting an installed file unloads running code.
+
+## Zygisk packaging experiment
+
+**Open.** One downloadable ZIP and one entry in a root manager are different
+requirements. Compare the following on supported manager/provider combinations.
+
+| Alternative | Value | Risk to measure |
+|---|---|---|
+| B · one installed module with conditional contents | One version and one update/removal path | Core service startup, disablement, recovery and upgrade when the provider changes |
+| D · Core builds and stages a managed runtime locally (current code) | Core can remain independent of provider startup | Second manager entry and interrupted paired operations |
+| E · CI packages a nested runtime ZIP | Same public download and possible manual recovery from the app | Pair compatibility, installation and recovery still require verification |
+
+An always-present top-level Zygisk directory has different startup and consent
+properties. A separately published user ZIP would reintroduce a setup decision.
+Neither is the preferred default. Do not infer the result from Magisk alone.
+In the inspected revisions [Magisk filters its module list](https://github.com/topjohnwu/Magisk/blob/33bfff7ce750c27f157ddb4580e36bf842d6d95b/native/src/core/module.rs#L718-L730)
+and [uses it for service scripts](https://github.com/topjohnwu/Magisk/blob/33bfff7ce750c27f157ddb4580e36bf842d6d95b/native/src/core/bootstages.rs#L158-L160).
+NeoZygisk [checks the caller](https://github.com/JingMatrix/NeoZygisk/blob/edfa820a79d8f0ab39a29c5c2be0f03a6fc58851/loader/src/ptracer/stage.cpp#L237-L242)
+and [can dispatch those scripts itself](https://github.com/JingMatrix/NeoZygisk/blob/edfa820a79d8f0ab39a29c5c2be0f03a6fc58851/loader/src/ptracer/stage.cpp#L576-L584).
+[ZygiskNext requirements](https://github.com/Dr-TSNG/ZygiskNext#magisk) alone do
+not establish service behavior. Library discovery and Core startup are separate.
+
+Use a harmless service probe first. Compare Magisk with the built-in provider,
+Magisk with each external provider separately, KernelSU Next with an external
+provider, and a Core-only control. Include APatch where supported. Record actual
+versions, service launch count, RPC readiness, settings retention, update, user
+disablement and return to another family. Prefer the simplest design that
+preserves the agreed behavior. None of these trials is implied by a design vote.
+
+## ABI and compatibility
+
+Ship ARM64 and ARM32 support for APK and Zygisk. Kernel backends remain ARM64.
+On a 64-bit-only system there is no secondary ABI to verify. On a mixed system
+the provisional decision is to report the verified scope, without requiring a
+second diagnostic process to admit the working ABI. Missing evidence is never a
+pass for that ABI. Keep the secondary launcher out of 2.0. See the [deferred
+device and QEMU checks](../../ROADMAP.md#open-experiments).

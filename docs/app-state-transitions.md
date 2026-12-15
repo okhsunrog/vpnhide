@@ -1,5 +1,7 @@
 # App state: current transition contract
 
+> Current transitions. For intended changes read [0006](rfcs/0006-core-state.md) and [0008](rfcs/0008-self-test-and-dashboard.md).
+
 Core owns privileged operations and autonomous diagnostics. Kotlin owns the
 process-lived read replica, intent/draft coordination and Android presentation.
 The [historical contract](archive/2026-11-02-app-state-transitions.md) preserves
@@ -34,7 +36,7 @@ See [Core architecture](core-architecture.md), [config coordination](config-coor
 | External VPN on/off or APK split-tunnel change | No Dashboard gate, main-process suite admission or VPN-required prompt. Connectivity observations remain only where real hook/fixture/forensic work needs them. |
 | Diagnostic Retry | Coalesce pending UI intent, request Core admission, and consume the published result. Opening a screen or reading state does not request another run. |
 | Export/log capture | Package retained evidence and bounded forensic capture under Core-owned leases. Do not start a fresh self-test or claim captured logs prove older measurements. |
-| Worker/process/fixture failure | Keep confirmed leaks, incomplete controls, infrastructure and cleanup outcomes distinct. Missing RAW stimulus is not PASS. |
+| Worker/process/fixture failure | Keep confirmed leaks, incomplete controls, infrastructure and cleanup outcomes distinct. Missing required control evidence cannot count as success. |
 
 ## Freshness and coverage
 
@@ -46,8 +48,8 @@ assessment and its source run are published atomically.
 Native setup/runtime evidence, policy delivery and measured hook effectiveness are
 separate. A fresh worker does not prove that old game processes consumed a new
 Zygisk policy. A library mapping is not authorization or successful hook install.
-Current diagnostics intentionally retain incomplete/unverified results; no missing
-required fixture or process inventory may become a full-success verdict.
+Missing required control evidence cannot count as success. The result covers
+the measured process. It cannot certify all running targets.
 
 Fingerprint narrowing and separate lightweight policy health remain incomplete;
 see [ROADMAP](../ROADMAP.md). Do not claim that all debug/capture-only publications
@@ -59,5 +61,5 @@ contracts and enabled features, not the installed mask or successful observers.
 Test cold Core readiness, competing root snapshot admission, reconnect and explicit
 Retry on the final code. Normal ordering must not create
 `core root snapshot probe exit=-1`; an actual failure must remain visible.
-Provider discovery/boot-bound policy is under [renewed review](rfcs/0003-conditional-zygisk-publication.md).
+The [Zygisk packaging experiment](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) remains open.
 Do not infer a new reboot/prompt/staging policy from these state rules.

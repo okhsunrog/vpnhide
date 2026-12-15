@@ -1,12 +1,14 @@
 # vpnhide — control & stats protocol
 
+> The stable config and telemetry protocols are distinct from [diagnostic RAW v3](#diagnostic-raw-control-v3). The [self-test decision](rfcs/0008-self-test-and-dashboard.md) scopes retirement of the latter. It remains in current code.
+
 Single source of truth for the runtime wire exchanged with the native backends
-(`.ko`, KPM, Zygisk) and for the telemetry wire emitted by `.ko`, KPM, and
+(`.ko`, Builtin, KPM, Zygisk) and for the telemetry wire emitted by `.ko`, Builtin, KPM and
 LSPosed. This document is the **arbiter** for those bytes: when two
 implementations disagree, this file decides who is wrong. Every implementation
 (C / Rust / Kotlin) and every test vector references it.
 
-Status: **two protocols** over one lexical core and one hook-id registry —
+The **two stable protocols** share a lexical core and one hook-id registry —
 `control` **v2** (the `config` payload) and `telemetry` **v1** (`stats` +
 `status`). Both frozen; all seven OPEN items (§10) are resolved. See §3 for why
 the split exists and what it costs to move either number.
@@ -284,7 +286,7 @@ reasons the app cannot otherwise see (no node, no logs unless `debug`). It turns
 those into a readable state instead of a silent no-op. Activation diagnostics use
 the same error vocabulary; in particular, a KPM loader can report
 `conflicting_backend` when it detects the `.ko`. The guard itself is an activation
-rule documented in [storage.md](storage.md#43-native-backend-selection-and-safety).
+rule documented in [storage.md](storage.md#43-kernel-safety).
 
 ### 4.4 Numeric primitive
 
@@ -436,9 +438,9 @@ backend takes only its slice. Telemetry producers use the same global hook IDs,
 so the app can merge `.ko`/KPM and LSPosed counters without remapping them.
 
 Native-backend selection is not encoded in the payload. A backend simply applies
-the control snapshot it receives. The app-side priority and the KPM/`.ko` safety
+the control snapshot it receives. Core selection and the KPM/`.ko` safety
 guard are activation policy; see
-[storage.md](storage.md#43-native-backend-selection-and-safety).
+[storage.md](storage.md#43-kernel-safety).
 
 ---
 
@@ -722,9 +724,10 @@ does not require rebuilding an existing compatible built-in kernel. Missing or
 stale-boot authorization fails closed for bundled mode. Separate legacy module
 compatibility remains explicit; Core recipients never fall back to `targets.txt`.
 
-The reader/publisher boundary is implemented, but production lifecycle wiring and
-autoload remain disabled pending journaled transition checks. An authorization
-only governs new process launches; it does not remove hooks from existing processes.
+The [current managed lifecycle](core-module-lifecycle.md#managed-discovery-preparation-boundary)
+uses a separate recipient. The main Core module has no autoload directory.
+An authorization governs new process launches. It cannot remove hooks from
+existing processes.
 
 
 ### Diagnostic RAW control v3

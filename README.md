@@ -6,10 +6,9 @@
 
 <p align="center">Скрывает активное VPN-соединение на Android от выбранных приложений.</p>
 
-> **VPN Hide 2.0:** установите **`vpnhide.apk`** и один модуль **`vpnhide-core.zip`** из одной сборки. Core уже содержит payload kmod, KPM и обеих ABI Zygisk, сам выбирает и запускает подходящий backend, пишет конфигурацию и применяет Ports. Приложение работает через локальный сокет и не вызывает `su`. Отдельные ZIP бэкендов для установки не нужны.
-
-> **Статус main:** переработка 2.0 ещё продолжается. Автоматическое обслуживание, расширенная автономная диагностика и приёмка на устройствах не завершены; фактическое состояние — в [roadmap](ROADMAP.md).
-
+> Эта ветка описывает **2.0 в разработке**. Для **1.3.1** используйте [файлы релиза](https://github.com/okhsunrog/vpnhide/releases/tag/v1.3.1) и [инструкцию для этой версии](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/README.md).
+>
+> Тестовые сборки 2.0 требуют **`vpnhide.apk`** и **`vpnhide-core.zip`** из одной сборки. Ports входит в Core. Отдельные архивы бэкендов скачивать не нужно. [Что готово и что ещё проверяем](ROADMAP.md).
 
 <p align="center">
   <a href="https://github.com/okhsunrog/vpnhide/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/okhsunrog/vpnhide/ci.yml?label=CI" alt="CI"></a>
@@ -250,3 +249,5 @@ MIT. См. [LICENSE](LICENSE).
     <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=okhsunrog/vpnhide&type=date&legend=top-left&sealed_token=L6VLoQFGmusCfaI01irFbE2MJWoOX9V4Z66YMzG6z0vD-xjku8IZX4jnDHFYeAjjEne48AgxfoSExLa90tYlqeYq7E32T0DGbdKrR8UTyp0zVCfDeKGdCIku_20sKVi9WBuO4aqa3nBKDnKepezie3AC67kmr-2mazo76SIUyXWpRp8Lb038KZtafha8" />
   </picture>
 </a>
+
+[Как участвовать](CONTRIBUTING.md) · [Цели проекта](docs/product.md) · [Архитектура](docs/architecture.md) · [Правила для агентов](AGENTS.md)

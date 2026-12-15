@@ -41,6 +41,6 @@ Core 负责加载和配置 KPM。不要提取并手动加载内部 payload，也
 
 ## 下载并安装 KPatch-Next-Module
 
-KernelPatch 部署独立于 VPN Hide 通用安装包。使用适用于实际 root/内核组合的受支持
-安装流程，并保留可恢复的原始 boot image。包名本身不能证明兼容性。Core 中的 KPM
-payload 不是 engine 安装器；不要为了修复 Core 状态错误套用旧的未验证 boot 刷写步骤。
+Core 已包含 KPM，KernelPatch 运行环境需要单独安装。请查看[外部项目说明](https://github.com/KernelSU-Next/KPatch-Next-Module)
+了解兼容情况。重新安装 Core 无法补上缺失的内核支持。如果尚不确定，请在更改系统前
+[收集报告](collect-report.md)。不要在报告中包含 SuperKey。

@@ -209,9 +209,8 @@ reported readiness. The full maintenance executor/UI is still incomplete.
 The built-in backend has no module ZIP: integrate the driver into a kernel tree
 with `builtin/scripts/integrate.py` and build that kernel (see
 [builtin/README.md](../builtin/README.md)). An APK/Core RPC or journal version
-change alone does not require rebuilding a compatible builtin kernel. The new
-backend lifecycle/selection policy remains under review in
-[RFC0005](rfcs/0005-unified-backend-lifecycle-policy.md).
+change alone does not require rebuilding a compatible builtin kernel. See the [current selector](core-architecture.md#process-and-storage-lifecycle)
+and [agreed changes](rfcs/0007-native-lifecycle.md).
 
 ## CI lints (run before pushing)
 
@@ -423,7 +422,7 @@ Resume the same command and receipt after interruption. An unknown result querie
 the same operation; it never repeats the reset or deletes the journal. The native
 client verifies the expected boot and Core server UID. A read-only capability
 guard on a pinned executable refuses older CLI binaries before invoking the new
-verb. The scoped RPC23 query attests FullReset and its still-empty canonical
+verb. The scoped reset query attests FullReset and its still-empty canonical
 commit. A cached confirmation is refreshed before a pending APK uninstall;
 completion after APK removal is labelled historical, not a fresh device check.
 
@@ -431,5 +430,5 @@ The receipt directory must be owned and not writable by other users. Core state,
 load budgets/holds and installed modules are retained. If Core is absent or
 incompatible, keep the journal and install a matching Core/APK through the
 manager; this tool does not implement a destructive offline rescue. No device is
-contacted without `--execute`. RPC23 does not require a new compatible builtin
+contacted without `--execute`. An APK RPC change alone does not require a new compatible builtin
 kernel.

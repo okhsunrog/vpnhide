@@ -1,9 +1,24 @@
 # Historical evidence and proposals
 
+## Pre-review snapshot · 15 December 2026
+
+These source-pinned records preserve earlier details and historical limitations.
+Use the [decision index](../rfcs/README.md) for design and the [work index](../../ROADMAP.md)
+for status.
+
+- [Roadmap before the review](2026-12-15-ROADMAP.md)
+- [Architecture review, Save measurements and recovery cases](2026-12-15-architecture-review.md)
+- [Core implementation and hardening history](2026-12-15-core-architecture.md)
+- [Diagnostic collectors, tests and qualification history](2026-12-15-diagnostics.md)
+
+## Earlier records
+
 These dated documents preserve implementation history, audits, experiments and
 unapproved ideas. Their old status, commands, UI and test counts are historical.
 They are not the current work index or authority to implement a reopened design.
 
+- [Integrated kmod TUN twin run](2026-11-29-core-tun-twin.md)
+- [kmod VFS follow-up qualification](2026-11-29-kmod-vfs-qualification.md)
 - [Cuttlefish kmod VFS inlining](2026-11-29-cuttlefish-kmod-vfs-inlining.md): exact kernel disassembly and live trace of the filesystem coverage gap.
 - [Native TUN twin qualification](2026-11-29-native-twin-qualification.md): full Linux reference comparison against RAW and native Android Cuttlefish runs.
 - [QEMU non-target UID and route twin qualification](2026-11-28-qemu-non-target-and-route-twin.md): scoped Linux backend checks and comparison against RAW on reference kmod.

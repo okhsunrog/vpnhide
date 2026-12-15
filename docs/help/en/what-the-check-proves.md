@@ -1,37 +1,25 @@
-# What diagnostics checks
+# What the self-test checks
 
-Core owns background diagnostic runs and retains their evidence. Opening the app,
-Dashboard, Diagnostics or an export reads that evidence; it does not start a suite.
-Use **Retry** to request a new run explicitly.
+Core creates temporary test objects and checks what a protected test process
+can see. For example, the test can check that an ordinary interface remains
+visible while the test VPN interface is hidden. You can leave your VPN off
+or keep VPN Hide outside the tunnel.
 
-Diagnostics uses its own bounded test fixtures and a dedicated Android worker.
-Your VPN can be off, and VPN Hide can be excluded from your VPN client's tunnel.
-Neither condition blocks the Dashboard or diagnostics.
+Opening the app shows the retained result. Select **Retry** to request a new
+run. You do not need to keep this screen open.
 
 ## What evidence proves
 
-A vector is proven only with a visible RAW test signal, the protected observation,
-and controls showing that ordinary network objects were preserved. An empty
-response alone is not proof. A leak remains a leak when another check fails.
-Required vectors come from the supported contract and enabled features, rather
-than just the hooks that happened to install.
-
-Required readers depend on the selected backend, Android version and enabled
-features. Missing expected hooks remain unverified. With only LSPosed installed,
-Core runs Java and Ports without native fixtures. Exclusions remain visible in
-rows and exports; they do not count as successful tests.
+A check needs a valid comparison. An empty answer alone cannot establish
+success. A timeout in another check does not erase an observed leak.
+The expected checks depend on the backend, Android version and enabled
+features. A run can cover Java and Ports without testing a native backend.
+See [Result meanings](check-result-meanings.md).
 
 ## Scope and limits
 
-Evidence describes the recorded worker, policy and loaded generations. A fresh
-worker does not prove that an already-running game has consumed new hooks or
-configuration. After Save, restart the target app and check its actual behavior.
-Network transitions and callback registrations need their own controls.
-
-This beta still has unverified vectors and device acceptance gates. Missing proof
-is shown explicitly; installation or successful config delivery is not a measured
-protection result. See [Result meanings](check-result-meanings.md).
-
-A third-party app can also refuse because of server-side IP checks, cached state
-or a different detection vector. Include reproduction steps and the app version
-in a [debug report](collect-report.md).
+A successful result applies to the tested process and configuration.
+Verify that you selected the intended app and saved your changes. A running
+app may still be using earlier settings. The test does not check the route
+or public IP of another app. If an app still refuses to work, include its
+version and steps to reproduce in a [report](collect-report.md).

@@ -1,3 +1,8 @@
+> **15 December 2026 · scope amendment.** Use [0008](0008-self-test-and-dashboard.md) for user outcomes, triggers and proof scope. Preserve the November control amendments. The original proposal below is historical.
+> See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
+
+---
+
 # RFC: Автономная, воспроизводимая и фоновая диагностика VPN Hide 2.x
 
 > Decision update: **Accepted for implementation** in the current v2 cycle by the

@@ -1,7 +1,48 @@
-# vpnhide — repo conventions for AI agents and contributors
+# VPN Hide · instructions for contributors and agents
 
-Quick orientation file for anyone (or anything) working on this repo.
-Read in full before opening a PR; it's short on purpose.
+## Start here
+
+1. Read [product goals](docs/product.md) and the [architecture map](docs/architecture.md).
+   The ordinary user should never have to choose a KMI or a separate Ports ZIP.
+2. Locate the task in [ROADMAP](ROADMAP.md). Read the relevant
+   [current decision](docs/rfcs/README.md) and implementation reference.
+   0006 covers state, 0007 Native, 0008 diagnostics and 0009 distribution.
+   Older RFC defaults and dated progress reports can be superseded.
+3. Trace the production caller, data owner and consumers before editing. Check
+   [CONTRIBUTING](CONTRIBUTING.md) and the scoped [APK rules](lsposed/AGENTS.md).
+   For build or test work see [development](docs/development.md). More references
+   by task are in the [documentation index](docs/README.md).
+
+## How to decide
+
+- The maintainer owns user-visible semantics, compatibility promises, release
+  scope and acceptable trade-offs. Preserve released 1.x behavior unless a
+  change is agreed. Use the separate release worktree as described in
+  [the contribution process](CONTRIBUTING.md#changes-to-existing-behavior).
+  Apply an existing decision within the requested task without re-litigating it.
+  A review or design discussion alone does not request implementation.
+- Distinguish reproduced failures, defects established by source, credible
+  safety risks, limitations and hypotheses. Cite the scenario and impact.
+  A stronger possible guarantee alone is not a missing feature. Before adding
+  persistence, a protocol, a process, a retry, a poll or a release condition,
+  explain the problem, cheaper alternatives, cost and what can be removed.
+  Keep strict checks for data loss, conflicting activation and privileged code.
+- Favor restoration of current intent for ordinary settings. No new history
+  of completed Saves. Keep specialized crash safety until its replacement has
+  passed fault tests. Never clear uncertain state just to unblock a test.
+- Keep desired settings, observed runtime, policy delivery and self-test results
+  distinct. A transient fault should not permanently block independent work.
+  Give the user a concrete action only when needed. Never convert timeouts or
+  missing evidence into a pass. Review opportunities to delete complexity.
+- Use concrete Rust types and exhaustive enums for meaningful differences.
+  Reuse one domain owner across clients. Keep Android UI, drafts, resource
+  rendering and platform APIs in Kotlin. A language change alone is not a goal.
+- Verify with a positive case and a meaningful failure case. State precisely
+  what ran on host, Linux QEMU, Android QEMU and physical devices. Compilation
+  and a green simulated test do not establish device behavior. A TODO, archived
+  approval or past device session is not permission for new external actions.
+  On the dedicated dual-boot test Pixel use only the Android slot. Never touch
+  the NixOS slot. Keep device identifiers and private reports out of public docs.
 
 ## Project layout
 
@@ -11,46 +52,25 @@ Monorepo for hiding VPN interfaces from selected Android apps. Runtime component
 - `builtin/` — the in-tree (CONFIG_VPNHIDE=y) kernel backend: the driver plus `scripts/integrate.py` that vendors it into a kernel tree. It has no module in 2.0: core adopts it when `/proc/vpnhide_ctl` reports backend `0x4`
 - `zygisk/` — Rust Zygisk module, inline `libc` hooks via shadowhook
 - `lsposed/` — LSPosed module + Compose target-picker app
-- `core/` — the required `vpnhide_core` module (`core/build.py` → `vpnhide-core.zip`): `module.prop`, a one-line `service.sh` exec stub, `sepolicy.rule`, the install-time `customize.sh` and the `vpnhide-core` binary. No other shell runs on the device (CI: `core/tests/check_module_scaffold.sh`)
+- `core/` — the required `vpnhide_core` module (`core/build.py` produces the daemon base archive, CI assembles the full ZIP): `module.prop`, a one-line `service.sh` exec stub, `sepolicy.rule`, the install-time `customize.sh` and the `vpnhide-core` binary. Runtime orchestration stays in Rust (CI: `core/tests/check_module_scaffold.sh`)
 - `crates/` — the Rust workspace: backend wire `protocol`, core-side `activator` library (loading/delivery and Ports), shared native `checks`, and core's shared types (`core-rpc`), transport (`core-client`), generated typed UniFFI API (`core-ffi`) and privileged engine (`core-daemon`). The APK never links the engine.
-
-## Read before touching code
-
-These short files cover everything specific to this repo. Skipping them leads to broken commits and unnecessary review iterations.
-
-- [CONTRIBUTING.md](CONTRIBUTING.md) — PR process, commit conventions, changelog requirement
-- [docs/core-architecture.md](docs/core-architecture.md) — current core/app ownership, persistent session, typed edits, observations and recovery; read before changing these boundaries.
-- [docs/development.md](docs/development.md) — prereqs, per-module build quickstart, keystore setup, device install, CI lints
-- [docs/state.md](docs/state.md) — every persistent path / proc entry / iptables chain the project touches; who writes, who reads, lifetime
-- [docs/migration.md](docs/migration.md) — isolated direct 0.x/1.x import adapters, source preservation and fixtures. Read before changing settings migration.
-- [docs/storage.md](docs/storage.md) — current storage & activation design: the single JSON canonical, core (the only writer, deriving each backend's runtime state and the Ports rules), LSPosed self-read, the APatch superkey, SELinux layout. Read before touching how config is stored/loaded.
-- [docs/protocol.md](docs/protocol.md) — the frozen control v2 / telemetry v1 **wire** between core, the app, and the native backends (config/stats/status); the format every backend parser must agree on
-- [docs/limits.md](docs/limits.md) — every target/config/stats capacity ceiling, what binds first, and the cost of raising it. Read before changing target caps, wire density, or backend buffers.
-- [docs/config-coordinator.md](docs/config-coordinator.md) — who owns app configuration writes: the process-owned coordinator, typed edits, drafts, phase outcomes and recovery. Read before adding any code path that writes config or applies it.
-- [docs/observation-coordinator.md](docs/observation-coordinator.md) — how root/app observations are read, invalidated, joined and quarantined, and the Dashboard/diagnostics refresh rules. Read before adding a cache or a refresh trigger.
-- [docs/core-ipc-auth.md](docs/core-ipc-auth.md) — the app socket, peercred auth, typed config edits, diagnostics probes and root effects. Read before touching anything privileged: the app runs no `su` (CI: `lsposed/tests/check_no_root_exec.sh`).
-- [docs/detection-vectors.md](docs/detection-vectors.md) — what an app can probe to detect the VPN (or a hidden package), which component (kmod / built-in / KPM / zygisk / lsposed / SELinux) covers each vector, how it manifests. Read before adding or changing a hook.
-- [docs/diagnostics.md](docs/diagnostics.md) — Core-owned autonomous workers, controlled RAW/protected fixtures, evidence attribution, cleanup and Dashboard read models without a foreign-VPN gate. Read before touching the diagnostics/dashboard.
-- [docs/debug-bundle.md](docs/debug-bundle.md) — how to read the diagnostic bundle a bug report ships (`vpnhide_debug_*.zip` → `state.json` + raw `sections`): what every field/section means, where each is produced in code, and triage playbooks. Read when diagnosing from a user's bundle.
-- [docs/lsposed-hook-debugging.md](docs/lsposed-hook-debugging.md) — debugging the Java-layer LSPosed hooks: the `cs_*` attach telemetry, reading `hook_report.txt`, and diagnosing why a `ConnectivityService` hook didn't attach on a given ROM. Read before touching `HookEntry.kt`.
-- [docs/adb-root-debugging.md](docs/adb-root-debugging.md) — how to make `adb shell su` useful on KernelSU/APatch/Magisk test devices; covers UID 0 without capabilities, SELinux denials on `/data/adb` and `/data/system`, and KPM/KPatch diagnostics.
-- [docs/changelog.md](docs/changelog.md) — changelog storage (`changelog.d/` fragments + history JSON), `./scripts/changelog.py` usage
-- [docs/releasing.md](docs/releasing.md) — `./scripts/release.py` usage, version-bump flow
-- [kmod/BUILDING.md](kmod/BUILDING.md) — kernel-module build (one-command DDK via `./kmod/build.py`, GKI matrix, troubleshooting)
-- [lsposed/AGENTS.md](lsposed/AGENTS.md) — Kotlin module: architecture, the load-bearing abstractions to reuse (don't reinvent), and quality gates (ktlint + detekt). Read before adding Kotlin code.
 
 ## Workflow rules
 
+- Use `uv run` for Python, `uv add` and `cargo add` for dependencies. Prefer Rust
+  edition 2024. For JS/TS use Vite+ (`vp` and `vpx`). Keep normal build caches.
+  Use the designated disk-backed task directory for temporary artifacts.
+
 - **Add a changelog entry BEFORE committing user-visible changes:**
   ```sh
-  ./scripts/changelog.py <type> "<EN text>" "<RU text>"
+  uv run scripts/changelog.py <type> "<EN text>" "<RU text>"
   # types: added | changed | fixed | removed | deprecated | security
   ```
-  This writes a Markdown fragment to `changelog.d/<type>-<slug>-<hex4>.md` — nothing else. `CHANGELOG.md` is regenerated only at release time (that's what keeps PRs from conflicting on it). Commit just the new fragment alongside the code change. To preview pending entries: `./scripts/preview-changelog.py`. Skip the entry for internal refactors / docs-only / CI-only / test-only changes.
-- **Do not bump `VERSION` or run `./scripts/release.py` unless the maintainer explicitly asks for a release.** Fragments under `changelog.d/` don't need a version number. `release.py` rotates every fragment into `history[0]` of `changelog.json`, deletes the fragment files, and is maintainer-only.
+  This writes a Markdown fragment to `changelog.d/<type>-<slug>-<hex4>.md` — nothing else. `CHANGELOG.md` is regenerated only at release time (that's what keeps PRs from conflicting on it). Commit just the new fragment alongside the code change. To preview pending entries: `uv run scripts/preview-changelog.py`. Skip the entry for internal refactors / docs-only / CI-only / test-only changes.
+- **Do not bump `VERSION` or run `uv run scripts/release.py` unless the maintainer explicitly asks for a release.** Fragments under `changelog.d/` don't need a version number. `release.py` rotates every fragment into `history[0]` of `changelog.json`, deletes the fragment files, and is maintainer-only.
 - **Don't put `#NN` in commit messages or PR titles to refer to local review notes.** GitHub auto-links `#NN` to PR/issue numbers in this repo, and the cross-reference will almost certainly point at the wrong PR. Real GitHub references (`fixes #38` where #38 is an actual issue) are fine — verify the number first.
 - **Open regular PRs by default.** Use draft PRs only when the maintainer explicitly asks for a draft.
-- **Do not mention Codex in PR titles, PR descriptions, commit messages, or changelog entries.**
+- **Keep branch names, PRs, commits (including trailers) and changelogs free of assistant attribution. Draft review replies in chat for the maintainer to post.**
 
 ## Runtime and tooling ownership
 
@@ -96,7 +116,7 @@ These short files cover everything specific to this repo. Skipping them leads to
   deleted owners, gates, commands or UI instructions in active architecture docs.
 - User instructions live in `docs/help/{en, ru, zh}` and ship in the APK. Change all
   affected locales together, preserve article IDs/deep links, and regenerate the
-  help README with `scripts/gen-help-index.py` rather than editing it by hand.
+  help README with `uv run scripts/gen-help-index.py` rather than editing it by hand.
 - Record explicit decisions and reopened/paused scope in `docs/rfcs`. Preserve an
   imported proposal's historical text and distinguish its original status from
   later implementation approval. A newer pause overrides an older acceptance.
@@ -110,10 +130,10 @@ These short files cover everything specific to this repo. Skipping them leads to
 
 Single-command builds for both CI and local — the same scripts run in both places.
 
-- **kmod**: `./kmod/build.py --kmi <kmi>` (or `--all`). Auto-spawns the DDK Docker/podman container if you're not already inside it; CI passes `--inside-container` to skip the spawn. The DDK image tag is `DDK_IMAGE_TAG` in `kmod/build.py` — `.github/workflows/ci.yml` mirrors it, bump both together.
-- **KPM**: `python3 kmod/kpm/build.py` — builds the KernelPatch module and flashable `vpnhide-kpm.zip`.
-- **zygisk**: `cd zygisk && ./build.py` — host-side cargo-ndk build, same script in CI image.
-- **core** (required `vpnhide_core` module): `python3 core/build.py` — cargo-ndk build of the `vpnhide-core` daemon (arm64 + armv7), packaged as `core/target/vpnhide-core.zip`; same script in CI.
+- **kmod**: `uv run kmod/build.py --kmi <kmi>` (or `--all`). Auto-spawns the DDK Docker/podman container if you're not already inside it; CI passes `--inside-container` to skip the spawn. The DDK image tag is `DDK_IMAGE_TAG` in `kmod/build.py` — `.github/workflows/ci.yml` mirrors it, bump both together.
+- **KPM**: `uv run kmod/kpm/build.py` — builds the KernelPatch module and flashable `vpnhide-kpm.zip`.
+- **zygisk**: `cd zygisk && uv run build.py` — host-side cargo-ndk build, same script in CI image.
+- **core** (required `vpnhide_core` module): `uv run core/build.py` — cargo-ndk build of the `vpnhide-core` daemon (arm64 + armv7), initially packaged as `core/target/vpnhide-core.zip`. This is the base archive. Only the assembled [full package](docs/releasing.md#unified-distribution-and-legacy-feeds) is for installation; same script in CI.
 - **lsposed APK**: `cd lsposed && ./gradlew :app:assembleRelease`.
 
 Android linker alignment is owned by `build-contract::ANDROID_MAX_PAGE_SIZE`. Core, the APK FFI and Zygisk build scripts consume it for both ARM ABIs. Preserve that contract and verify all actual ELF LOAD alignments and offset/address congruence after building; ARMv7 toolchain defaults can remain 4 KiB. Host builds do not receive the Android linker argument. ELF qualification is not Android device acceptance.
@@ -127,6 +147,11 @@ ask the user to enable it when device logs are needed. Do not edit canonical JSO
 through su. Explicit debug captures use Core-owned bounded logging leases and
 preserve existing measurements rather than claiming a post-logging self-test.
 
-## Design notes
+For an authorized logcat recording select the device explicitly. Start with
+`adb -s SERIAL logcat -c && adb -s SERIAL logcat > FILE` and stop recording at
+session end. Do not use a one-shot dump for a recording. Prefer the app's agent
+bridge for functional state. Capture screenshots for actual visual questions.
 
-- **KPM backend:** `kmod/kpm/` ships a KernelPatch Module packaged as `vpnhide-kpm.zip`. It is a kernel-level Native backend like the `.ko`, but uses KernelPatch inline hooks and one cross-version artifact for the tested Android kernel families 4.9, 4.14, 4.19, 5.4, 5.10, 5.15, 6.1, 6.6, and 6.12. Other minor families are rejected rather than assigned a guessed layout. It requires APatch or KPatch-Next-Module, and must not be active together with the `.ko`; on supported GKI devices the QEMU-tested `.ko` is still the default, but KPM is a stable alternative when the `.ko` can't load or the kernel enforces module signatures.
+See [KPM](kmod/kpm/README.md) for supported families, [kernel build](kmod/BUILDING.md)
+for kmod and [Native policy](docs/rfcs/0007-native-lifecycle.md) for selection.
+Producer ZIPs are internal build inputs. Never load conflicting implementations.

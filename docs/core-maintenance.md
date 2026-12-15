@@ -1,5 +1,7 @@
 # Authenticated Core replacement
 
+> **Current code.** [0009](rfcs/0009-release-and-compatibility.md) defers further automated installation. Manual installation through a manager remains required for recovery. The managed Zygisk restriction below can obstruct it.
+
 Core now admits explicit replacement commands on its durable command writer.
 This covers updating an existing complete Core installation; missing-Core
 bootstrap and manager/SAF handoff for incompatible RPC versions remain separate
@@ -186,9 +188,7 @@ metadata may remain; an empty regular `update` marker is inert staging metadata.
 A verified image retains this layout requirement on subsequent unchanged-image
 checks, while historical source inspection remains available for migration.
 New signed replacements must have no main-Core autoload directory; old-source
-mirror files remain fenced for migration. Final Zygisk placement/activation is
-under renewed review in RFC0003. The replacement executor uses these checks; missing-Core bootstrap remains
-separate. No backend publication or automatic fallback policy is introduced.
+mirror files remain fenced for migration. See the [packaging experiment](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) for the open layout choice. Missing-Core bootstrap remains separate.
 
 New GKI payload admission also checks the exact ELF's normal module-version
 records: `module_layout` and every imported symbol must have a CRC. Trusted

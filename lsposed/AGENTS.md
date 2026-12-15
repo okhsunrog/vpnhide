@@ -1,10 +1,14 @@
 # lsposed module — architecture & reuse rules
 
-Scoped guidance for the Kotlin module (LSPosed hooks + Compose target-picker
-app). Read before adding code here. The point of this file: stop the
-duplication / god-function drift that AI-assisted edits cause when each change
-only sees its local neighbourhood. **Reuse the abstractions below — don't
-reinvent them.** `grep` for an existing helper before writing a new one.
+Read the [repository rules](../AGENTS.md), [product goals](../docs/product.md)
+and [architecture map](../docs/architecture.md) first. Reuse an existing helper
+where it fits. Check the production Kotlin caller and generated Rust binding
+together. This guide describes current APIs. See [0006](../docs/rfcs/0006-core-state.md)
+for the planned retirement of ordinary receipts. Do not create new receipt
+consumers. [0008](../docs/rfcs/0008-self-test-and-dashboard.md) defines Dashboard
+semantics. [0009](../docs/rfcs/0009-release-and-compatibility.md) puts update
+checks and Android notifications in the APK. Respect consent and platform
+permissions. Do not start a self-test from an ordinary screen read.
 
 ## Where things live
 
@@ -37,10 +41,11 @@ bounded real Android observations. `HookDiagnostics` and `NetworkViewCapture` ar
 manual forensic adapters, not verdict owners. No foreign-VPN/split-tunnel gate or
 main-process diagnostic executor remains. See `docs/diagnostics.md`.
 
-## Two processes, one APK
+## Process boundaries in one APK
 
 The single most important thing about this module: `hook/` is loaded by LSPosed
-**into `system_server`**; everything else runs in the app process. So `hook/`
+**into `system_server`**. Compose and editors run in the main app process.
+The dedicated `:diagnostics` service runs separately. The `hook/` package
 carries no Compose, no Activity, no app resources — and nothing outside it may
 touch `de.robv.android.xposed` (absent in the app process). The shared vocabulary
 they both use (canonical-config parsing in `CanonicalConfigData`, mask vocabulary in `HookMaskData`, `LsposedStats`,

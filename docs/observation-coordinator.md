@@ -71,8 +71,7 @@ a user-requested re-check.
 The root reader uses the same coordinator. Each accepted snapshot has an observation
 ID and generation. Dashboard, targets and statistics wrap their domain values in
 `RootProjection`, retaining this provenance without changing serialized bundle or
-bridge models. App-VPN readiness is intentionally independent of this dependency
-graph and owns its direct helper observation.
+bridge models. The former app-VPN readiness probe is retired.
 
 Root invalidation and a new root refresh synchronously invalidate registered
 dependents before asynchronous work starts. Registration is lazy and process-lived;
@@ -124,7 +123,7 @@ There is no automatic endless timeout/retry loop.
 
 Heavy root reads are fixed core diagnostics on the shared session, with bounded
 child execution and output. They retain process observation deadlines and generation
-rejection. Current config, debug lease, native decision and app-VPN readiness come
+rejection. Current config, debug lease, native decision and self-test state come
 from core publications, independently of heavy forensic snapshots. App-context
 probes keep their own physical-worker/quarantine rules; a disconnected waiter does
 not prove a probe stopped. The 1.x process/shell-draining validation below is history,
@@ -136,21 +135,15 @@ There is no global atomic swap of every screen. While an expensive projection is
 loading, another screen may already show a newer root observation; the former
 retains its last-good value. Source IDs make that provenance explicit internally,
 and generation rejection prevents the old in-flight computation from publishing
-as the new result. A shared presentation revision incorporating measurements and
-diagnostic validity remains part of the diagnostic migration.
+as the new result. The diagnostic owner joins the current publication as described below.
 
 Host tests control load and timer gates to cover stale success/failure, coalescing,
 fresh-since requests, waiter cancellation, missing inputs, retry/quarantine and
 source invalidation during a slow projection. Additional tests cover grouped
 projections, inventory dependency filtering, config-phase invalidation ordering
-and process/pipe draining. A diagnostic-observation integration test rejects the
-VPN-off feedback cycle described above. These tests do not establish Android PackageManager,
-Binder/root-manager timing or visible behavior on a physical phone.
-
-Validation on 2026-09-15: all 655 JVM tests passed, including 23 new tests, with
-no failures or skips. Kotlin warnings-as-errors compilation, ktlint, detekt, CPD
-and Android `lintDebug` passed. The source and tests were held unchanged throughout
-the final combined Gradle run.
+and process/pipe draining. Historical VPN-off loop tests concern the retired
+routing gate. Host checks do not establish Android PackageManager, Binder,
+root-manager timing or visible behavior on a physical phone.
 
 ## Diagnostic publication boundary
 

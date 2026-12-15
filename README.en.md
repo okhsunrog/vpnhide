@@ -6,10 +6,9 @@
 
 <p align="center">Hide an active Android VPN connection from selected apps.</p>
 
-> **VPN Hide 2.0:** install **`vpnhide.apk`** and one **`vpnhide-core.zip`** from the same build. Core contains the kmod/KPM payloads and both Zygisk ABIs, selects and starts the applicable backend, writes configuration and applies Ports. The app uses a local socket and runs no `su`. No separate backend ZIP installation is required.
-
-> **Main branch status:** the 2.0 refactor is ongoing. Automated maintenance, expanded autonomous diagnostics and device acceptance remain incomplete; see the [roadmap](ROADMAP.md).
-
+> This branch documents **2.0 in development**. For **1.3.1** use the [release files](https://github.com/okhsunrog/vpnhide/releases/tag/v1.3.1) and [matching instructions](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/README.en.md).
+>
+> For 2.0 testing, install **`vpnhide.apk`** and **`vpnhide-core.zip`** from the same build. Core includes Ports. No separate backend downloads are required. See the [roadmap and remaining tests](ROADMAP.md).
 
 <p align="center">
   <a href="https://github.com/okhsunrog/vpnhide/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/okhsunrog/vpnhide/ci.yml?label=CI" alt="CI"></a>
@@ -246,3 +245,5 @@ The kernel module declares `MODULE_LICENSE("GPL")` as required by the Linux kern
     <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=okhsunrog/vpnhide&type=date&legend=top-left&sealed_token=L6VLoQFGmusCfaI01irFbE2MJWoOX9V4Z66YMzG6z0vD-xjku8IZX4jnDHFYeAjjEne48AgxfoSExLa90tYlqeYq7E32T0DGbdKrR8UTyp0zVCfDeKGdCIku_20sKVi9WBuO4aqa3nBKDnKepezie3AC67kmr-2mazo76SIUyXWpRp8Lb038KZtafha8" />
   </picture>
 </a>
+
+[Contributor guide](CONTRIBUTING.md) · [Project goals](docs/product.md) · [Architecture](docs/architecture.md) · [Agent instructions](AGENTS.md)

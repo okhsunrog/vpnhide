@@ -1,3 +1,8 @@
+> **15 December 2026 · scope amendment.** KMI evidence and artifact safety remain in scope. [0007](0007-native-lifecycle.md) supersedes family selection and fallback below.
+> See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
+
+---
+
 > Decision update (3 November 2026): the accepted [RFC0005](0005-unified-backend-lifecycle-policy.md)
 > replaces the earlier transition/fallback proposals. Retain the actually working
 > backend; fresh selection prefers compatible Builtin then KMOD, without automatic

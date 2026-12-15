@@ -56,7 +56,7 @@ Look for **split tunneling** or **per-app routing** in your VPN client. Some
 clients route only a fixed set of apps and offer no choice. Check the client's
 actual behavior; VPN Hide does not add routing controls to it.
 
-## Keep VPN Hide itself in the tunnel
+## VPN Hide can run its self-test outside the tunnel
 
 Core diagnostics uses controlled fixtures and a dedicated Android worker.
 VPN Hide may be outside your VPN client's tunnel, and the VPN may be off.

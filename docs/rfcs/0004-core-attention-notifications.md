@@ -1,3 +1,8 @@
+> **15 December 2026 · scope amendment.** The APK schedules update checks and displays notifications under [0009](0009-release-and-compatibility.md#updates-and-notifications). The Core update scheduler below is superseded. The operational wake design remains open.
+> See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
+
+---
+
 # RFC 0004: Core attention state and native Android notifications
 
 Decision: **Accepted for implementation** (2026-11-02). Code is not implemented by
