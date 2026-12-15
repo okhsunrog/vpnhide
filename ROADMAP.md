@@ -26,6 +26,11 @@ accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
 The host series also changes the reconciliation API. Check the combined
 wire changes once before installing either component separately, following
 the [development policy](docs/development.md#rpc-during-local-development).
+Host decoding confirmed a concrete incompatibility within unpublished RPC50.
+The `SaveResult` from `e864b395` lacks `settings_changed`, which the current
+decoder requires. Keep local builds paired and account for this break when
+assigning the next installable protocol number.
+
 An isolated ARM64 test of RPC49 on the Android slot passed three worker epochs with
 25 field Saves each, rejected stale epochs and a failed write in each epoch.
 A separate Ports test used a synthetic package inventory and firewall doubles.
