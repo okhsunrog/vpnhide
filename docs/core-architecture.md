@@ -191,7 +191,9 @@ source, target count, netd readiness, log detail and time. Only the two family
 states determine delivery. A firewall update cannot republish startup Native
 facts over a newer observation. A time or log change does not invalidate
 diagnostics. An unchanged confirmed family can be skipped
-when the other needs repair. The [observer](../crates/core-daemon/src/observer.rs)
+when the other needs repair. If removing the final Ports target fails,
+the next unchanged Save or existing observer pass retries the empty rules
+for the affected family. A confirmed cleanup disarms the retry. The [observer](../crates/core-daemon/src/observer.rs)
 uses its existing 30-second pass. If a change supersedes an in-flight sample,
 the observer discards it and waits on the existing publication channel for the
 writer to settle. A change of selected family also wakes observation. This

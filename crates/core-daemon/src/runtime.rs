@@ -227,7 +227,7 @@ impl PortsProjection {
 pub(crate) struct WatchInput {
     pub config_revision: u64,
     pub runtime: vpnhide_core_rpc::Runtime,
-    watch_ports: bool,
+    pub watch_ports: bool,
 }
 
 impl crate::CoreState {

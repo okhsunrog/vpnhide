@@ -39,6 +39,18 @@ impl NativePlan {
     }
 }
 
+/// Removing the last role still has a desired ruleset. Retry only a failed
+/// empty delivery, without creating work on a fresh or disabled installation.
+fn pending_ports_cleanup(ports: &PortsRuntime) -> bool {
+    ports
+        .last_attempt
+        .as_ref()
+        .is_some_and(|a| a.target_count == 0 && a.source == vpnhide_core_rpc::PortsSource::Edit)
+        && [ports.ipv4, ports.ipv6]
+            .iter()
+            .any(|family| matches!(family, ApplyState::Failed(_) | ApplyState::Uncertain(_)))
+}
+
 fn touches_native(edit: &ConfigEdit, current: &CanonicalConfig) -> bool {
     match edit {
         ConfigEdit::Batch { edits } => edits.iter().any(|e| touches_native(e, current)),
@@ -166,7 +178,8 @@ impl CoreState {
         let ports = changes.packages
             || changes.ipv4
             || changes.ipv6
-            || before.runtime.ports.waiting_for_packages();
+            || before.runtime.ports.waiting_for_packages()
+            || (!before.watch_ports && pending_ports_cleanup(&before.runtime.ports));
         if lost.is_none() && !native && !ports {
             return Ok(());
         }
@@ -466,7 +479,11 @@ impl CoreState {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
-        } else if repair || wants_ports || had_ports {
+        } else if repair
+            || wants_ports
+            || had_ports
+            || ((refresh || matches!(cause, Reconcile::Unchanged)) && pending_ports_cleanup(&prior))
+        {
             match PortsProjection::project(&inputs) {
                 Ok(projection) if projection.matches(&prior) => None,
                 Ok(mut projection) => {

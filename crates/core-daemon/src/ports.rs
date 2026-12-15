@@ -482,6 +482,99 @@ esac
     }
 
     #[test]
+    fn last_target_cleanup_retries_only_the_failed_family() {
+        use vpnhide_core_rpc::{
+            AppConfig, ApplyError, ApplyState, BaseRef, ConfigAppField, ConfigEdit, SaveRequest,
+        };
+        let Some(root) = isolated_fixture(true) else {
+            return;
+        };
+        dual_ok_stubs(&root);
+        fs::write(root.join("uids"), "package:org.example.one uid:10101\n").unwrap();
+        for (bin, family) in [("iptables-restore", "v4"), ("ip6tables-restore", "v6")] {
+            write_stub_bin(
+                &root,
+                bin,
+                &format!(
+                    r#"#!/bin/sh
+cd "$VPNHIDE_PORTS_TEST_ROOT"
+cat > {family}.in
+echo call >> {family}.calls
+[ ! -f {family}.fail ] || exit 4
+cp {family}.in {family}
+"#
+                ),
+            );
+        }
+        let path = root.join("config.json");
+        config_file::write_atomic(&path, &Default::default()).unwrap();
+        let state =
+            crate::CoreState::load(crate::Publisher::new(1, Default::default()), path, None)
+                .unwrap();
+        let save = |enabled| {
+            state
+                .save(SaveRequest {
+                    epoch: 1,
+                    base: BaseRef {
+                        revision: state.config_revision(),
+                    },
+                    edit: ConfigEdit::App {
+                        pkg: "org.example.one".into(),
+                        field: ConfigAppField::Ports,
+                        value: AppConfig {
+                            ports: enabled,
+                            ..Default::default()
+                        },
+                    },
+                })
+                .unwrap()
+        };
+        let tick = || {
+            state
+                .reconcile_observation(state.watch_input().unwrap(), Default::default())
+                .unwrap()
+        };
+        let calls = || {
+            ["v4.calls", "v6.calls"]
+                .map(|file| fs::read_to_string(root.join(file)).unwrap().lines().count())
+        };
+        for (failed, manual) in [("v6", true), ("v4", false)] {
+            save(true);
+            let flag = root.join(format!("{failed}.fail"));
+            fs::write(&flag, "").unwrap();
+            let result = save(false).ports.unwrap();
+            let family = if manual { result.ipv6 } else { result.ipv4 };
+            assert_eq!(family, ApplyState::Failed(ApplyError::FirewallRejected));
+            assert!(
+                fs::read_to_string(root.join(failed))
+                    .unwrap()
+                    .contains("10101")
+            );
+            let [v4, v6] = calls();
+            let revision = state.config_revision();
+            fs::remove_file(flag).unwrap();
+            if manual {
+                assert!(!save(false).settings_changed);
+            } else {
+                tick();
+            }
+            assert_eq!(calls(), if manual { [v4, v6 + 1] } else { [v4 + 1, v6] });
+            assert!(
+                !fs::read_to_string(root.join(failed))
+                    .unwrap()
+                    .contains("10101")
+            );
+            let done = calls();
+            tick();
+            assert!(save(false).ports.is_none());
+            assert_eq!(calls(), done);
+            assert_eq!(state.config_revision(), revision);
+            assert!(state.snapshot().operations.is_empty());
+        }
+        state.shutdown();
+    }
+
+    #[test]
     fn package_change_survives_pm_outage_without_a_second_file_event() {
         use crate::{
             CoreState, Publisher,
