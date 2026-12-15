@@ -213,6 +213,20 @@ fn read_source(root: &File, source: LegacySource) -> io::Result<(SourceIdentity,
     Ok((after, bytes))
 }
 
+/// Fast path for a fresh installation. Any nonempty or unreadable source
+/// belongs to the source-bound migration path. Never infer absence from an
+/// access error or an invalid input. No operation ID is needed for this read.
+pub(crate) fn legacy_targets_absent(root: &Path) -> io::Result<bool> {
+    let root = root_file(root)?;
+    Ok(LegacySource::ALL
+        .into_iter()
+        .filter(|s| s.role().is_some())
+        .all(|source| match read_source(&root, source) {
+            Ok((_, bytes)) => bytes.is_empty(),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        }))
+}
+
 impl PreparedMaintenance {
     /// Only fixed source IDs are accepted. Missing paths are known-empty;
     /// unreadable/symlinked/malformed sources are preserved, never empty policy.

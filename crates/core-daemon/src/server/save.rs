@@ -9,10 +9,11 @@ use vpnhide_core_rpc::{
 
 /// Limit each request to its own recipients. Boot must not touch the firewall
 /// before netd is ready, and observation never creates a Zygisk grant.
-enum Reconcile<'a> {
+pub(super) enum Reconcile<'a> {
     Save(Option<&'a ConfigEdit>),
     Observed(&'a crate::runtime::Changes),
     BootNative,
+    PersistOnly(&'a ConfigEdit),
 }
 
 pub(super) enum NativePlan {
@@ -339,7 +340,7 @@ impl CoreState {
     }
 
     /// Project first, commit intent once, then reconcile against the live recipients.
-    fn reconcile(
+    pub(super) fn reconcile(
         &self,
         next: CanonicalConfig,
         mut revision: u64,
@@ -348,13 +349,15 @@ impl CoreState {
         let snapshot = self.snapshot();
         let commit = match cause {
             Reconcile::Save(edit) => edit,
-            _ => None,
+            Reconcile::PersistOnly(edit) => Some(edit),
+            Reconcile::BootNative | Reconcile::Observed(_) => None,
         };
         let refresh = match cause {
             Reconcile::Observed(changes) => Some(changes),
             _ => None,
         };
-        let old = snapshot.config.as_ref().ok_or(SubmitError::Unavailable)?;
+        let old = snapshot.config.as_ref();
+        let persist_only = matches!(cause, Reconcile::PersistOnly(_));
         let handle = self.native_handle();
         let selected = handle
             .as_ref()
@@ -362,7 +365,8 @@ impl CoreState {
         // Intent only matters when there is no recipient. A live receiver
         // always compares the actual UID-resolved wire.
         let inventory = Inventory::default();
-        let native_requested = commit.is_some_and(|edit| touches_native(edit, old));
+        let native_requested = !persist_only
+            && commit.is_some_and(|edit| old.is_none_or(|old| touches_native(edit, old)));
         let refresh_native = refresh.is_none_or(|c| {
             (c.native
                 || c.packages
@@ -378,7 +382,8 @@ impl CoreState {
                 && snapshot.backend.observed_freshness
                     == vpnhide_core_rpc::ObservationFreshness::Current
         });
-        let native = if refresh_native
+        let native = if !persist_only
+            && refresh_native
             && self.native_enabled()
             && (native_requested || selected.is_some() || matches!(cause, Reconcile::BootNative))
         {
@@ -413,11 +418,11 @@ impl CoreState {
         };
 
         let wants_ports = next.apps.values().any(|a| a.ports);
-        let had_ports = old.apps.values().any(|a| a.ports);
+        let had_ports = old.is_some_and(|old| old.apps.values().any(|a| a.ports));
         let prior = snapshot.runtime.ports;
         let refresh_ports =
             refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6 || prior.waiting_for_packages());
-        let ports = if matches!(cause, Reconcile::BootNative) {
+        let ports = if persist_only || matches!(cause, Reconcile::BootNative) {
             None
         } else if snapshot.held_resources.contains(&ConfigPhase::Ports) {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))

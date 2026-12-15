@@ -23,6 +23,37 @@ fn load(root: &Path) -> Arc<CoreState> {
 }
 
 #[test]
+fn fresh_boot_and_repeated_startup_need_no_receipts() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = dir.path().join("journal.json");
+    let file = dir.path().join("config.json");
+    let mut previous = None;
+    for _ in 0..2 {
+        let state = load(dir.path());
+        let before = fs::read(&journal).unwrap();
+        assert_eq!(state.prepare_boot_self_targets().unwrap(), None);
+        let first = state.snapshot();
+        assert_eq!(first.config_revision, 1);
+        assert!(first.operations.is_empty());
+        assert_eq!(first.runtime.ports, Default::default());
+        let saved = fs::read(&file).unwrap();
+        let config = first.config.unwrap();
+        assert_eq!(config.apps.len(), 1);
+        let app = &config.apps[APP_PACKAGE];
+        assert!(app.java && app.native.enabled && app.hidden && !app.ports);
+        if let Some(old) = previous.take() {
+            assert_eq!(old, saved);
+        }
+        let revision = state.publisher.current().revision;
+        assert_eq!(state.prepare_boot_self_targets().unwrap(), None);
+        assert_eq!(state.publisher.current().revision, revision);
+        assert_eq!(fs::read(&journal).unwrap(), before);
+        previous = Some(saved);
+        state.shutdown();
+    }
+}
+
+#[test]
 fn boot_imports_known_choices_and_self_without_app_or_legacy_deletion() {
     let root = tempfile::tempdir().unwrap();
     let source = root
@@ -88,7 +119,10 @@ fn configured_apps_need_no_legacy_reader_and_keep_user_intent() {
         )
         .unwrap();
     state.set_effect_paths(None);
-    state.prepare_boot_self_targets().unwrap();
+    let journal = root.path().join("journal.json");
+    let before = fs::read(&journal).unwrap();
+    assert_eq!(state.prepare_boot_self_targets().unwrap(), None);
+    assert_eq!(fs::read(&journal).unwrap(), before);
     let result = state.snapshot().config.unwrap();
     assert_eq!(result.apps["com.bank.app"], original.apps["com.bank.app"]);
     assert!(result.debug && !result.debug_switch);

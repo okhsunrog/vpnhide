@@ -79,13 +79,14 @@ the lost result successful.
 SuperKey changes, import plus legacy cleanup and FullReset are single durable core
 commands. Secret values are not stored in the command journal.
 
-`PrepareSelfTargets` is a fixed Core-derived command shared by production boot
-and APK startup recovery. It preserves existing user choices, requires complete
-legacy observations for first bootstrap, and does not clean up legacy sources.
-The app registers broad draft protection but sends no canonical replacement.
-An uncertain preparation has the same operation-query semantics as other commands.
-Its original base revision fences a concurrent reset/replacement; it is never
-rebased after reading legacy inputs.
+[Managed target preparation](../crates/core-daemon/src/server/self_target.rs)
+preserves configured choices. At boot a fresh installation or an existing
+user configuration uses the ordinary writer with delivery deferred to startup.
+No receipt is created. If a legacy source might contribute settings, Core
+requires a complete source-bound import and preserves the sources. The base
+revision fences a concurrent reset. APK startup still sends the dedicated
+`PrepareSelfTargets` command with broad draft protection and no replacement
+payload. It uses operation lookup on uncertain dispatch.
 
 A lost **durable command** response is recovered by querying the same operation ID, even
 when publication advanced past its in-flight state before the app observed it.

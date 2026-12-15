@@ -156,6 +156,11 @@ launches the worker with bounded restart policy. The worker takes singleton
 locks, loads state and supervises the [app socket](../crates/core-daemon/src/app_socket.rs).
 Startup waits for PackageManager, prepares the managed target, checks pending
 maintenance and native ownership, selects a backend and applies policy.
+[Managed target preparation](../crates/core-daemon/src/server/self_target.rs)
+uses the writer's persist-only path when existing user choices are available
+or the legacy sources are empty. Unchanged settings skip the write. A pending
+canonical write still blocks conflicting changes. Actual legacy import retains
+its source-bound recovery record.
 [Automatic Native delivery](../crates/core-daemon/src/boot.rs) runs on the
 writer. For an already selected kernel recipient it uses the same policy
 comparison and dispatch as Save. It checks startup holds before making any

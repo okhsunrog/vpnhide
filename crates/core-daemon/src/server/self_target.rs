@@ -1,26 +1,130 @@
-//! Managed diagnostic target preparation is a journaled Core operation, including
-//! boot without an APK opening. No legacy cleanup or backend selection is hidden here.
+//! Prepare the managed diagnostic target under the same writer as Save.
+//! Legacy import still needs its source-bound recovery evidence.
+use super::save::Reconcile;
 use super::*;
+use vpnhide_core_rpc::{SaveError, SaveResult};
 use vpnhide_migration_policy::{APP_PACKAGE, ImportMode, apply, has_user_apps, with_self_target};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TargetSource {
+    Configured,
+    Fresh,
+    Legacy,
+}
+
 impl CoreState {
-    /// Run after PM readiness, before the first backend preparation freezes policy.
-    /// Only persistence is dispatched; the existing boot Native/Ports passes then
-    /// deliver the resulting config and retain their own evidence.
+    /// Inspect files outside the writer. Actual import, if needed, captures and
+    /// verifies the sources again with a durable identity.
+    pub(super) fn target_source(&self, base: BaseRef) -> Result<TargetSource, SubmitError> {
+        {
+            let store = self.engine.store.lock().expect("config mutex");
+            if base.revision > store.config_revision {
+                return Err(SubmitError::Conflict {
+                    field: "future self-target base".into(),
+                });
+            }
+            if store
+                .config
+                .as_ref()
+                .is_some_and(|c| has_user_apps(c, APP_PACKAGE))
+            {
+                return Ok(TargetSource::Configured);
+            }
+        }
+        let paths = self
+            .effect_paths
+            .read()
+            .expect("effect paths")
+            .clone()
+            .ok_or(SubmitError::Unavailable)?;
+        Ok(
+            if crate::maintenance::legacy_targets_absent(&paths.root)
+                .map_err(|_| SubmitError::Unavailable)?
+            {
+                TargetSource::Fresh
+            } else {
+                TargetSource::Legacy
+            },
+        )
+    }
+
+    /// None hands off an untouched request to source-bound legacy import.
+    pub(super) fn prepare_current_targets(
+        &self,
+        base: BaseRef,
+        source: TargetSource,
+        boot: bool,
+    ) -> Result<Option<SaveResult>, SaveError> {
+        let snapshot = self.snapshot();
+        if snapshot.storage_fault.is_some() || snapshot.startup_error.is_some() {
+            return Err(SaveError::StorageUnavailable);
+        }
+        let current = snapshot.config.as_ref().cloned().unwrap_or_default();
+        if !has_user_apps(&current, APP_PACKAGE) {
+            // A concurrent reset must win over the old preparation.
+            if source == TargetSource::Configured || base.revision != snapshot.config_revision {
+                return Err(SubmitError::Conflict {
+                    field: "self-target base".into(),
+                }
+                .into());
+            }
+            if source == TargetSource::Legacy {
+                return Ok(None);
+            }
+        }
+        let mut next = with_self_target(current.clone(), APP_PACKAGE);
+        if self.debug_lease_held() {
+            next.debug = true;
+        }
+        if next == current {
+            return Ok(Some(SaveResult {
+                revision: snapshot.config_revision,
+                native: None,
+                ports: None,
+            }));
+        }
+        if !vpnhide_core_rpc::recovery::allows_save(&snapshot) {
+            return Err(SubmitError::Busy.into());
+        }
+        config_edit::validate_candidate(&next)
+            .map_err(|reason| SubmitError::Rejected { reason })?;
+        let edit = ConfigEdit::Batch {
+            edits: config_edit::diff_fields(&current, &next),
+        };
+        self.engine
+            .store
+            .lock()
+            .expect("config mutex")
+            .edits
+            .check(base, snapshot.config_revision, &edit)?;
+        let wait_for_startup = self.native_enabled() && snapshot.backend.selected.is_none();
+        let cause = if boot || wait_for_startup || snapshot.maintenance_guard.blocks_runtime() {
+            Reconcile::PersistOnly(&edit)
+        } else {
+            Reconcile::Save(Some(&edit))
+        };
+        self.reconcile(next, snapshot.config_revision, cause)
+            .map(Some)
+    }
+
+    /// Run after PM readiness. Boot selects and applies the recipients later.
     pub fn prepare_boot_self_targets(&self) -> Result<Option<OperationId>, SubmitError> {
-        // Only the production app endpoint configures autonomous execution.
-        // A host/dev socket must not manufacture Android user configuration.
         if !self.diagnostics.configured() {
             return Ok(None);
         }
-        let snapshot = self.snapshot();
         let base = BaseRef {
-            revision: snapshot.config_revision,
+            revision: self.config_revision(),
         };
-        let current = snapshot.config;
-        if current.as_ref().is_some_and(|c| {
-            has_user_apps(c, APP_PACKAGE) && with_self_target(c.clone(), APP_PACKAGE) == *c
-        }) {
+        let source = self.target_source(base)?;
+        let completed = self
+            .call_writer(move |state| state.prepare_current_targets(base, source, true))?
+            .map_err(|error| match error {
+                SaveError::Refused(error) => error,
+                SaveError::StorageUnavailable | SaveError::PersistenceUncertain => {
+                    SubmitError::Unavailable
+                }
+            })?;
+        if completed.is_some() {
             return Ok(None);
         }
         let op = self.issue_operation_id()?;
@@ -30,8 +134,6 @@ impl CoreState {
             .get_operation_record(op)
             .ok_or(SubmitError::Unavailable)?;
         if record.settled != Some(PhaseOutcome::Confirmed) {
-            // No new attempt is issued for an uncertain persist. Existing journal
-            // holds/readback remain the recovery authority.
             return Err(SubmitError::Unavailable);
         }
         Ok(Some(op))
@@ -108,6 +210,25 @@ mod tests {
         state.set_effect_paths(Some(crate::effects::EffectPaths { root: legacy }));
         state.configure_autonomous_diagnostics(root.join("app"));
         state
+    }
+
+    #[test]
+    fn fresh_install_preparation_cannot_undo_a_later_reset() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let base = BaseRef { revision: 0 };
+        let source = state.target_source(base).unwrap();
+        let reset = state.issue_operation_id().unwrap();
+        state.submit_command(reset, CoreCommand::FullReset).unwrap();
+        assert!(matches!(
+            state
+                .call_writer(move |s| s.prepare_current_targets(base, source, true))
+                .unwrap(),
+            Err(SaveError::Refused(SubmitError::Conflict { .. }))
+        ));
+        assert!(!state.has_config());
+        assert!(!root.path().join("config.json").exists());
+        state.shutdown();
     }
 
     #[test]
