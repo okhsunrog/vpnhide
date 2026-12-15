@@ -44,6 +44,22 @@ pub fn core_command() -> std::process::Command {
     command
 }
 
+/// The next phase blocks on the child's stdin until the fixture has
+/// observed the intended state and dropped the client.
+#[allow(dead_code)]
+pub fn paused_core(point: &str) -> std::process::Command {
+    let mut command = core_command();
+    command
+        .env("VPNHIDE_TEST_PAUSE_BEFORE", point)
+        .stdin(std::process::Stdio::piped());
+    command
+}
+
+#[allow(dead_code)]
+pub fn resume(child: &mut std::process::Child) {
+    drop(child.stdin.take().expect("paused Core lost its input pipe"));
+}
+
 /// Keep fixture PATH isolated while locating host coreutils on FHS and NixOS.
 #[allow(dead_code)]
 pub fn link_host_tool(directory: &std::path::Path, name: &str) {

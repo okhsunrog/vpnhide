@@ -264,6 +264,13 @@ pub fn maybe_crash_for_test(point: &str) {
 /// `VPNHIDE_TEST_DELAY_BEFORE`). Production never sets these.
 #[cfg(not(target_os = "android"))]
 pub fn maybe_delay_for_test(point: &str) {
+    // Process fixtures can pause at a precise boundary until their
+    // parent closes the pipe. No scheduling assumptions, no Android hook.
+    if std::env::var("VPNHIDE_TEST_PAUSE_BEFORE").as_deref() == Ok(point) {
+        use std::io::Read;
+        let _ = std::io::stdin().read(&mut [0]).expect("test gate");
+        return;
+    }
     let Ok(before) = std::env::var("VPNHIDE_TEST_DELAY_BEFORE") else {
         return;
     };

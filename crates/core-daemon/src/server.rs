@@ -2578,6 +2578,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
             })?;
         self.state.publish_progress(self.journal);
         if let Some(reply) = self.admitted.take() {
+            crate::recovery::maybe_delay_for_test("admission-reply");
             let _ = reply.send(Ok(Accepted { op: self.op }));
         }
         crate::recovery::maybe_delay_for_test(phase_delay_point(phase));

@@ -389,11 +389,9 @@ async fn durable_admission_precedes_slow_effect_and_survives_disconnect() {
     let socket = dir.path().join("core.sock");
     let config = dir.path().join("config.json");
     let mut child = CoreProcess(
-        common::core_command()
+        common::paused_core("persist")
             .arg(&socket)
             .env("VPNHIDE_CONFIG_PATH", &config)
-            .env("VPNHIDE_TEST_DELAY_BEFORE", "persist")
-            .env("VPNHIDE_TEST_DELAY_MS", "2000")
             .env_remove("VPNHIDE_KPM_LOCK")
             .env_remove("VPNHIDE_KERNEL_MODULES")
             .env_remove("VPNHIDE_KMOD_CTL")
@@ -418,7 +416,7 @@ async fn durable_admission_precedes_slow_effect_and_survives_disconnect() {
         client.submit_command(op, edit.clone()),
     )
     .await
-    .expect("Accepted must not wait for the two-second external effect")
+    .expect("Accepted must not wait for Persist")
     .unwrap()
     .unwrap();
     assert_eq!(accepted.op, op);
@@ -435,6 +433,7 @@ async fn durable_admission_precedes_slow_effect_and_survives_disconnect() {
             .contains(&op)
     );
     drop(client);
+    common::resume(&mut child.0);
     let reconnected = CoreClient::connect(&socket);
     let record = common::settled(&reconnected, op).await;
     assert_eq!(record.settled, Some(PhaseOutcome::Confirmed));
@@ -856,11 +855,9 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
     let config = dir.path().join("config.json");
     config_file::write_atomic(&config, &CanonicalConfig::default()).unwrap();
     let mut process = CoreProcess(
-        common::core_command()
+        common::paused_core("save-delivery")
             .arg(&socket)
             .env("VPNHIDE_CONFIG_PATH", &config)
-            .env("VPNHIDE_TEST_DELAY_BEFORE", "save-delivery")
-            .env("VPNHIDE_TEST_DELAY_MS", "350")
             .spawn()
             .unwrap(),
     );
@@ -893,7 +890,9 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
         vpnhide_core_rpc::ApplyState::Applying
     );
     waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
     drop(reader);
+    common::resume(&mut process.0);
     let fresh = CoreClient::connect(&socket);
     fresh.writer_barrier().await.unwrap().unwrap();
     let settled = fresh.current().await.unwrap().snapshot;
