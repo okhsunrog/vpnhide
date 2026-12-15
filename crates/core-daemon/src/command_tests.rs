@@ -1281,6 +1281,7 @@ fn import_retains_sources_on_persist_failure_and_duplicate_never_replays_cleanup
 
 #[test]
 fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
+    let _env = crate::ports::test_env_lock();
     let phases = [
         ConfigPhase::Persist,
         ConfigPhase::Secret,
@@ -1318,24 +1319,28 @@ fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
                 journal::write_atomic(&root.path().join("operations.json"), &journal).unwrap();
                 let state = load(root.path(), 1);
                 let before = state.snapshot().operations;
-                let report = crate::boot::reapply_with(
-                    &state,
-                    SubmitOptions {
-                        plan: Some(kind),
-                        ..Default::default()
-                    },
-                );
+                let report = if resource == ConfigPhase::Native {
+                    crate::boot::reapply_native(&state)
+                } else {
+                    crate::boot::reapply_ports(
+                        &state,
+                        vpnhide_core_rpc::PortsSource::Boot,
+                        Some(true),
+                    )
+                };
                 // Independent oracle, including Native's credential dependency.
                 let allowed = bits & 1 == 0
                     && !held.contains(&resource)
                     && !(resource == ConfigPhase::Native && bits & 2 != 0);
                 assert_eq!(
                     report.op.is_some(),
-                    allowed,
+                    allowed && resource == ConfigPhase::Native,
                     "bits={bits}, expired={expired}, {kind:?}: {report:?}"
                 );
                 if !allowed {
                     assert_eq!(report.status, crate::boot::BootApplyStatus::HeldUnknown);
+                } else if resource == ConfigPhase::Ports {
+                    assert_eq!(report.status, crate::boot::BootApplyStatus::NoIntent);
                 }
                 // Host runtime writers are disabled: this checks real admission,
                 // journal and restart, not an actual firewall/backend delivery.
@@ -1343,6 +1348,10 @@ fn boot_repairs_only_independent_resources_and_preserves_unknown_receipts() {
                     assert_eq!(state.get_operation_record(old.op), Some(old));
                 }
                 let saved = journal::read(&root.path().join("operations.json")).unwrap();
+                if resource == ConfigPhase::Ports {
+                    assert_eq!(saved.issued_through, journal.issued_through);
+                    assert_eq!(saved.operations.len(), journal.operations.len());
+                }
                 for old in &journal.operations {
                     assert_eq!(saved.get(old.record.op).unwrap().record, old.record);
                     assert!(

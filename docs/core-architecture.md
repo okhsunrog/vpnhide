@@ -109,8 +109,8 @@ authorize an empty replacement. See [observation inputs](../crates/core-daemon/s
   authorizations. Zygisk grant recovery and provider trials are separate work.
 - The existing Native delivery view is retained for debugging and statistics.
   Its config revision records the original attempt and never advances on a
-  Java-only Save. The remaining boot and maintenance executors still produce
-  legacy phase records alongside live runtime updates.
+  Java-only Save. Native startup and specialized maintenance still produce
+  phase records alongside live runtime updates.
 - Core and the app use the same [maintenance guard](../crates/core-rpc/src/recovery.rs)
   for recovery commands. An unverified managed install or withdrawal blocks
   Repair, credential changes, Cleanup and FullReset. A retained confirmed
@@ -145,8 +145,14 @@ The manager starts `service.sh`. The [supervisor](../crates/core-daemon/src/serv
 launches the worker with bounded restart policy. The worker takes singleton
 locks, loads state and supervises the [app socket](../crates/core-daemon/src/app_socket.rs).
 Startup waits for PackageManager, prepares the managed target, checks pending
-maintenance and native ownership, selects a backend and applies policy. A later
-Ports pass handles netd rebuilding chains. The current [observer](../crates/core-daemon/src/observer.rs)
+maintenance and native ownership, selects a backend and applies policy.
+The two Ports passes run on the writer without creating operations or
+looking up receipts. Both resolve current settings and package UIDs. As in
+[1.3.1](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/crates/activator/src/lifecycle.rs#L650-L680),
+the second pass runs after 30 seconds and forces both families because netd
+can rebuild chains even with identical policy inputs. A missing inventory
+leaves existing rules untouched. Unresolved Persist or Ports work still
+blocks automatic Ports delivery. The current [observer](../crates/core-daemon/src/observer.rs)
 refreshes backend facts separately from [self-tests](diagnostics.md).
 
 The selected family, current observation, successful delivery and measured

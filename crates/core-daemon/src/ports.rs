@@ -148,7 +148,44 @@ pub fn run_ports_phase_detailed(
     (outcome, report, detail)
 }
 
-pub(crate) fn apply_projection(
+/// Shared delivery for direct Saves, boot and specialized commands. Only
+/// the latter need the legacy phase and family receipt.
+pub(crate) fn deliver(
+    projection: Result<&crate::runtime::PortsProjection, &crate::runtime::ProjectionFailure>,
+    native: Option<&crate::operation::NativeBootHandle>,
+    source: vpnhide_core_rpc::PortsSource,
+    netd_ready: Option<bool>,
+) -> (
+    PhaseOutcome,
+    PortsFamilyReport,
+    vpnhide_core_rpc::PortsRuntime,
+) {
+    let (outcome, report, detail, runtime) = apply_projection(projection);
+    crate::alog::info(&format!(
+        "ports: {source:?} pass ipv4={:?} ipv6={:?} targets={}",
+        report.ipv4, report.ipv6, report.target_count
+    ));
+    if let Some(native) = native {
+        native
+            .lock()
+            .expect("native boot")
+            .record_ports(vpnhide_core_rpc::PortsStatus {
+                source,
+                ipv4: report.ipv4,
+                ipv6: report.ipv6,
+                target_count: report.target_count,
+                netd_ready,
+                detail,
+                at_ms: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0),
+            });
+    }
+    (outcome, report, runtime)
+}
+
+fn apply_projection(
     projection: Result<&crate::runtime::PortsProjection, &crate::runtime::ProjectionFailure>,
 ) -> (
     PhaseOutcome,
@@ -274,6 +311,98 @@ esac
             None => unsafe { std::env::remove_var("PATH") },
         }
         out
+    }
+
+    #[test]
+    fn boot_and_safety_pass_read_current_intent_without_receipts() {
+        use crate::{
+            CoreState, Publisher,
+            boot::{BootApplyStatus, reapply_ports},
+        };
+        use vpnhide_core_rpc::{AppConfig, ApplyError, ApplyState, PortsSource};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        dual_ok_stubs(root);
+        let marker = root.join("owner");
+        let config = root.join("settings.json");
+        let journal = root.join("operations.json");
+        let dump = root.join("uids");
+        let mut cfg = CanonicalConfig::default();
+        cfg.apps.insert(
+            "org.example.boot".into(),
+            AppConfig {
+                ports: true,
+                ..Default::default()
+            },
+        );
+        config_file::write_atomic(&config, &cfg).unwrap();
+        fs::write(&dump, "package:org.example.boot uid:10101\n").unwrap();
+        with_path(root, || {
+            // SAFETY: with_path serializes changes to the process environment.
+            unsafe {
+                std::env::set_var(PORTS_ENV, "1");
+                std::env::set_var(PORTS_PM_DUMP_ENV, &dump);
+                std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", &marker);
+            }
+            let load = |epoch| {
+                CoreState::load_with_journal(
+                    Publisher::new(epoch, Default::default()),
+                    config.clone(),
+                    Some(journal.clone()),
+                    None,
+                )
+                .unwrap()
+            };
+            let state = load(12);
+            let original = fs::read(&journal).unwrap();
+            let first = reapply_ports(&state, PortsSource::Boot, Some(true));
+            assert!(first.is_applied_ok() && first.op.is_none());
+            let initial = state.snapshot().runtime.ports;
+            assert!(matches!(initial.ipv4, ApplyState::Applied(_)));
+            // netd may have flushed both chains without changing any input.
+            fs::remove_file(&marker).unwrap();
+            let retry = reapply_ports(&state, PortsSource::BootRetry, None);
+            assert!(retry.is_applied_ok() && retry.op.is_none() && marker.exists());
+            assert_eq!(initial, state.snapshot().runtime.ports);
+            // The delayed pass must resolve the new UID, not replay the first ruleset.
+            fs::write(&dump, "package:org.example.boot uid:10222\n").unwrap();
+            assert!(reapply_ports(&state, PortsSource::BootRetry, None).is_applied_ok());
+            let updated = state.snapshot().runtime.ports;
+            assert_ne!(updated.ipv4, initial.ipv4);
+            assert_ne!(updated.ipv6, initial.ipv6);
+            assert_eq!(fs::read(&journal).unwrap(), original);
+            assert!(state.snapshot().operations.is_empty());
+            state.shutdown();
+            let restarted = load(13);
+            assert_eq!(restarted.snapshot().runtime.ports, Default::default());
+            ipv6_fail_stubs(root);
+            let failed = reapply_ports(&restarted, PortsSource::Boot, Some(false));
+            assert_eq!(failed.status, BootApplyStatus::PortsIncomplete);
+            assert!(failed.op.is_none());
+            let partial = restarted.snapshot().runtime.ports;
+            assert_eq!(partial.ipv4, updated.ipv4);
+            assert_eq!(
+                partial.ipv6,
+                ApplyState::Failed(ApplyError::FirewallRejected)
+            );
+            fs::remove_file(&dump).unwrap();
+            fs::remove_file(&marker).unwrap();
+            let missing = reapply_ports(&restarted, PortsSource::BootRetry, None);
+            assert_eq!(missing.status, BootApplyStatus::PortsIncomplete);
+            assert_eq!(
+                restarted.snapshot().runtime.ports.ipv4,
+                ApplyState::Unavailable(ApplyError::PackageInventory)
+            );
+            assert!(!marker.exists());
+            assert_eq!(fs::read(&journal).unwrap(), original);
+            assert_eq!(config_file::read(&config).unwrap(), Some(cfg));
+            restarted.shutdown();
+            unsafe {
+                std::env::remove_var(PORTS_ENV);
+                std::env::remove_var(PORTS_PM_DUMP_ENV);
+                std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER");
+            }
+        });
     }
 
     #[test]

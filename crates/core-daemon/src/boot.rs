@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use vpnhide_core_rpc::{BaseRef, OperationId, PhaseOutcome, PortsSource, SubmitError};
 
-use crate::operation::PlanKind;
-use crate::server::{CoreState, SubmitOptions};
+use crate::server::CoreState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootApplyStatus {
@@ -20,11 +19,13 @@ pub enum BootApplyStatus {
     NoIntent,
     /// Prior Unknown still Held — refuse blind re-dispatch.
     HeldUnknown,
-    /// RepairActivation admitted and settled Confirmed.
+    /// The requested boot work completed.
     Applied,
     /// Admitted but settled FailedKnown / Unknown / incomplete.
     AppliedWithFailure { settled: PhaseOutcome },
-    /// Admission refused (e.g. Unavailable with no config — also NoIntent path).
+    /// At least one family was not confirmed. Typed details stay in Runtime.
+    PortsIncomplete,
+    /// Admission refused.
     Refused { reason: String },
 }
 
@@ -56,12 +57,6 @@ impl BootApplyReport {
         }
         let _ = fs::write(path, body);
     }
-}
-
-/// Re-apply runtime policy from durable config (Native/Ports per env). Does not
-/// rewrite canonical JSON. Safe to call once per boot before or after serve.
-pub fn reapply(state: &CoreState) -> BootApplyReport {
-    reapply_with(state, SubmitOptions::default())
 }
 
 /// How long the first boot Ports pass waits for netd's `bw_OUTPUT` chain.
@@ -172,20 +167,14 @@ pub fn run_boot_passes(state: &CoreState, wait_for_pm: bool) -> BootApplyReport 
     let native = state.native_enabled();
     let ports = state.ports_enabled();
     if !native && !ports {
-        let report = reapply(state);
+        let report = no_writers(state);
         report.write_status_file(&status_path);
         crate::alog::info(&format!("boot: {:?} {}", report.status, report.detail));
         return report;
     }
     let mut reports = Vec::new();
     if native {
-        reports.push(reapply_with(
-            state,
-            SubmitOptions {
-                plan: Some(PlanKind::NativeOnly),
-                ..SubmitOptions::default()
-            },
-        ));
+        reports.push(reapply_native(state));
         combine(&reports).write_status_file(&status_path);
     }
     if ports {
@@ -200,26 +189,10 @@ fn run_ports_passes(state: &CoreState, mut reports: Vec<BootApplyReport>) -> Boo
     if !ready {
         crate::alog::info("boot: netd bw_OUTPUT not present after 60 s; applying Ports anyway");
     }
-    reports.push(reapply_with(
-        state,
-        SubmitOptions {
-            plan: Some(PlanKind::PortsOnly),
-            ports_source: PortsSource::Boot,
-            netd_ready: Some(ready),
-            ..SubmitOptions::default()
-        },
-    ));
+    reports.push(reapply_ports(state, PortsSource::Boot, Some(ready)));
     combine(&reports).write_status_file(&status_path);
     std::thread::sleep(PORTS_RETRY_DELAY);
-    let retry = reapply_with(
-        state,
-        SubmitOptions {
-            plan: Some(PlanKind::PortsOnly),
-            ports_source: PortsSource::BootRetry,
-            netd_ready: None,
-            ..SubmitOptions::default()
-        },
-    );
+    let retry = reapply_ports(state, PortsSource::BootRetry, None);
     // The safety pass supersedes the first Ports pass in the status file.
     reports.pop();
     reports.push(retry);
@@ -256,8 +229,71 @@ fn combine(reports: &[BootApplyReport]) -> BootApplyReport {
     }
 }
 
-/// [`reapply`] with an explicit plan / Ports source.
-pub fn reapply_with(state: &CoreState, options: SubmitOptions) -> BootApplyReport {
+fn no_writers(state: &CoreState) -> BootApplyReport {
+    let snapshot = state.snapshot();
+    let status = if snapshot.startup_error.is_some() || snapshot.storage_fault.is_some() {
+        BootApplyStatus::Refused {
+            reason: "storage unavailable".into(),
+        }
+    } else if snapshot.config.is_none() {
+        BootApplyStatus::NoIntent
+    } else if snapshot.mutation_held {
+        BootApplyStatus::HeldUnknown
+    } else {
+        BootApplyStatus::Applied
+    };
+    BootApplyReport {
+        status,
+        op: None,
+        detail: "no runtime writers enabled".into(),
+    }
+}
+
+pub(crate) fn reapply_ports(
+    state: &CoreState,
+    source: PortsSource,
+    ready: Option<bool>,
+) -> BootApplyReport {
+    use vpnhide_core_rpc::ApplyState;
+    let (status, detail) = match state.apply_ports_at_boot(source, ready) {
+        Ok(None) => (BootApplyStatus::NoIntent, "no Ports work".to_owned()),
+        Ok(Some(ports)) => {
+            let status = if matches!(
+                (ports.ipv4, ports.ipv6),
+                (ApplyState::Applied(_), ApplyState::Applied(_))
+            ) {
+                BootApplyStatus::Applied
+            } else {
+                BootApplyStatus::PortsIncomplete
+            };
+            (
+                status,
+                format!(
+                    "Ports {source:?} ipv4_error={:?} ipv6_error={:?}",
+                    ports.ipv4.error(),
+                    ports.ipv6.error()
+                ),
+            )
+        }
+        Err(SubmitError::Busy) if state.has_unknown_hold() => (
+            BootApplyStatus::HeldUnknown,
+            "Ports depend on an unresolved resource".into(),
+        ),
+        Err(error) => (
+            BootApplyStatus::Refused {
+                reason: format!("{error:?}"),
+            },
+            "Ports startup refused".into(),
+        ),
+    };
+    BootApplyReport {
+        status,
+        op: None,
+        detail,
+    }
+}
+
+pub(crate) fn reapply_native(state: &CoreState) -> BootApplyReport {
     if !state.has_config() {
         return BootApplyReport {
             status: BootApplyStatus::NoIntent,
@@ -278,7 +314,7 @@ pub fn reapply_with(state: &CoreState, options: SubmitOptions) -> BootApplyRepor
             };
         }
     };
-    match state.repair_at_boot(op, BaseRef { revision }, options) {
+    match state.repair_native_at_boot(op, BaseRef { revision }) {
         Ok(_) => {
             let record = state.get_operation_record(op);
             let settled = record
@@ -349,7 +385,6 @@ mod tests {
     use super::*;
     use crate::publisher::Publisher;
     use std::sync::Mutex;
-    use vpnhide_core_rpc::ConfigPhase;
     use vpnhide_core_rpc::{CanonicalConfig, StateSnapshot};
 
     static ENV: Mutex<()> = Mutex::new(());
@@ -357,37 +392,25 @@ mod tests {
     #[test]
     fn no_config_is_explicit_no_intent() {
         let state = CoreState::new(Publisher::new(1, StateSnapshot::default()));
-        let report = reapply(&state);
+        let report = no_writers(&state);
         assert_eq!(report.status, BootApplyStatus::NoIntent);
     }
 
     #[test]
-    fn repair_with_config_and_no_writers_confirms_noop_plan() {
-        // PersistOnly repair path when no ctl and ports off — still Confirmed.
+    fn no_writers_need_no_operation_identity() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("cfg.json");
         crate::config_file::write_atomic(&cfg, &CanonicalConfig::default()).unwrap();
         let state =
             CoreState::load(Publisher::new(1, StateSnapshot::default()), cfg, None).unwrap();
-        let report = reapply(&state);
+        let report = no_writers(&state);
         assert!(
             matches!(report.status, BootApplyStatus::Applied),
             "{report:?}"
         );
-        let record = state.get_operation_record(report.op.unwrap()).unwrap();
-        assert!(
-            record
-                .phases
-                .iter()
-                .any(|p| p.phase == ConfigPhase::Persist)
-                || record.phases.iter().all(|p| {
-                    // NativeOnly/PortsOnly/PersistOnly variants
-                    matches!(
-                        p.phase,
-                        ConfigPhase::Persist | ConfigPhase::Native | ConfigPhase::Ports
-                    )
-                })
-        );
+        assert!(report.op.is_none());
+        assert!(state.snapshot().operations.is_empty());
+        assert_eq!(state.issue_operation_id().unwrap(), OperationId(1));
     }
 
     #[test]

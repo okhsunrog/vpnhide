@@ -189,10 +189,6 @@ pub struct RealPhaseRunner {
     pub recover_startup: bool,
     startup: std::cell::RefCell<Option<crate::native_boot::prepared::Prepared>>,
     startup_result: std::cell::RefCell<Option<crate::journal::NativeStartupResult>>,
-    /// Where a Ports pass came from (boot passes set this; edits default to `Edit`).
-    pub ports_source: vpnhide_core_rpc::PortsSource,
-    /// Whether netd's chains existed before a boot Ports pass.
-    pub ports_netd_ready: Option<bool>,
     /// A wire admission already projected for this backend (the Save capacity check), so
     /// the Native phase does not resolve packages twice. Ignored for any other backend.
     pub native_wire: Option<(vpnhide_core_rpc::NativeBackend, String)>,
@@ -200,7 +196,6 @@ pub struct RealPhaseRunner {
         Option<Result<crate::journal::NativeIntent, crate::activation::ProjectionError>>,
     >,
     selected: std::cell::Cell<Option<vpnhide_core_rpc::NativeBackend>>,
-    pub(crate) ports_projection: Option<crate::runtime::PortsProjection>,
     pub(crate) ports_runtime: std::cell::Cell<Option<vpnhide_core_rpc::PortsRuntime>>,
     ports_report: std::cell::RefCell<Option<vpnhide_core_rpc::PortsFamilyReport>>,
 }
@@ -237,12 +232,9 @@ impl RealPhaseRunner {
             recover_startup: false,
             startup: std::cell::RefCell::new(None),
             startup_result: std::cell::RefCell::new(None),
-            ports_source: vpnhide_core_rpc::PortsSource::Edit,
-            ports_netd_ready: None,
             native_wire: None,
             prepared_native: std::cell::RefCell::new(None),
             selected: std::cell::Cell::new(None),
-            ports_projection: None,
             ports_runtime: Default::default(),
             ports_report: std::cell::RefCell::new(None),
         }
@@ -603,35 +595,14 @@ impl PhaseRunner for RealPhaseRunner {
                 if !self.ports_enabled {
                     return PhaseOutcome::NotAttempted;
                 }
-                let projection;
-                let prepared = if let Some(ports) = &self.ports_projection {
-                    Ok(ports)
-                } else {
-                    projection = crate::runtime::PortsProjection::resolve(candidate);
-                    projection.as_ref()
-                };
-                let (outcome, report, detail, runtime) = crate::ports::apply_projection(prepared);
+                let projection = crate::runtime::PortsProjection::resolve(candidate);
+                let (outcome, report, runtime) = crate::ports::deliver(
+                    projection.as_ref(),
+                    self.native.as_ref(),
+                    vpnhide_core_rpc::PortsSource::Edit,
+                    None,
+                );
                 self.ports_runtime.set(Some(runtime));
-                crate::alog::info(&format!(
-                    "ports: {:?} pass ipv4={:?} ipv6={:?} targets={}",
-                    self.ports_source, report.ipv4, report.ipv6, report.target_count
-                ));
-                if let Some(native) = &self.native {
-                    native.lock().expect("native boot").record_ports(
-                        vpnhide_core_rpc::PortsStatus {
-                            source: self.ports_source,
-                            ipv4: report.ipv4,
-                            ipv6: report.ipv6,
-                            target_count: report.target_count,
-                            netd_ready: self.ports_netd_ready,
-                            detail,
-                            at_ms: std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_millis() as u64)
-                                .unwrap_or(0),
-                        },
-                    );
-                }
                 *self.ports_report.borrow_mut() = Some(report);
                 outcome
             }

@@ -230,30 +230,29 @@ impl CoreState {
         let wants_ports = next.apps.values().any(|a| a.ports);
         let had_ports = old.apps.values().any(|a| a.ports);
         let prior = snapshot.runtime.ports;
-        let mut projection_failure = None;
         let refresh_ports = refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6);
-        let ports = if refresh_ports && self.ports_enabled() && (wants_ports || had_ports) {
+        let ports = if snapshot.held_resources.contains(&ConfigPhase::Ports) {
+            (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
+        } else if !self.ports_enabled() {
+            (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
+        } else if refresh_ports && (wants_ports || had_ports) {
             match PortsProjection::resolve(&next) {
-                Ok(projection) if projection.matches(prior) => false,
+                Ok(projection) if projection.matches(prior) => None,
                 Ok(mut projection) => {
                     projection.previous = prior;
-                    runner.ports_projection = Some(projection);
-                    true
+                    Some(Ok(projection))
                 }
-                Err(error) => {
-                    projection_failure = Some(error.reason);
-                    true
-                }
+                Err(error) => Some(Err(error.reason)),
             }
         } else {
-            wants_ports != had_ports
+            None
         };
         if commit.is_some() {
             revision = revision
                 .checked_add(1)
                 .ok_or(SaveError::StorageUnavailable)?;
         }
-        if commit.is_none() && !native && !ports {
+        if commit.is_none() && !native && ports.is_none() {
             return Ok(SaveResult {
                 revision,
                 native: None,
@@ -279,8 +278,8 @@ impl CoreState {
                 s.native_view.delivery = None;
                 s.backend.applied = None;
             }
-            if ports {
-                if let Some(projection) = &runner.ports_projection {
+            if let Some(plan) = &ports {
+                if let Ok(projection) = plan {
                     if !prior.ipv4.matches(&projection.ipv4) {
                         s.runtime.ports.ipv4 = ApplyState::Applying;
                     }
@@ -293,22 +292,22 @@ impl CoreState {
             }
         });
         crate::recovery::maybe_delay_for_test("save-delivery");
-        let ports = ports.then(|| {
-            let status = if !self.ports_enabled() {
-                PortsRuntime::both(ApplyState::Unavailable(ApplyError::DeliveryDisabled))
-            } else if snapshot.held_resources.contains(&ConfigPhase::Ports) {
-                PortsRuntime::both(ApplyState::Unavailable(ApplyError::Maintenance))
-            } else if let Some(reason) = projection_failure {
-                PortsRuntime::both(ApplyState::Unavailable(reason))
-            } else if self.dispatch_fence.load(Ordering::SeqCst) != ticket {
-                PortsRuntime::both(ApplyState::Unavailable(ApplyError::DispatchCancelled))
-            } else {
-                runner.run(ConfigPhase::Ports, &next);
-                self.publish_native_boot(None);
-                runner
-                    .ports_runtime
-                    .get()
-                    .expect("enabled Ports produces a report")
+        let ports = ports.map(|plan| {
+            let status = match plan {
+                Err(reason) => PortsRuntime::both(ApplyState::Unavailable(reason)),
+                Ok(_) if self.dispatch_fence.load(Ordering::SeqCst) != ticket => {
+                    PortsRuntime::both(ApplyState::Unavailable(ApplyError::DispatchCancelled))
+                }
+                Ok(projection) => {
+                    let (_, _, runtime) = crate::ports::deliver(
+                        Ok(&projection),
+                        runner.native.as_ref(),
+                        vpnhide_core_rpc::PortsSource::Edit,
+                        None,
+                    );
+                    self.publish_native_boot(None);
+                    runtime
+                }
             };
             self.publisher.update(|s| s.runtime.ports = status);
             status
@@ -386,7 +385,6 @@ impl CoreState {
                     SubmitOptions {
                         plan: Some(PlanKind::NativeOnly),
                         automatic_repair: true,
-                        ..Default::default()
                     },
                     CommandSpec::default(),
                 )

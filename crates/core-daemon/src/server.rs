@@ -162,24 +162,11 @@ pub struct CoreState {
     instance_guard: std::sync::OnceLock<crate::instance::InstanceGuard>,
 }
 
-/// Internal admission options: boot passes pick their own plan and Ports source.
-#[derive(Debug, Clone, Copy)]
-pub struct SubmitOptions {
-    pub plan: Option<PlanKind>,
-    pub ports_source: vpnhide_core_rpc::PortsSource,
-    pub netd_ready: Option<bool>,
-    pub automatic_repair: bool,
-}
-
-impl Default for SubmitOptions {
-    fn default() -> Self {
-        Self {
-            plan: None,
-            ports_source: vpnhide_core_rpc::PortsSource::Edit,
-            netd_ready: None,
-            automatic_repair: false,
-        }
-    }
+/// Private plan selection for specialized commands only.
+#[derive(Debug, Clone, Copy, Default)]
+struct SubmitOptions {
+    plan: Option<PlanKind>,
+    automatic_repair: bool,
 }
 
 impl CoreState {
@@ -1425,12 +1412,11 @@ impl CoreState {
         store.journal.has_unknown()
     }
 
-    /// Boot can request a bounded repair plan, never an arbitrary config edit.
-    pub(crate) fn repair_at_boot(
+    /// Only Native startup may require a durable authorization or load.
+    pub(crate) fn repair_native_at_boot(
         &self,
         op: OperationId,
         base: BaseRef,
-        options: SubmitOptions,
     ) -> Result<Accepted, SubmitError> {
         self.call_writer(move |state| {
             state.execute_edit_opts(
@@ -1438,11 +1424,68 @@ impl CoreState {
                 base,
                 &ConfigEdit::RepairActivation,
                 SubmitOptions {
+                    plan: Some(PlanKind::NativeOnly),
                     automatic_repair: true,
-                    ..options
                 },
                 CommandSpec::default(),
             )
+        })?
+    }
+
+    /// Resolve current intent on the writer even for the delayed safety pass.
+    /// netd can rebuild its chains without changing the rules or socket identity.
+    pub(crate) fn apply_ports_at_boot(
+        &self,
+        source: vpnhide_core_rpc::PortsSource,
+        netd_ready: Option<bool>,
+    ) -> Result<Option<vpnhide_core_rpc::PortsRuntime>, SubmitError> {
+        use vpnhide_core_rpc::{ApplyError, ApplyState, PortsRuntime, recovery::MaintenanceGuard};
+        self.call_writer(move |state| {
+            let snapshot = state.snapshot();
+            if snapshot.storage_fault.is_some() || snapshot.startup_error.is_some() {
+                return Err(SubmitError::Unavailable);
+            }
+            let Some(config) = snapshot.config else {
+                return Ok(None);
+            };
+            let held = &snapshot.held_resources;
+            let allowed = match snapshot.maintenance_guard {
+                MaintenanceGuard::Exclusive => false,
+                MaintenanceGuard::NativeUncertain => !held.iter().any(|phase| {
+                    matches!(
+                        phase,
+                        ConfigPhase::Persist | ConfigPhase::Ports | ConfigPhase::Cleanup
+                    )
+                }),
+                MaintenanceGuard::Clear | MaintenanceGuard::Preserve => {
+                    vpnhide_core_rpc::recovery::permits_boot_phase(ConfigPhase::Ports, held)
+                }
+            };
+            if !allowed {
+                return Err(SubmitError::Busy);
+            }
+            if !state.ports_enabled() {
+                return Ok(None);
+            }
+            let ticket = state.dispatch_fence.fetch_add(1, Ordering::SeqCst) + 1;
+            state
+                .publisher
+                .update(|s| s.runtime.ports = PortsRuntime::both(ApplyState::Applying));
+            let projection = crate::runtime::PortsProjection::resolve(&config);
+            let ports = if state.dispatch_fence.load(Ordering::SeqCst) != ticket {
+                PortsRuntime::both(ApplyState::Unavailable(ApplyError::DispatchCancelled))
+            } else {
+                let (_, _, ports) = crate::ports::deliver(
+                    projection.as_ref(),
+                    state.native_handle().as_ref(),
+                    source,
+                    netd_ready,
+                );
+                state.publish_native_boot(None);
+                ports
+            };
+            state.publisher.update(|s| s.runtime.ports = ports);
+            Ok(Some(ports))
         })?
     }
 
@@ -2057,16 +2100,14 @@ impl CoreState {
             _ if repair => Some(RecoveryAction::Repair),
             _ => None,
         };
-        // Only these two internal plans have no effect on Native or the
-        // manager. Never exempt an arbitrary caller-provided repair.
+        // Only self-target persistence is independent of a managed Native hold.
         let held = store.journal.held_resources();
         let independent_boot = guard
             == vpnhide_core_rpc::recovery::MaintenanceGuard::NativeUncertain
             && !held.contains(&ConfigPhase::Persist)
             && !held.contains(&ConfigPhase::Cleanup)
-            && ((spec.intent == journal::CommandIntent::PrepareSelfTargets
-                && options.plan == Some(PlanKind::PersistOnly))
-                || (options.automatic_repair && options.plan == Some(PlanKind::PortsOnly)));
+            && spec.intent == journal::CommandIntent::PrepareSelfTargets
+            && options.plan == Some(PlanKind::PersistOnly);
         if !independent_boot
             && (guard.blocks_runtime()
                 || recovery_action.is_some_and(|action| guard.blocks(action)))
@@ -2086,29 +2127,12 @@ impl CoreState {
         {
             return Err(SubmitError::Unavailable);
         }
-        if options.automatic_repair {
-            // This runs inside the writer, against the current journal: a hold
-            // created while boot queued cannot slip past a snapshot-only check.
-            let kind =
-                options
-                    .plan
-                    .unwrap_or(match (self.native_enabled(), self.ports_enabled()) {
-                        (true, true) => PlanKind::NativeThenPorts,
-                        (true, false) => PlanKind::NativeOnly,
-                        (false, true) => PlanKind::PortsOnly,
-                        (false, false) => PlanKind::PersistOnly,
-                    });
-            if !repair
-                || operation::plan_kind(kind).iter().any(|phase| {
-                    if independent_boot && *phase == ConfigPhase::Ports {
-                        held.contains(phase)
-                    } else {
-                        !vpnhide_core_rpc::recovery::permits_boot_phase(*phase, &held)
-                    }
-                })
-            {
-                return Err(SubmitError::Unavailable);
-            }
+        if options.automatic_repair
+            && (!repair
+                || options.plan != Some(PlanKind::NativeOnly)
+                || !vpnhide_core_rpc::recovery::permits_boot_phase(ConfigPhase::Native, &held))
+        {
+            return Err(SubmitError::Unavailable);
         }
         let persist_readback = if repair || spec.lease {
             self.reconcile_held_persist(&mut store)?
@@ -2258,8 +2282,6 @@ impl CoreState {
         );
         runner.epoch = self.epoch.load(Ordering::SeqCst);
         runner.native_wire = native_wire;
-        runner.ports_source = options.ports_source;
-        runner.ports_netd_ready = options.netd_ready;
 
         let admission = journal::Admission {
             from_revision: store.config_revision,
