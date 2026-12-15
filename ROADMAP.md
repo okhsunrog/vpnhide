@@ -43,6 +43,13 @@ restored without an IPv4 rewrite. The self-test reported 22/22. This covers
 the tested kmod combination only. Signed distribution, live replacement,
 other managers and provider-specific tests remain separate.
 
+**Native Auto, 16 December.** Core `1ebdd045` retained kmod on two Pixel
+boots with identical settings. The device reported no KPM runtime. Nine
+ARM64 tests used fixture inputs on the same phone, including KPM continuity,
+eligibility and ownership refusal. Linux QEMU 6.1 passed 43 kmod and 40 KPM
+checks. Those runs test the modules separately from Android Core selection.
+A real Auto boot retaining KPM when both families are eligible remains open.
+
 Work on one end-to-end change at a time. Update the implementation reference
 as each change lands. The [open experiments](#open-experiments) can proceed
 independently when a suitable stand is available. Do not assume packaging B
