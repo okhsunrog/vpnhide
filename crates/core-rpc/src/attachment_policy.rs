@@ -40,8 +40,8 @@ impl From<&StateSnapshot> for AttachmentEvidence {
             .flat_map(|assessment| assessment.leaked())
             .collect();
         Self::from_facts(
-            state.backend.boot.as_ref().map(|boot| &boot.outcome),
-            state.backend.selected,
+            state.runtime.native.boot.as_ref().map(|boot| &boot.outcome),
+            state.runtime.native.selected(),
             &leaked,
         )
     }

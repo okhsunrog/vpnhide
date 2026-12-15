@@ -187,12 +187,7 @@ internal class ConfigCoordinator(
         if (update.current && after != null) {
             // Startup owns the first root snapshot and seeds its dependents. An
             // unsolicited initial refresh races that read for core's single root slot.
-            if (before != null &&
-                (
-                    !wasCurrent || before.canonical != after.canonical || before.nativeBoot != after.nativeBoot ||
-                        before.backend != after.backend || before.portsRuntime != after.portsRuntime
-                )
-            ) {
+            if (before != null && (!wasCurrent || !before.sameRootInputs(after))) {
                 invalidateObservations()
                 refreshRequests.trySend(Unit)
             }
@@ -606,7 +601,7 @@ internal class ConfigCoordinator(
                 pending = pendingConfigToggles(requests.map { it.mutation }),
                 activeCaptures = state?.activeCaptures ?: 0,
                 desiredRevision = state?.configRevision,
-                nativeObservationCurrent = publication.current && state?.backend?.current == true,
+                nativeObservationCurrent = publication.current && state?.nativeStatus?.observation == NativeObservation.Current,
                 coreOperations = state?.operationsInFlight.orEmpty().toSet(),
                 heldResources = state?.heldResources.orEmpty(),
                 recovery = state?.recovery.takeIf { publication.current },

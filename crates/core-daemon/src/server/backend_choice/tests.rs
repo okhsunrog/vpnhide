@@ -139,7 +139,7 @@ fn preference_and_receipt_commit_together_without_touching_config_or_runtime() {
     assert_eq!(choice.revision, 1);
     assert_eq!(choice.operation, Some(op));
     assert_eq!(choice.stage, BackendChoiceStage::PendingRestart);
-    assert_eq!(snapshot.backend.selected, None);
+    assert_eq!(snapshot.runtime.native.selected(), None);
     assert_eq!(
         std::fs::read(root.path().join("config.json")).unwrap(),
         original

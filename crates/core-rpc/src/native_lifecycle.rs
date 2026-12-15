@@ -81,21 +81,19 @@ mod tests {
                 ZygiskConsumption::Stale,
                 ZygiskConsumption::Unattributed,
             ] {
-                let mut state = crate::StateSnapshot {
-                    zygisk_lifecycle: Some(ZygiskLifecycle::pending(
-                        ZygiskAuthorizationRef {
-                            operation: 5,
-                            boot_id: "boot".into(),
-                            generation: 5,
-                            policy_sha256: "a".repeat(64),
-                            directory_device: 1,
-                            directory_inode: 2,
-                        },
-                        7,
-                    )),
-                    ..Default::default()
-                };
-                let lifecycle = state.zygisk_lifecycle.as_mut().unwrap();
+                let mut state = crate::StateSnapshot::default();
+                state.runtime.native.zygisk_lifecycle = Some(ZygiskLifecycle::pending(
+                    ZygiskAuthorizationRef {
+                        operation: 5,
+                        boot_id: "boot".into(),
+                        generation: 5,
+                        policy_sha256: "a".repeat(64),
+                        directory_device: 1,
+                        directory_inode: 2,
+                    },
+                    7,
+                ));
+                let lifecycle = state.runtime.native.zygisk_lifecycle.as_mut().unwrap();
                 lifecycle.publication = publication;
                 lifecycle.processes.push(ZygiskProcessConsumption {
                     pid: 4,
@@ -110,7 +108,7 @@ mod tests {
                 let decoded: crate::StateSnapshot =
                     serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
                 assert_eq!(decoded, state);
-                let lifecycle = decoded.zygisk_lifecycle.unwrap();
+                let lifecycle = decoded.runtime.native.zygisk_lifecycle.unwrap();
                 assert!(!lifecycle.process_inventory_complete);
                 assert!(!lifecycle.hook_health_measured);
             }

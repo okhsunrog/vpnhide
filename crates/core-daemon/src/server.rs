@@ -586,12 +586,18 @@ impl CoreState {
             return;
         }
         self.publisher.update_if_changed(|snapshot| {
-            if snapshot.zygisk_lifecycle.as_ref().map(|s| &s.expected) != Some(&expected)
-                || snapshot.zygisk_lifecycle.as_ref() == Some(&observed)
+            if snapshot
+                .runtime
+                .native
+                .zygisk_lifecycle
+                .as_ref()
+                .map(|s| &s.expected)
+                != Some(&expected)
+                || snapshot.runtime.native.zygisk_lifecycle.as_ref() == Some(&observed)
             {
                 return false;
             }
-            snapshot.zygisk_lifecycle = Some(observed);
+            snapshot.runtime.native.zygisk_lifecycle = Some(observed);
             true
         });
     }
@@ -612,15 +618,12 @@ impl CoreState {
                     snapshot.runtime.native.policy =
                         crate::runtime::native_outcome(phase.outcome, id);
                     crate::native_status::publish_delivery(
-                        &mut snapshot.native_view,
+                        &mut snapshot.runtime.native,
                         Some(record.op),
                         snapshot.config_revision,
                         phase.outcome,
                         intent.map(|i| (i.backend, i.wire.as_str())),
                     );
-                    if phase.outcome != PhaseOutcome::Confirmed {
-                        snapshot.backend.applied = None;
-                    }
                 }
                 ConfigPhase::Ports => {
                     snapshot.runtime.ports =
@@ -652,8 +655,8 @@ impl CoreState {
                 .replacement
                 .as_ref()
                 .map(|work| work.status.clone());
-            crate::native_status::publish_journal(&mut snapshot.native_view, &store.journal);
-            if let Some(boot) = &mut snapshot.backend.boot {
+            crate::native_status::publish_journal(&mut snapshot.runtime.native, &store.journal);
+            if let Some(boot) = &mut snapshot.runtime.native.boot {
                 crate::native_status::publish_selection_evidence(boot, &store.journal);
             }
             let revocation = store
@@ -661,27 +664,35 @@ impl CoreState {
                 .zygisk_revocation
                 .as_ref()
                 .and_then(|r| r.view());
-            let invalidate_lifecycle = snapshot.zygisk_revocation != revocation;
-            snapshot.zygisk_revocation = revocation;
+            let invalidate_lifecycle = snapshot.runtime.native.zygisk_revocation != revocation;
+            snapshot.runtime.native.zygisk_revocation = revocation;
             let expected = store
                 .journal
                 .zygisk_authority
                 .as_ref()
                 .and_then(|a| a.reference());
-            if snapshot.zygisk_lifecycle.as_ref().map(|s| &s.expected) != expected.as_ref() {
-                snapshot.zygisk_lifecycle = expected
+            if snapshot
+                .runtime
+                .native
+                .zygisk_lifecycle
+                .as_ref()
+                .map(|s| &s.expected)
+                != expected.as_ref()
+            {
+                snapshot.runtime.native.zygisk_lifecycle = expected
                     .map(|a| vpnhide_core_rpc::ZygiskLifecycle::pending(a, self.publisher.epoch()));
             }
-            if invalidate_lifecycle && let Some(lifecycle) = snapshot.zygisk_lifecycle.as_mut() {
+            if invalidate_lifecycle
+                && let Some(lifecycle) = snapshot.runtime.native.zygisk_lifecycle.as_mut()
+            {
                 // Keep the timestamped old process samples; withdraw the previous
                 // publication observation atomically with the revocation receipt.
                 lifecycle.publication = vpnhide_core_rpc::ZygiskPublication::NotObserved;
             }
             if snapshot.config_revision != store.config_revision {
                 // Legacy broad writes cannot attest which projections survived.
-                snapshot.runtime = Default::default();
-                snapshot.native_view.delivery = None;
-                snapshot.backend.applied = None;
+                snapshot.runtime.native.invalidate(Default::default());
+                snapshot.runtime.ports = Default::default();
             }
             snapshot.config = store.config.clone();
             snapshot.debug_leases = store.journal.debug_leases.clone();
@@ -725,18 +736,21 @@ impl CoreState {
                     .as_ref()
                     .expect("matching revoked grant")
                     .operation;
-                if snapshot.native_view.delivery.as_ref().is_some_and(|d| {
+                if snapshot.runtime.native.delivery.as_ref().is_some_and(|d| {
                     d.operation == Some(grant)
                         || d.backend == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
                 }) {
-                    snapshot.native_view.delivery = None;
+                    snapshot.runtime.native.delivery = None;
                     snapshot.runtime.native.policy = Default::default();
                 }
-                if snapshot.backend.applied == Some(vpnhide_core_rpc::NativeBackend::Zygisk) {
-                    snapshot.backend.applied = None;
+                if snapshot.runtime.native.applied()
+                    == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
+                {
+                    snapshot.runtime.native.invalidate(Default::default());
                 }
-                if snapshot.backend.selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
-                    && let Some(boot) = snapshot.backend.boot.as_mut()
+                if snapshot.runtime.native.selected()
+                    == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
+                    && let Some(boot) = snapshot.runtime.native.boot.as_mut()
                     && store
                         .journal
                         .zygisk_revocation
@@ -1562,7 +1576,7 @@ impl CoreState {
         );
         let handle = Arc::new(Mutex::new(boot));
         *self.native_boot.write().expect("native boot") = Some(handle);
-        self.publish_native_boot(None);
+        self.publish_native_boot();
     }
 
     /// The current per-boot native status, if native management is enabled.
@@ -1594,9 +1608,8 @@ impl CoreState {
             })
     }
 
-    /// Publish the native boot status into the replica. `applied` is the backend a
-    /// just-confirmed Native phase configured, if any.
-    fn publish_native_boot(&self, applied: Option<vpnhide_core_rpc::NativeBackend>) {
+    /// Publishing a boot or delivery can never overwrite live observations.
+    fn publish_native_boot(&self) {
         let Some(handle) = self.native_handle() else {
             return;
         };
@@ -1610,42 +1623,34 @@ impl CoreState {
         );
         self.publisher.update(|snapshot| {
             let revoked = selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
-                && snapshot.zygisk_revocation.as_ref().is_some_and(|r| {
-                    !r.pending()
-                        && snapshot
-                            .zygisk_lifecycle
-                            .as_ref()
-                            .is_some_and(|l| l.expected == r.authorization)
-                });
+                && snapshot
+                    .runtime
+                    .native
+                    .zygisk_revocation
+                    .as_ref()
+                    .is_some_and(|r| {
+                        !r.pending()
+                            && snapshot
+                                .runtime
+                                .native
+                                .zygisk_lifecycle
+                                .as_ref()
+                                .is_some_and(|l| l.expected == r.authorization)
+                    });
             let mut status = status;
             if revoked && selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk) {
                 status.zygisk_targets = vpnhide_core_rpc::ZygiskTargets::Retired;
             }
-            let applied = if revoked { None } else { applied };
-            snapshot.backend.selected = selected;
-            if applied.is_some() {
-                snapshot.backend.applied = applied;
-            } else if selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
+            if selected == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
                 && matches!(
                     status.zygisk_targets,
                     vpnhide_core_rpc::ZygiskTargets::Retired
                         | vpnhide_core_rpc::ZygiskTargets::RetireFailed { .. }
                 )
             {
-                snapshot.backend.applied = None;
+                snapshot.runtime.native.invalidate(Default::default());
             }
-            snapshot.backend.installed = status.installed.clone();
-            // A backend core loaded this boot is live once its load confirmed.
-            let loaded = match status.outcome {
-                vpnhide_core_rpc::NativeBootOutcome::Selected {
-                    backend,
-                    mode: vpnhide_core_rpc::SelectionMode::Loaded,
-                    ..
-                } => Some(backend),
-                _ => None,
-            };
-            snapshot.backend.active = selected.filter(|b| status.live.contains(b)).or(loaded);
-            snapshot.backend.boot = Some(status);
+            snapshot.runtime.native.boot = Some(status);
         });
     }
 
@@ -2215,16 +2220,12 @@ impl CoreState {
                 snapshot.runtime.ports = ports;
             }
         });
-        let native_ok = outcome
-            .phases
-            .iter()
-            .any(|p| p.phase == ConfigPhase::Native && p.outcome == PhaseOutcome::Confirmed);
         let ran_native = outcome
             .phases
             .iter()
             .any(|p| p.phase == ConfigPhase::Native && p.outcome != PhaseOutcome::NotAttempted);
         if ran_native {
-            self.publish_native_boot(runner.selected().filter(|_| native_ok));
+            self.publish_native_boot();
         }
         drop(store);
         Ok(Accepted { op })
@@ -2753,7 +2754,8 @@ impl VpnhideCore for CoreServer {
             .map_err(|_| vpnhide_core_rpc::DiagnosticError::Busy)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let backend = crate::autonomous::raw_backend(self.state.snapshot().backend.applied);
+            let backend =
+                crate::autonomous::raw_backend(self.state.snapshot().runtime.native.applied());
             self.state.diagnostics.native_step(peer, backend, request)
         })
         .await

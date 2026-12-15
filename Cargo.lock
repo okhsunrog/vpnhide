@@ -1838,6 +1838,7 @@ dependencies = [
  "vpnhide_build_contract",
  "vpnhide_diagnostic_model",
  "vpnhide_native_policy",
+ "vpnhide_protocol",
 ]
 
 [[package]]

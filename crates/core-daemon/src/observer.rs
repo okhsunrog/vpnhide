@@ -31,15 +31,12 @@ async fn refresh_backend(state: &Arc<CoreState>) {
     };
     state.publisher.update_if_changed(|snapshot| {
         // A delivery/boot transition after the read started supersedes this sample.
-        if snapshot.backend.boot != before.backend.boot
-            || snapshot.backend.selected != before.backend.selected
-            || snapshot.backend.applied != before.backend.applied
-            || snapshot.config_revision != before.config_revision
-            || snapshot.runtime != before.runtime
+        if snapshot.config_revision != before.config_revision
+            || snapshot.runtime.native != before.runtime.native
         {
             return false;
         }
-        merge_backend_observation(&mut snapshot.backend, observed)
+        merge_backend_observation(&mut snapshot.runtime.native.observation, observed)
     });
 }
 
@@ -49,28 +46,18 @@ async fn refresh_zygisk_lifecycle(state: &Arc<CoreState>) {
 }
 
 fn merge_backend_observation(
-    current: &mut vpnhide_core_rpc::NativeBackendStatus,
+    current: &mut vpnhide_core_rpc::NativeObservation,
     observation: BackendObservation,
 ) -> bool {
     let mut observed = observation.status;
     if current.runtime_conflict && !observation.conflict_excluded && !observed.runtime_conflict {
         crate::backend::mark_runtime_conflict(&mut observed);
     }
-    let changed = current.active != observed.active
-        || current.installed != observed.installed
-        || current.observed_freshness != observed.observed_freshness
-        || current.runtime_conflict != observed.runtime_conflict
-        || current.runtime_status != observed.runtime_status
-        || current.observation_error != observed.observation_error
-        || current.kpm_observation_error != observed.kpm_observation_error;
-    current.active = observed.active;
-    current.installed = observed.installed;
-    current.observed_freshness = observed.observed_freshness;
-    current.runtime_conflict = observed.runtime_conflict;
-    current.runtime_status = observed.runtime_status;
-    current.observation_error = observed.observation_error;
-    current.kpm_observation_error = observed.kpm_observation_error;
-    changed
+    if *current == observed {
+        return false;
+    }
+    *current = observed;
+    true
 }
 
 /// Refresh current backend evidence independently of foreign network state.
@@ -102,7 +89,7 @@ mod tests {
     #[test]
     fn runtime_observation_preserves_boot_and_delivery_evidence() {
         use vpnhide_core_rpc::{
-            NativeBackend, NativeBackendStatus, NativeBootOutcome, NativeBootStatus,
+            NativeBackend, NativeBootOutcome, NativeBootStatus, NativeObservation,
             ObservationFreshness, SelectionMode, ZygiskTargets,
         };
         let boot = NativeBootStatus {
@@ -124,37 +111,44 @@ mod tests {
             zygisk_targets: ZygiskTargets::Retired,
             obsolete_modules: vec![],
         };
-        let mut current = NativeBackendStatus {
-            selected: Some(NativeBackend::Kpm),
-            applied: Some(NativeBackend::Kpm),
-            active: Some(NativeBackend::Kpm),
+        let mut native = vpnhide_core_rpc::NativeRuntime {
             boot: Some(boot.clone()),
+            policy: vpnhide_core_rpc::ApplyState::Applied(crate::runtime::native_id(
+                NativeBackend::Kpm,
+                "wire",
+                None,
+            )),
+            observation: NativeObservation {
+                active: Some(NativeBackend::Kpm),
+                ..Default::default()
+            },
             ..Default::default()
         };
+        let current = &mut native.observation;
         let observed = || BackendObservation {
-            status: NativeBackendStatus {
+            status: NativeObservation {
                 installed: vec![NativeBackend::Kpm],
                 observed_freshness: ObservationFreshness::Unknown,
                 ..Default::default()
             },
             conflict_excluded: false,
         };
-        assert!(merge_backend_observation(&mut current, observed()));
-        assert_eq!(current.boot, Some(boot));
-        assert_eq!(current.selected, Some(NativeBackend::Kpm));
-        assert_eq!(current.applied, Some(NativeBackend::Kpm));
+        assert!(merge_backend_observation(current, observed()));
         assert_eq!(current.active, None);
         assert_eq!(current.observed_freshness, ObservationFreshness::Unknown);
-        assert!(!merge_backend_observation(&mut current, observed()));
+        assert!(!merge_backend_observation(current, observed()));
+        assert_eq!(native.boot, Some(boot));
+        assert_eq!(native.selected(), Some(NativeBackend::Kpm));
+        assert_eq!(native.applied(), Some(NativeBackend::Kpm));
     }
 
     #[test]
     fn a_confirmed_conflict_requires_positive_evidence_to_clear() {
-        use vpnhide_core_rpc::{NativeBackend, NativeBackendStatus, ObservationFreshness};
-        let mut current = NativeBackendStatus::default();
+        use vpnhide_core_rpc::{NativeBackend, NativeObservation, ObservationFreshness};
+        let mut current = NativeObservation::default();
         crate::backend::mark_runtime_conflict(&mut current);
         let observed = |error, conflict_excluded| BackendObservation {
-            status: NativeBackendStatus {
+            status: NativeObservation {
                 active: Some(NativeBackend::Builtin),
                 observed_freshness: ObservationFreshness::Current,
                 kpm_observation_error: error,

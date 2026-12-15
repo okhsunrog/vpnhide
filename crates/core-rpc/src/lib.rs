@@ -251,12 +251,6 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub maintenance_guard: recovery::MaintenanceGuard,
     #[serde(default)]
-    pub native_view: NativeReadModel,
-    #[serde(default)]
-    pub zygisk_lifecycle: Option<ZygiskLifecycle>,
-    #[serde(default)]
-    pub zygisk_revocation: Option<ZygiskRevocationStatus>,
-    #[serde(default)]
     pub autonomous_diagnostics: Option<DiagnosticRun>,
     #[serde(default)]
     pub autonomous_assessment: Option<vpnhide_diagnostic_model::DiagnosticAssessment>,
@@ -277,10 +271,6 @@ pub struct StateSnapshot {
     /// Admission is held by an unresolved effect, including durable uncertainty after restart.
     #[serde(default)]
     pub mutation_held: bool,
-    /// Which native backend core observes as active/installed. Centralizing this — one
-    /// detected identity instead of each activator probing for itself — is the point of core
-    /// owning all state: the family to project for, and what the app shows, come from here.
-    pub backend: NativeBackendStatus,
     /// Any active capture lease holds effective debug logging on. User debug intent
     /// remains separate and is restored when the last bounded lease ends.
     #[serde(default)]
@@ -312,41 +302,18 @@ pub enum ObservationFreshness {
 /// time — so this doubles as "which family to project the control wire for".
 pub use vpnhide_native_policy::NativeHookFamily as NativeBackend;
 
-/// What core observes of the native backend, detected from runtime identity rather than
-/// from a module directory merely existing. `installed` ≠ `active`: a module can be
-/// present but not the running backend. This is observed state (like [`RoutingObservation`]),
-/// published so the app reads the active backend from one place instead of joining per-backend
-/// status files.
+/// Independent inventory and telemetry. A boot selection and a completed
+/// delivery can never manufacture an observation.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub struct NativeBackendStatus {
-    #[serde(default)]
+pub struct NativeObservation {
     pub runtime_conflict: bool,
-    #[serde(default)]
     pub observed_freshness: ObservationFreshness,
-    #[serde(default)]
     pub runtime_status: Option<NativeRuntimeStatus>,
-    #[serde(default)]
     pub observation_error: Option<String>,
-    /// Trouble observing KPM can coexist with a current kernel status.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// A secondary inventory error can coexist with current kernel telemetry.
     pub kpm_observation_error: Option<String>,
-    /// Last backend selected by this core instance for an apply attempt.
-    /// Distinct from [`Self::applied`]: selection/publication attempt ≠ confirmed apply.
-    /// Zygisk file publication is not proof of per-process hooks.
-    pub selected: Option<NativeBackend>,
-    /// Last backend whose Native phase settled Confirmed this core epoch.
-    /// Still not proof Zygisk processes loaded the library (app-context checks remain).
-    #[serde(default)]
-    pub applied: Option<NativeBackend>,
-    /// Live runtime identity (kernel ctl id / module liveness). Zygisk file
-    /// publication alone never sets this. `None` = unavailable evidence.
     pub active: Option<NativeBackend>,
-    /// Installed artifacts on disk (module present), not necessarily running.
     pub installed: Vec<NativeBackend>,
-    /// This boot's native selection, made once by core and fixed until reboot (v6).
-    /// `None` until core has scanned (or when native management is disabled).
-    #[serde(default)]
-    pub boot: Option<NativeBootStatus>,
 }
 
 /// How a selected native backend came to be running.
@@ -1004,30 +971,28 @@ mod tests {
                     epoch: u64::MAX,
                     revision: 7,
                     snapshot: StateSnapshot {
-                        runtime: Default::default(),
                         backend_choice: None,
                         maintenance: None,
                         maintenance_guard: crate::recovery::MaintenanceGuard::NativeUncertain,
-                        zygisk_lifecycle: None,
-                        zygisk_revocation: None,
                         autonomous_diagnostics: None,
                         autonomous_assessment: None,
                         config,
                         config_revision: 5,
                         operations_in_flight: vec![OperationId(1), OperationId(u64::MAX)],
                         mutation_held: true,
-                        native_view: Default::default(),
-                        backend: NativeBackendStatus {
-                            runtime_conflict: false,
-                            runtime_status: None,
-                            observation_error: None,
-                            kpm_observation_error: Some("KPM inventory unavailable".into()),
-                            observed_freshness: ObservationFreshness::Current,
-                            selected: Some(NativeBackend::Zygisk),
-                            applied: Some(NativeBackend::Builtin),
-                            active: Some(NativeBackend::Builtin),
-                            installed: vec![NativeBackend::Builtin, NativeBackend::Zygisk],
-                            boot: Some(sample_boot(sample_outcomes()[0].clone())),
+                        runtime: Runtime {
+                            native: NativeRuntime {
+                                observation: NativeObservation {
+                                    kpm_observation_error: Some("KPM inventory unavailable".into()),
+                                    observed_freshness: ObservationFreshness::Current,
+                                    active: Some(NativeBackend::Builtin),
+                                    installed: vec![NativeBackend::Builtin, NativeBackend::Zygisk],
+                                    ..Default::default()
+                                },
+                                boot: Some(sample_boot(sample_outcomes()[0].clone())),
+                                ..Default::default()
+                            },
+                            ..Default::default()
                         },
                         debug_lease: true,
                         startup_error: None,
@@ -1153,10 +1118,7 @@ mod tests {
             for source in [PortsSource::Boot, PortsSource::BootRetry, PortsSource::Edit] {
                 assert_eq!(survives("PortsSource", &source), source);
             }
-            // v5 snapshots without `boot` still decode.
-            let legacy: NativeBackendStatus =
-                serde_json::from_str(r#"{"selected":null,"active":null,"installed":[]}"#).unwrap();
-            assert_eq!(legacy.boot, None);
+            assert_eq!(NativeRuntime::default().selected(), None);
         }
 
         /// The app parses this exact JSON (Kotlin `NativeBootStatusTest`); a wire change

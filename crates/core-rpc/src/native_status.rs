@@ -1,7 +1,12 @@
 //! Core-owned native read model. Availability, selection, delivery and observed
 //! hook installation are separate; none constitutes a measured protection PASS.
-use crate::{NativeBackend, ObservationFreshness, OperationId, PhaseOutcome};
+use crate::{
+    ApplyState, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome,
+    ObservationFreshness, OperationId, PhaseOutcome, RestartScope, StateSnapshot,
+};
 use serde::{Deserialize, Serialize};
+use vpnhide_native_policy::{NativeSelection, NativeSelectionDetail};
+use vpnhide_protocol::hook_ids::{Hook, StatusError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -83,18 +88,19 @@ pub enum NativeFilesystemSetup {
     PendingDisable,
     SetupError,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Derived for display. This projection is never part of a persisted
+/// record or the worker's mutable publication.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NativeReadModel {
     pub boot: Option<crate::NativeBootStatus>,
     pub selected: Option<NativeImplementation>,
     pub applied: Option<NativeBackend>,
     pub observed: Option<NativeBackend>,
-    /// Core chooses this for display; legacy installation order cannot override it.
+    /// The shared projection selects this for display independently of installation order.
     pub displayed: Option<NativeImplementation>,
     pub observation: ObservationFreshness,
     pub runtime: Option<NativeRuntimeStatus>,
     pub observation_error: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kpm_observation_error: Option<String>,
     pub attempts: Vec<NativeAttemptView>,
     pub delivery: Option<NativeDeliveryView>,
@@ -108,4 +114,261 @@ pub struct NativeReadModel {
     pub process_coverage_complete: bool,
     /// Standalone legacy artifacts only; bundled alternatives are not conflicts.
     pub legacy_installed: Vec<NativeBackend>,
+}
+
+pub fn desired_hooks(config: &CanonicalConfig, backend: NativeBackend) -> u32 {
+    let selections = config
+        .apps
+        .iter()
+        .map(|(package, app)| {
+            (
+                package.clone(),
+                NativeSelection::Detailed(NativeSelectionDetail {
+                    enabled: app.native.enabled,
+                    kernel: app.native.kernel.clone(),
+                    zygisk: app.native.zygisk.clone(),
+                }),
+            )
+        })
+        .collect();
+    vpnhide_native_policy::required_hooks(
+        &selections,
+        backend,
+        config
+            .settings
+            .optional_features
+            .contains(crate::config_edit::FILESYSTEM_FEATURE),
+    )
+}
+fn unknown_source(backend: NativeBackend) -> NativeImplementation {
+    NativeImplementation {
+        backend,
+        source: if backend == NativeBackend::Builtin {
+            NativeImplementationSource::Builtin
+        } else {
+            NativeImplementationSource::Unknown
+        },
+        manifest_sha256: None,
+        source_commit: None,
+        payload_sha256: None,
+    }
+}
+fn source_for(snapshot: &StateSnapshot, backend: NativeBackend) -> NativeImplementation {
+    let boot_id = snapshot
+        .runtime
+        .native
+        .boot
+        .as_ref()
+        .map(|boot| boot.boot_id.as_str());
+    snapshot
+        .runtime
+        .native
+        .attempts
+        .iter()
+        .rev()
+        .filter(|attempt| Some(attempt.boot_id.as_str()) == boot_id)
+        .filter(|attempt| attempt.disposition == NativeAttemptDisposition::Selected)
+        .filter_map(|attempt| attempt.implementation.as_ref())
+        .find(|source| source.backend == backend)
+        .cloned()
+        .unwrap_or_else(|| unknown_source(backend))
+}
+fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth {
+    use NativeSetupHealth as H;
+    if snapshot.runtime.native.observation.runtime_conflict {
+        return H::RuntimeConflict;
+    }
+    let Some(selected) = view.selected.as_ref().map(|source| source.backend) else {
+        return if snapshot.runtime.native.boot.is_some() {
+            H::NoSelection
+        } else {
+            H::Unavailable
+        };
+    };
+    if let Some(active) = view.observed
+        && active != selected
+    {
+        return H::RuntimeConflict;
+    }
+    match snapshot.runtime.native.policy {
+        ApplyState::Applying => return H::DeliveryPending,
+        ApplyState::Failed(_) => return H::DeliveryFailed,
+        ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
+            if id.backend == selected => {}
+        _ => return H::DeliveryUnknown,
+    }
+    if snapshot.mutation_held && snapshot.held_resources.contains(&ConfigPhase::Native) {
+        return H::DeliveryUnknown;
+    }
+    if view.applied != Some(selected) {
+        return H::DeliveryUnknown;
+    }
+    if selected == NativeBackend::Zygisk {
+        return H::AwaitingProcessEvidence;
+    }
+    if view.observation != ObservationFreshness::Current || view.runtime.is_none() {
+        return H::AwaitingRuntime;
+    }
+    let Some(missing) = view.missing_hooks else {
+        return H::PolicyUnknown;
+    };
+    if missing != 0
+        || view
+            .runtime
+            .as_ref()
+            .is_some_and(|status| status.status_error == StatusError::PartialHooks as u32)
+    {
+        return H::PartialHooks;
+    }
+    if view
+        .runtime
+        .as_ref()
+        .is_some_and(|status| status.status_error != 0)
+    {
+        return H::BackendError;
+    }
+    H::SetupReady
+}
+/// The restart decision runs on policy or observation updates. Read only
+/// the relevant facts. Do not copy the history or project every app's hooks.
+fn filesystem(snapshot: &StateSnapshot) -> NativeFilesystemSetup {
+    use NativeFilesystemSetup as F;
+    let native = &snapshot.runtime.native;
+    let observation = &native.observation;
+    let current = observation.current();
+    let Some(backend) = native.selected().or(current) else {
+        return F::Unavailable;
+    };
+    if native.applied() != Some(backend)
+        || (snapshot.mutation_held && snapshot.held_resources.contains(&ConfigPhase::Native))
+        || current.is_some_and(|other| other != backend)
+        || (backend != NativeBackend::Zygisk && current != Some(backend))
+    {
+        return F::Unknown;
+    }
+    let Some(config) = &snapshot.config else {
+        return F::Unknown;
+    };
+    let desired = config
+        .settings
+        .optional_features
+        .contains(crate::config_edit::FILESYSTEM_FEATURE);
+    if backend == NativeBackend::Zygisk {
+        return if desired {
+            F::PendingEnable
+        } else {
+            F::Unknown
+        };
+    }
+    let Some(installed) = observation
+        .runtime_status
+        .as_ref()
+        .filter(|status| status.backend == backend)
+        .map(|status| status.installed_hooks & Hook::FilesystemIfacePaths.bit() != 0)
+    else {
+        return F::Unknown;
+    };
+    // Builtin gates this feature in each delivered UID mask. Keeping registered
+    // filesystem hooks is not an outstanding unload or reboot requirement.
+    if backend == NativeBackend::Builtin && !desired {
+        return F::Disabled;
+    }
+    match (desired, installed) {
+        (true, true) => F::Enabled,
+        (false, true) => F::PendingDisable,
+        (false, false) => F::Disabled,
+        (true, false) => {
+            let requested =
+                snapshot
+                    .runtime
+                    .native
+                    .boot
+                    .as_ref()
+                    .and_then(|boot| match boot.outcome {
+                        NativeBootOutcome::Selected {
+                            filesystem_hiding, ..
+                        } => filesystem_hiding,
+                        _ => None,
+                    });
+            if backend == NativeBackend::Builtin || requested == Some(true) {
+                F::SetupError
+            } else if requested == Some(false) {
+                F::PendingEnable
+            } else {
+                F::Unknown
+            }
+        }
+    }
+}
+
+impl crate::StateSnapshot {
+    /// A projection at the consumption boundary. No writer updates a second
+    /// copy of the selected family, installed hooks or delivery outcome.
+    pub fn native_view(&self) -> NativeReadModel {
+        let native = &self.runtime.native;
+        let obs = &native.observation;
+        let mut view = NativeReadModel {
+            boot: native.boot.clone(),
+            selected: native.selected().map(|backend| source_for(self, backend)),
+            applied: native.applied(),
+            observation: obs.observed_freshness,
+            observed: obs.current(),
+            observation_error: obs.observation_error.clone(),
+            kpm_observation_error: obs.kpm_observation_error.clone(),
+            attempts: native.attempts.clone(),
+            delivery: native.delivery.clone(),
+            legacy_installed: obs.installed.clone(),
+            ..Default::default()
+        };
+        view.runtime = obs
+            .runtime_status
+            .clone()
+            .filter(|status| Some(status.backend) == view.observed);
+        view.displayed = view
+            .selected
+            .clone()
+            .or_else(|| view.observed.map(unknown_source));
+        view.required_hooks = self
+            .config
+            .as_ref()
+            .zip(view.displayed.as_ref())
+            .map(|(config, source)| desired_hooks(config, source.backend));
+        view.installed_hooks = view
+            .runtime
+            .as_ref()
+            .filter(|status| {
+                view.displayed
+                    .as_ref()
+                    .is_some_and(|source| source.backend == status.backend)
+            })
+            .map(|status| status.installed_hooks);
+        view.missing_hooks = view
+            .required_hooks
+            .zip(view.installed_hooks)
+            .map(|(required, installed)| required & !installed);
+        view.setup = setup(self, &view);
+        view.filesystem = filesystem(self);
+        view
+    }
+
+    pub fn refresh_restart_scope(&mut self) {
+        if let ApplyState::Applied(policy) | ApplyState::RestartRequired { policy, .. } =
+            self.runtime.native.policy
+        {
+            self.runtime.native.policy = match (policy.backend, filesystem(self)) {
+                (NativeBackend::Zygisk, _) => ApplyState::RestartRequired {
+                    policy,
+                    scope: RestartScope::TargetApplications,
+                },
+                (
+                    _,
+                    NativeFilesystemSetup::PendingEnable | NativeFilesystemSetup::PendingDisable,
+                ) => ApplyState::RestartRequired {
+                    policy,
+                    scope: RestartScope::Device,
+                },
+                _ => ApplyState::Applied(policy),
+            };
+        }
+    }
 }

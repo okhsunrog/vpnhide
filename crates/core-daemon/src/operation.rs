@@ -147,7 +147,6 @@ pub struct RealPhaseRunner {
     prepared_native: std::cell::RefCell<
         Option<Result<crate::journal::NativeIntent, crate::activation::ProjectionError>>,
     >,
-    selected: std::cell::Cell<Option<vpnhide_core_rpc::NativeBackend>>,
     pub(crate) ports_runtime: std::cell::Cell<Option<vpnhide_core_rpc::PortsRuntime>>,
     ports_report: std::cell::RefCell<Option<vpnhide_core_rpc::PortsFamilyReport>>,
 }
@@ -186,7 +185,6 @@ impl RealPhaseRunner {
             startup_result: std::cell::RefCell::new(None),
             native_wire: None,
             prepared_native: std::cell::RefCell::new(None),
-            selected: std::cell::Cell::new(None),
             ports_runtime: Default::default(),
             ports_report: std::cell::RefCell::new(None),
         }
@@ -194,9 +192,6 @@ impl RealPhaseRunner {
 
     pub fn maintenance_report(&self) -> Option<crate::maintenance::MaintenanceReport> {
         self.maintenance_report.borrow().clone()
-    }
-    pub fn selected(&self) -> Option<vpnhide_core_rpc::NativeBackend> {
-        self.selected.get()
     }
 
     /// Preparation is read-only with respect to runtime effects and runs immediately
@@ -264,7 +259,6 @@ impl RealPhaseRunner {
     }
 
     pub(crate) fn record_zygisk_revocation(&self, confirmed: bool) {
-        self.selected.set(None);
         if let Some(handle) = &self.native {
             let mut boot = handle.lock().expect("native boot");
             boot.status.zygisk_targets = if confirmed {
@@ -499,7 +493,6 @@ impl PhaseRunner for RealPhaseRunner {
                         }
                     };
                 };
-                self.selected.set(Some(backend));
                 let prepared = self.prepared_native.borrow();
                 let projected = match (&*prepared, &self.native_wire) {
                     (Some(Ok(intent)), _) if intent.backend == backend => Ok(intent.wire.clone()),

@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
+#[cfg(test)]
 use vpnhide_core_rpc::ObservationFreshness;
 use vpnhide_diagnostic_model::*;
 use vpnhide_loader_ipc::image::{self, ProcessIdentity};
@@ -135,15 +136,12 @@ fn policy_digest(snapshot: &vpnhide_core_rpc::StateSnapshot) -> String {
 }
 
 fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, String) {
-    let backend = &snapshot.backend;
-    // Boot publication can populate `active` while the live observer has no
-    // current evidence. Clearing that hint does not change the measured runtime.
-    let active = (backend.observed_freshness == ObservationFreshness::Current)
-        .then_some(backend.active)
-        .flatten();
+    let native = &snapshot.runtime.native;
+    let backend = &native.observation;
+    let active = backend.current();
     // KPM read errors are reported separately. They do not withdraw a current
     // kernel observation. A confirmed conflict does affect attribution.
-    let boot = backend.boot.as_ref().map(|boot| {
+    let boot = native.boot.as_ref().map(|boot| {
         (
             &boot.boot_id,
             boot.decided_epoch,
@@ -164,8 +162,13 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
         backend.observed_freshness,
         &backend.runtime_status,
         &backend.observation_error,
-        backend.selected,
-        backend.applied,
+        native.selected(),
+        matches!(
+            native.policy,
+            vpnhide_core_rpc::ApplyState::Applied(_)
+                | vpnhide_core_rpc::ApplyState::RestartRequired { .. }
+                | vpnhide_core_rpc::ApplyState::Applying
+        ),
         active,
         &backend.installed,
         boot,
@@ -179,7 +182,7 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
             serde_json::to_vec(&(
                 runtime,
                 apply_failures,
-                &snapshot.zygisk_revocation,
+                &snapshot.runtime.native.zygisk_revocation,
                 &snapshot.held_resources,
                 snapshot.mutation_held,
                 &snapshot.startup_error,
@@ -251,22 +254,18 @@ fn plan_with_platform(
     framework: FrameworkCoverage,
     android_sdk: Option<u32>,
 ) -> DiagnosticPlan {
-    let native = snapshot
-        .backend
-        .selected
-        .or(snapshot.backend.applied)
-        .map_or_else(
-            || {
-                if snapshot.backend.boot.as_ref().is_some_and(|boot| {
-                    matches!(boot.outcome, vpnhide_core_rpc::NativeBootOutcome::NoBackend)
-                }) {
-                    NativeCoverage::Absent
-                } else {
-                    NativeCoverage::Unknown
-                }
-            },
-            NativeCoverage::Backend,
-        );
+    let native = snapshot.runtime.native.selected().map_or_else(
+        || {
+            if snapshot.runtime.native.boot.as_ref().is_some_and(|boot| {
+                matches!(boot.outcome, vpnhide_core_rpc::NativeBootOutcome::NoBackend)
+            }) {
+                NativeCoverage::Absent
+            } else {
+                NativeCoverage::Unknown
+            }
+        },
+        NativeCoverage::Backend,
+    );
     DiagnosticPlan::for_context(DiagnosticContext {
         native,
         framework,
@@ -424,20 +423,17 @@ impl Coordinator {
         if snapshot.startup_error.is_some()
             || snapshot.storage_fault.is_some()
             || snapshot.mutation_held
-            || snapshot.backend.runtime_conflict
+            || snapshot.runtime.native.observation.runtime_conflict
             || !snapshot.operations_in_flight.is_empty()
             || snapshot.runtime.applying()
             || snapshot.config.is_none()
-            || (snapshot.backend.applied.is_none() && snapshot.backend.boot.is_none())
+            || snapshot.runtime.native.boot.is_none()
             || snapshot.config.as_ref().is_some_and(|config| {
                 vpnhide_migration_policy::with_self_target(
                     config.clone(),
                     vpnhide_migration_policy::APP_PACKAGE,
                 ) != *config
             })
-            || (snapshot.backend.applied.is_some()
-                && snapshot.backend.selected.is_some()
-                && snapshot.backend.applied != snapshot.backend.selected)
         {
             return Err(DiagnosticError::Busy);
         }
@@ -1109,7 +1105,7 @@ impl Coordinator {
         session: u64,
         debug: bool,
     ) -> Option<super::kernel_worker::KernelPair> {
-        let backend = super::raw_backend(state.snapshot().backend.applied)?;
+        let backend = super::raw_backend(state.snapshot().runtime.native.applied())?;
         let owner = fs::symlink_metadata(app_dir?).ok()?;
         if !owner.is_dir() {
             return None;
@@ -1692,7 +1688,7 @@ impl Active {
 mod tests {
     use super::*;
     use crate::publisher::Publisher;
-    use vpnhide_core_rpc::{CanonicalConfig, NativeBackend, NativeBackendStatus, StateSnapshot};
+    use vpnhide_core_rpc::{CanonicalConfig, NativeBackend, NativeRuntime, StateSnapshot};
 
     #[test]
     fn automatic_retries_are_bounded_and_preserve_leaks_and_cleanup_holds() {
@@ -2002,9 +1998,8 @@ mod tests {
                     CanonicalConfig::default(),
                     vpnhide_migration_policy::APP_PACKAGE,
                 )),
-                backend: NativeBackendStatus {
-                    selected: Some(NativeBackend::Builtin),
-                    applied: Some(NativeBackend::Builtin),
+                runtime: vpnhide_core_rpc::Runtime {
+                    native: crate::native_status::selected_fixture(NativeBackend::Builtin),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -2016,7 +2011,7 @@ mod tests {
         use vpnhide_core_rpc::{NativeBootOutcome, NativeBootStatus, ZygiskTargets};
         let state = state();
         state.publisher.update(|snapshot| {
-            snapshot.backend = NativeBackendStatus {
+            snapshot.runtime.native = NativeRuntime {
                 boot: Some(NativeBootStatus {
                     selection_evidence: None,
                     selection_conflict: None,
@@ -2142,31 +2137,38 @@ mod tests {
             run.stale = false;
         });
         assert!(!state.snapshot().autonomous_diagnostics.unwrap().stale);
-        state.publisher.update(|s| s.backend.applied = None);
+        state
+            .publisher
+            .update(|s| s.runtime.native.invalidate(Default::default()));
         assert!(state.snapshot().autonomous_diagnostics.unwrap().stale);
     }
     #[test]
     fn clearing_an_unconfirmed_active_hint_preserves_the_diagnostic_context() {
         let state = state();
         state.publisher.update(|s| {
-            s.backend.observed_freshness = ObservationFreshness::Unknown;
-            s.backend.observation_error = Some("KPM inventory unavailable".into());
-            s.backend.active = Some(NativeBackend::Builtin);
+            s.runtime.native.observation.observed_freshness = ObservationFreshness::Unknown;
+            s.runtime.native.observation.observation_error =
+                Some("KPM inventory unavailable".into());
+            s.runtime.native.observation.active = Some(NativeBackend::Builtin);
         });
         let before = fingerprint(&state, &state.snapshot());
 
-        state.publisher.update(|s| s.backend.active = None);
+        state
+            .publisher
+            .update(|s| s.runtime.native.observation.active = None);
         assert_eq!(fingerprint(&state, &state.snapshot()), before);
 
         state.publisher.update(|s| {
-            s.backend.active = Some(NativeBackend::Builtin);
-            s.backend.observed_freshness = ObservationFreshness::Current;
-            s.backend.observation_error = None;
+            s.runtime.native.observation.active = Some(NativeBackend::Builtin);
+            s.runtime.native.observation.observed_freshness = ObservationFreshness::Current;
+            s.runtime.native.observation.observation_error = None;
         });
         let current = fingerprint(&state, &state.snapshot());
         assert_ne!(current, before);
 
-        state.publisher.update(|s| s.backend.active = None);
+        state
+            .publisher
+            .update(|s| s.runtime.native.observation.active = None);
         assert_ne!(fingerprint(&state, &state.snapshot()), current);
     }
 
@@ -2253,18 +2255,20 @@ mod tests {
     fn kpm_observation_failure_keeps_builtin_context_but_conflict_blocks_admission() {
         let state = state();
         state.publisher.update(|s| {
-            s.backend.active = Some(NativeBackend::Builtin);
-            s.backend.observed_freshness = ObservationFreshness::Current;
-            s.backend.runtime_status = Some(vpnhide_core_rpc::NativeRuntimeStatus {
-                backend: NativeBackend::Builtin,
-                kernel_version: 1,
-                installed_hooks: 0x3ff,
-                status_error: 0,
-            });
+            s.runtime.native.observation.active = Some(NativeBackend::Builtin);
+            s.runtime.native.observation.observed_freshness = ObservationFreshness::Current;
+            s.runtime.native.observation.runtime_status =
+                Some(vpnhide_core_rpc::NativeRuntimeStatus {
+                    backend: NativeBackend::Builtin,
+                    kernel_version: 1,
+                    installed_hooks: 0x3ff,
+                    status_error: 0,
+                });
         });
         let before = fingerprint(&state, &state.snapshot());
         state.publisher.update(|s| {
-            s.backend.kpm_observation_error = Some("unrecognized KPM inventory ABI".into());
+            s.runtime.native.observation.kpm_observation_error =
+                Some("unrecognized KPM inventory ABI".into());
         });
         let snapshot = state.snapshot();
         assert_eq!(fingerprint(&state, &snapshot), before);
@@ -2276,14 +2280,16 @@ mod tests {
         let mut run = coordinator.request(state.clone(), true).unwrap();
         state
             .publisher
-            .update(|s| crate::backend::mark_runtime_conflict(&mut s.backend));
+            .update(|s| crate::backend::mark_runtime_conflict(&mut s.runtime.native.observation));
         assert_ne!(fingerprint(&state, &state.snapshot()), before);
         assert_eq!(
             coordinator.request(state.clone(), true),
             Err(DiagnosticError::Busy)
         );
 
-        state.publisher.update(|s| s.backend = snapshot.backend);
+        state
+            .publisher
+            .update(|s| s.runtime.native = snapshot.runtime.native);
         assert_eq!(fingerprint(&state, &state.snapshot()), before);
         run.outcome = DiagnosticOutcome::Infrastructure {
             failure: DiagnosticFailure {
@@ -2366,7 +2372,7 @@ mod tests {
         let snapshot = state.snapshot();
         let before = context_digests(&snapshot);
         state.publisher.update(|s| {
-            s.zygisk_lifecycle = Some(vpnhide_core_rpc::ZygiskLifecycle::pending(
+            s.runtime.native.zygisk_lifecycle = Some(vpnhide_core_rpc::ZygiskLifecycle::pending(
                 vpnhide_core_rpc::ZygiskAuthorizationRef {
                     operation: 8,
                     boot_id: "boot".into(),
@@ -2379,8 +2385,13 @@ mod tests {
             ))
         });
         state.publisher.update(|s| {
-            s.zygisk_lifecycle.as_mut().unwrap().processes.push(
-                vpnhide_core_rpc::ZygiskProcessConsumption {
+            s.runtime
+                .native
+                .zygisk_lifecycle
+                .as_mut()
+                .unwrap()
+                .processes
+                .push(vpnhide_core_rpc::ZygiskProcessConsumption {
                     pid: 5,
                     start_ticks: 50,
                     uid: 10123,
@@ -2389,8 +2400,7 @@ mod tests {
                     generation: Some(7),
                     policy_sha256: Some("b".repeat(64)),
                     consumption: vpnhide_core_rpc::ZygiskConsumption::Stale,
-                },
-            )
+                })
         });
         assert_eq!(context_digests(&state.snapshot()), before);
     }

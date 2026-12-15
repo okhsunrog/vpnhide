@@ -2,12 +2,14 @@ package dev.okhsunrog.vpnhide
 
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import uniffi.vpnhide_core_ffi.CoreNativeAttemptView
 import uniffi.vpnhide_core_ffi.CoreNativeDeliveryView
 import uniffi.vpnhide_core_ffi.CoreNativeImplementation
 import uniffi.vpnhide_core_ffi.CoreNativeReadModel
 import uniffi.vpnhide_core_ffi.CoreNativeRuntimeStatus
+import uniffi.vpnhide_core_ffi.CoreObservationFreshness
 import java.util.Locale
 
 /** Core data copied out of mutable transport records; Kotlin does not classify it. */
@@ -47,6 +49,18 @@ internal data class NativeDeliveryInfo(
 )
 
 @Serializable
+internal enum class NativeObservation {
+    @SerialName("never")
+    Never,
+
+    @SerialName("current")
+    Current,
+
+    @SerialName("unknown")
+    Unknown,
+}
+
+@Serializable
 @OptIn(ExperimentalSerializationApi::class)
 internal data class NativeStatusInfo(
     val boot: NativeBootStatus?,
@@ -54,7 +68,7 @@ internal data class NativeStatusInfo(
     val applied: NativeBackendId?,
     val observed: NativeBackendId?,
     val displayed: NativeImplementationInfo?,
-    val observation: String,
+    val observation: NativeObservation,
     val runtime: NativeRuntimeInfo?,
     val observationError: String?,
     val attempts: List<NativeAttemptInfo>,
@@ -110,7 +124,11 @@ internal fun CoreNativeReadModel.toNativeStatusInfo(): NativeStatusInfo =
         applied?.toBackend(),
         observed?.toBackend(),
         displayed?.toInfo(),
-        nativeStatusId(observation),
+        when (observation) {
+            CoreObservationFreshness.NEVER -> NativeObservation.Never
+            CoreObservationFreshness.CURRENT -> NativeObservation.Current
+            CoreObservationFreshness.UNKNOWN -> NativeObservation.Unknown
+        },
         runtime?.toInfo(),
         observationError,
         attempts.map { it.toInfo() },

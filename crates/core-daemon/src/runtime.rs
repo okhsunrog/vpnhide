@@ -160,7 +160,6 @@ pub(crate) struct RuntimeWatch {
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct Changes {
     pub packages: bool,
-    pub native: bool,
     pub ipv4: bool,
     pub ipv6: bool,
 }

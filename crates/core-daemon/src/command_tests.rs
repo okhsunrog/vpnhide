@@ -29,12 +29,12 @@ fn retained_selection_conflict_and_latest_partial_input_survive_real_state_resta
         let state = load(root.path(), epoch);
         native_none(&state, root.path());
         let snapshot = state.snapshot();
-        let boot = snapshot.backend.boot.unwrap();
+        let boot = snapshot.runtime.native.boot.clone().unwrap();
         assert_eq!(boot.selection_evidence, Some(latest.clone()));
         assert_eq!(boot.selection_conflict, Some(contrary.clone()));
         assert_eq!(state.native_boot_status().unwrap(), boot);
-        assert_eq!(snapshot.backend.selected, None);
-        assert_eq!(snapshot.backend.applied, None);
+        assert_eq!(snapshot.runtime.native.selected(), None);
+        assert_eq!(snapshot.runtime.native.applied(), None);
         state.shutdown();
     }
 }
@@ -2240,6 +2240,8 @@ fn missing_config_revocation_repair_recovers_a_durable_completion_without_new_po
     assert!(
         recovered
             .snapshot()
+            .runtime
+            .native
             .zygisk_revocation
             .as_ref()
             .is_some_and(|r| !r.pending())
@@ -2314,10 +2316,14 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
         root: root.path().join("effects"),
     }));
     state.publisher.update(|s| {
-        s.backend.applied = Some(NativeBackend::Zygisk);
+        s.runtime.native.policy = vpnhide_core_rpc::ApplyState::Applied(crate::runtime::native_id(
+            NativeBackend::Zygisk,
+            "wire",
+            None,
+        ));
         let mut lifecycle = ZygiskLifecycle::pending(authority.reference().unwrap(), 1);
         lifecycle.publication = ZygiskPublication::Matching;
-        s.zygisk_lifecycle = Some(lifecycle);
+        s.runtime.native.zygisk_lifecycle = Some(lifecycle);
     });
     let op = state.issue_operation_id().unwrap();
     state.submit_command(op, CoreCommand::FullReset).unwrap();
@@ -2327,28 +2333,41 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
     );
     let snapshot = state.snapshot();
     assert!(snapshot.config.is_none());
-    assert_eq!(snapshot.backend.applied, None);
+    assert_eq!(snapshot.runtime.native.applied(), None);
     assert_eq!(
         snapshot.runtime.native.policy,
         vpnhide_core_rpc::ApplyState::Unknown
     );
     assert_eq!(
-        snapshot.backend.boot.unwrap().zygisk_targets,
+        snapshot.runtime.native.boot.unwrap().zygisk_targets,
         ZygiskTargets::Retired
     );
     assert_eq!(
-        snapshot.zygisk_lifecycle.unwrap().publication,
+        snapshot
+            .runtime
+            .native
+            .zygisk_lifecycle
+            .unwrap()
+            .publication,
         ZygiskPublication::NotObserved
     );
     assert!(
         snapshot
+            .runtime
+            .native
             .zygisk_revocation
             .as_ref()
             .is_some_and(|r| !r.pending())
     );
     state.refresh_zygisk_lifecycle();
     assert_eq!(
-        state.snapshot().zygisk_lifecycle.unwrap().publication,
+        state
+            .snapshot()
+            .runtime
+            .native
+            .zygisk_lifecycle
+            .unwrap()
+            .publication,
         ZygiskPublication::Absent
     );
     assert!(target.authorization_absent().unwrap());
@@ -2462,18 +2481,21 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
             filesystem_hiding: None,
         };
     }
-    state.publish_native_boot(Some(NativeBackend::Builtin));
+    state.publish_native_boot();
     let store = state.engine.store.lock().unwrap().clone();
     state.publish_store_with(&store, |snapshot| {
         state.publish_delivery(snapshot, &applied.record, applied.native_intent.as_ref());
     });
     let snapshot = state.snapshot();
-    assert_eq!(snapshot.backend.applied, Some(NativeBackend::Builtin));
+    assert_eq!(
+        snapshot.runtime.native.applied(),
+        Some(NativeBackend::Builtin)
+    );
     assert!(
         matches!(snapshot.runtime.native.policy,vpnhide_core_rpc::ApplyState::Applied(id) if id.backend==NativeBackend::Builtin)
     );
     assert_eq!(
-        snapshot.native_view.delivery.unwrap().operation,
+        snapshot.runtime.native.delivery.as_ref().unwrap().operation,
         Some(OperationId(50))
     );
 }
@@ -2514,7 +2536,7 @@ fn staged_family_waits_for_device_boot_and_survives_daemon_restart() {
                 .backend_choice,
             BackendChoice::Auto
         );
-        assert_eq!(state.snapshot().backend.selected, None);
+        assert_eq!(state.snapshot().runtime.native.selected(), None);
         state.shutdown();
     }
     fs::write(&env.boot_id_path, "new-device-boot").unwrap();
@@ -2533,7 +2555,7 @@ fn staged_family_waits_for_device_boot_and_survives_daemon_restart() {
         }
     );
     assert_eq!(
-        state.snapshot().backend.selected,
+        state.snapshot().runtime.native.selected(),
         None,
         "missing managed bundle never substitutes another family"
     );
@@ -2563,7 +2585,7 @@ fn recovery_does_not_publish_a_previous_workers_delivery_as_current() {
     assert_eq!(snapshot.config_revision, 3);
     assert_eq!(snapshot.operations.len(), 2);
     assert_eq!(snapshot.runtime, vpnhide_core_rpc::Runtime::default());
-    assert!(snapshot.native_view.delivery.is_none());
+    assert!(snapshot.runtime.native.delivery.is_none());
     state.shutdown();
 }
 

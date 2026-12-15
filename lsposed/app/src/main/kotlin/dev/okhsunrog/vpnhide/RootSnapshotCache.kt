@@ -18,8 +18,11 @@ internal data class RootSnapshot(
     val core: CoreSessionUpdate = CoreSessionUpdate(),
 ) {
     val canonical: RootCanonicalRead get() = core.state?.canonical.takeIf { core.current } ?: RootCanonicalRead.Unavailable
-    val nativeBoot: NativeBootStatus? get() = core.state?.nativeBoot.takeIf { core.current }
-    val backend: CoreBackendView? get() = if (core.current) core.state?.backend else CoreBackendView(current = false)
+    val nativeBoot: NativeBootStatus? get() =
+        core.state
+            ?.nativeStatus
+            ?.boot
+            .takeIf { core.current }
 }
 
 internal class RootSnapshotException(

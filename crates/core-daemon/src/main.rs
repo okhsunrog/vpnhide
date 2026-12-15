@@ -295,7 +295,7 @@ async fn run(path: &str) {
             );
             state
                 .publisher
-                .update(|snapshot| snapshot.backend = observed);
+                .update(|snapshot| snapshot.runtime.native.observation = observed);
         }
     }
 
@@ -464,11 +464,11 @@ async fn dump(path: &str) {
             p.revision,
             p.snapshot.config.is_some(),
             p.snapshot.config.as_ref().map_or(0, |c| c.apps.len()),
-            p.snapshot.backend.active,
-            p.snapshot.backend.selected,
-            p.snapshot.backend.applied,
-            p.snapshot.backend.installed,
-            p.snapshot.backend.boot.as_ref().map(|b| &b.outcome),
+            p.snapshot.runtime.native.observation.active,
+            p.snapshot.runtime.native.selected(),
+            p.snapshot.runtime.native.applied(),
+            p.snapshot.runtime.native.observation.installed,
+            p.snapshot.runtime.native.boot.as_ref().map(|b| &b.outcome),
         ),
         Err(e) => {
             eprintln!("dump: read failed: {e}");

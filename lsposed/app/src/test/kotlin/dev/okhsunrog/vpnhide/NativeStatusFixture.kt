@@ -20,7 +20,7 @@ internal fun sampleNativeStatus(
             applied = selected,
             observed = observed,
             displayed = implementation,
-            observation = "current",
+            observation = NativeObservation.Current,
             runtime = NativeRuntimeInfo(observed, 0, installedHooks, 0),
             observationError = null,
             attempts = emptyList(),

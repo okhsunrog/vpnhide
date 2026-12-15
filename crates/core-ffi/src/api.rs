@@ -52,7 +52,6 @@ pub struct CorePublication {
     pub operations_in_flight: Vec<u64>,
     pub mutation_held: bool,
     pub can_save: bool,
-    pub backend: CoreNativeBackendStatus,
     pub native_view: crate::CoreNativeReadModel,
     pub debug_lease: bool,
     pub debug_leases: Vec<CoreDebugLease>,
@@ -72,12 +71,10 @@ impl From<ClientReply<rpc::Published>> for StateReply {
         let can_save = rpc::recovery::allows_save(&snapshot);
         let attachment_evidence =
             rpc::attachment_policy::AttachmentEvidence::from(&snapshot).into();
+        let native_view = snapshot.native_view();
         let rpc::StateSnapshot {
             backend_choice,
             maintenance,
-            native_view,
-            zygisk_lifecycle,
-            zygisk_revocation,
             autonomous_diagnostics,
             autonomous_assessment,
             startup_error,
@@ -86,7 +83,6 @@ impl From<ClientReply<rpc::Published>> for StateReply {
             config_revision,
             operations_in_flight,
             mutation_held,
-            backend,
             debug_lease,
             debug_leases,
             operations,
@@ -100,8 +96,8 @@ impl From<ClientReply<rpc::Published>> for StateReply {
                 backend_choice: backend_choice.map(Into::into),
                 maintenance: maintenance.map(Into::into),
                 attachment_evidence,
-                zygisk_lifecycle: zygisk_lifecycle.map(Into::into),
-                zygisk_revocation: zygisk_revocation.map(Into::into),
+                zygisk_lifecycle: runtime.native.zygisk_lifecycle.map(Into::into),
+                zygisk_revocation: runtime.native.zygisk_revocation.map(Into::into),
                 autonomous_diagnostics: autonomous_diagnostics.map(Into::into),
                 autonomous_assessment: autonomous_assessment.map(Into::into),
                 recovery,
@@ -114,7 +110,6 @@ impl From<ClientReply<rpc::Published>> for StateReply {
                 operations_in_flight: operations_in_flight.into_iter().map(|op| op.0).collect(),
                 mutation_held,
                 can_save,
-                backend: backend.into(),
                 native_view: native_view.into(),
                 debug_lease,
                 debug_leases: debug_leases.into_iter().map(Into::into).collect(),

@@ -97,8 +97,29 @@ mod tests {
                 epoch: 7,
                 revision: 8,
                 snapshot: rpc::StateSnapshot {
-                    backend: rpc::NativeBackendStatus {
-                        selected: Some(rpc::NativeBackend::Kpm),
+                    runtime: rpc::Runtime {
+                        native: rpc::NativeRuntime {
+                            boot: Some(rpc::NativeBootStatus {
+                                selection_evidence: None,
+                                selection_conflict: None,
+                                boot_id: "boot".into(),
+                                decided_epoch: 7,
+                                decided_at_ms: 1,
+                                updated_at_ms: 2,
+                                outcome: rpc::NativeBootOutcome::Selected {
+                                    backend: rpc::NativeBackend::Kpm,
+                                    mode: rpc::SelectionMode::Adopted,
+                                    filesystem_hiding: None,
+                                },
+                                installed: vec![],
+                                live: vec![rpc::NativeBackend::Kpm],
+                                staged: vec![],
+                                kmod: None,
+                                zygisk_targets: rpc::ZygiskTargets::NotInstalled,
+                                obsolete_modules: vec![],
+                            }),
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                     autonomous_assessment: Some(DiagnosticAssessment {

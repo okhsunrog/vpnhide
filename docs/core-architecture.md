@@ -100,8 +100,16 @@ create no entry.
 
 ## Current delivery and remaining dependencies
 
-The public [Runtime](../crates/core-rpc/src/runtime.rs) owns Native policy
-status and two Ports family states within the worker epoch. Direct Save returns
+The public [Runtime](../crates/core-rpc/src/runtime.rs) owns Native startup
+and attempt evidence, independent observation, current delivery, Zygisk
+lifecycle and revocation, and the two Ports family states. Selection follows
+the startup decision. Applied identity requires a matching confirmed policy in
+this worker. Core never reconstructs that fact from a successful old receipt.
+The [read projection](../crates/core-rpc/src/native_status.rs) computes setup,
+coverage, display source and filesystem state from one publication at the
+consumer boundary. No mutable copy of that projection crosses the socket.
+UniFFI exposes one Native model. Kotlin uses its boot and observed facts for
+the Dashboard, input joins and export. Direct Save returns
 the same types, omitting a component if it had no transition. A new worker starts
 with unknown delivery. Active work, unavailability, known failure, uncertain
 outcome, successful delivery and restart scope are distinct. The identity

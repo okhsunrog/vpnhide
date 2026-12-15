@@ -159,8 +159,7 @@ mod tests {
     #[test]
     fn bounded_selection_observation_and_retained_conflict_fit_the_real_rpc_envelope() {
         use vpnhide_core_rpc::{
-            NativeBackendStatus, NativeBootOutcome, NativeBootStatus, NativeModuleEvidence,
-            ZygiskTargets,
+            NativeBootOutcome, NativeBootStatus, NativeModuleEvidence, NativeRuntime, ZygiskTargets,
         };
         let mut evidence = crate::journal::selection_evidence_tests::fixture();
         evidence.modules = vec![
@@ -180,22 +179,25 @@ mod tests {
             revision: 1,
             snapshot: StateSnapshot {
                 config: Some(vpnhide_core_rpc::CanonicalConfig::default()),
-                backend: NativeBackendStatus {
-                    boot: Some(NativeBootStatus {
-                        selection_evidence: Some(evidence.clone()),
-                        selection_conflict: Some(evidence.clone()),
-                        boot_id: "test".into(),
-                        decided_epoch: 1,
-                        decided_at_ms: 1,
-                        updated_at_ms: 1,
-                        outcome: NativeBootOutcome::NoBackend,
-                        installed: vec![],
-                        live: vec![],
-                        staged: vec![],
-                        kmod: None,
-                        zygisk_targets: ZygiskTargets::NotInstalled,
-                        obsolete_modules: vec![],
-                    }),
+                runtime: vpnhide_core_rpc::Runtime {
+                    native: NativeRuntime {
+                        boot: Some(NativeBootStatus {
+                            selection_evidence: Some(evidence.clone()),
+                            selection_conflict: Some(evidence.clone()),
+                            boot_id: "test".into(),
+                            decided_epoch: 1,
+                            decided_at_ms: 1,
+                            updated_at_ms: 1,
+                            outcome: NativeBootOutcome::NoBackend,
+                            installed: vec![],
+                            live: vec![],
+                            staged: vec![],
+                            kmod: None,
+                            zygisk_targets: ZygiskTargets::NotInstalled,
+                            obsolete_modules: vec![],
+                        }),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 ..Default::default()
@@ -204,7 +206,7 @@ mod tests {
         let bounded = bounded_response(value);
         assert!(response_size(&bounded) <= vpnhide_core_rpc::MAX_FRAME_BYTES);
         assert!(bounded.snapshot.startup_error.is_none());
-        let boot = bounded.snapshot.backend.boot.unwrap();
+        let boot = bounded.snapshot.runtime.native.boot.unwrap();
         assert_eq!(boot.selection_evidence, Some(evidence.clone()));
         assert_eq!(boot.selection_conflict, Some(evidence));
     }

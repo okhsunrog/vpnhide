@@ -27,7 +27,6 @@ internal data class CoreStateView(
     /** A core logcat recording holds debug logging on: core keeps `debug` true meanwhile. */
     val debugLease: Boolean = false,
     val revision: Long = 0,
-    val nativeBoot: NativeBootStatus? = null,
     val activeCaptures: Int = 0,
     val nativePolicy: CoreApplyState = CoreApplyState.Unknown,
     val portsRuntime: CorePortsRuntime = CorePortsRuntime(CoreApplyState.Unknown, CoreApplyState.Unknown),
@@ -35,7 +34,6 @@ internal data class CoreStateView(
     val startupError: String? = null,
     val storageFault: String? = null,
     val heldResources: Set<ConfigPhase> = emptySet(),
-    val backend: CoreBackendView? = null,
     val mutationHeld: Boolean = false,
     val canSave: Boolean = false,
     val zygiskLifecycle: uniffi.vpnhide_core_ffi.CoreZygiskLifecycle? = null,
@@ -111,10 +109,13 @@ internal fun corePublishedDebug(update: CoreSessionUpdate): Boolean? =
         }
     }
 
-internal data class CoreBackendView(
-    val current: Boolean,
-    val selected: NativeBackendId? = null,
-    val applied: NativeBackendId? = null,
-    val active: NativeBackendId? = null,
-    val installed: Set<NativeBackendId> = emptySet(),
-)
+/** These are the live inputs consumed by the heavy root projection. Ignore
+ * unrelated receipts and process samples when comparing two publications. */
+internal fun CoreStateView.sameRootInputs(other: CoreStateView): Boolean {
+    val a = nativeStatus
+    val b = other.nativeStatus
+    return canonical == other.canonical && portsRuntime == other.portsRuntime &&
+        a?.boot == b?.boot && a?.observation == b?.observation &&
+        a?.selected == b?.selected && a?.applied == b?.applied &&
+        a?.observed == b?.observed && a?.legacyInstalled == b?.legacyInstalled
+}

@@ -139,7 +139,7 @@ printf '%s\n' "$VPNHIDE_TEST_KPM"
         assert_eq!(config_file::read(&config_path).unwrap(), Some(initial));
         let snapshot = client.current().await.unwrap().snapshot;
         assert!(snapshot.held_resources.contains(&ConfigPhase::Native));
-        check(&snapshot.backend.boot.unwrap().outcome);
+        check(&snapshot.runtime.native.boot.unwrap().outcome);
         assert!(
             fs::read_to_string(&ctl)
                 .unwrap()
@@ -164,7 +164,12 @@ printf '%s\n' "$VPNHIDE_TEST_KPM"
     assert_eq!(config_file::read(&config_path).unwrap(), Some(candidate));
     // The edit never re-selected: still at most the one boot-time insmod.
     let published = client.current().await.unwrap();
-    let boot = published.snapshot.backend.boot.expect("typed boot status");
+    let boot = published
+        .snapshot
+        .runtime
+        .native
+        .boot
+        .expect("typed boot status");
     assert!(!boot.boot_id.is_empty());
     check(&boot.outcome);
     if !ctl.exists() {
@@ -365,7 +370,7 @@ async fn production_boot_waits_for_pm_without_blocking_rpc_or_consuming_load_bud
         .unwrap()
         .unwrap();
     assert!(
-        matches!(current.snapshot.backend.boot.unwrap().outcome, NativeBootOutcome::Unknown { detail } if detail.contains("PackageManager"))
+        matches!(current.snapshot.runtime.native.boot.unwrap().outcome, NativeBootOutcome::Unknown { detail } if detail.contains("PackageManager"))
     );
     let journal = vpnhide_core_daemon::journal::read(&journal_path).unwrap();
     assert!(journal.native_startup.is_none());

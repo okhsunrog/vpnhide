@@ -1,7 +1,6 @@
 package dev.okhsunrog.vpnhide
 
 import uniffi.vpnhide_core_ffi.CoreConfigPhase
-import uniffi.vpnhide_core_ffi.CoreObservationFreshness
 import uniffi.vpnhide_core_ffi.CorePhaseOutcome
 import uniffi.vpnhide_core_ffi.CorePublication
 import uniffi.vpnhide_core_ffi.CoreSubmitRefusal
@@ -24,7 +23,6 @@ internal fun CorePublication.toState(): CoreStateView =
         operationsInFlight = operationsInFlight.map(ULong::toLong),
         debugLease = debugLease,
         revision = revision.toLong(),
-        nativeBoot = backend.boot?.toBootStatus(),
         activeCaptures = debugLeases.size + if (debugLease && debugLeases.isEmpty()) 1 else 0,
         nativeStatus = nativeView.toNativeStatusInfo(),
         mutationHeld = mutationHeld,
@@ -39,14 +37,6 @@ internal fun CorePublication.toState(): CoreStateView =
         nativePolicy = nativePolicy,
         portsRuntime = portsRuntime.copy(lastAttempt = portsRuntime.lastAttempt?.copy()),
         heldResources = heldResources.mapTo(linkedSetOf()) { it.toPhase() },
-        backend =
-            CoreBackendView(
-                backend.observedFreshness == CoreObservationFreshness.CURRENT,
-                backend.selected?.toBackend(),
-                backend.applied?.toBackend(),
-                backend.active?.toBackend(),
-                backend.installed.mapTo(linkedSetOf()) { it.toBackend() },
-            ),
     )
 
 internal fun NativeOperationRecord.toRecord(): CoreOperationRecord =

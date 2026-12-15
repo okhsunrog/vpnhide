@@ -11,7 +11,7 @@ use vpnhide_core_rpc::{
 /// before netd is ready, and observation never creates a Zygisk grant.
 pub(super) enum Reconcile<'a> {
     Save(Option<&'a ConfigEdit>),
-    Observed(&'a crate::runtime::Changes),
+    Observed { native: bool, ports: bool },
     BootNative,
     Repair,
     PersistOnly(&'a ConfigEdit),
@@ -102,38 +102,60 @@ impl CoreState {
     pub(crate) fn reconcile_observation(
         &self,
         before: vpnhide_core_rpc::StateSnapshot,
-        mut changes: crate::runtime::Changes,
+        changes: crate::runtime::Changes,
     ) -> Result<(), SaveError> {
         use vpnhide_core_rpc::ObservationFreshness;
-        let observed = &before.backend;
-        let active = observed.selected.filter(|b| *b != NativeBackend::Zygisk);
-        let live = active.is_some()
-            && observed.observed_freshness == ObservationFreshness::Current
-            && observed.active == active
-            && !observed.runtime_conflict;
+        let observed = &before.runtime.native.observation;
+        let active = before
+            .runtime
+            .native
+            .selected()
+            .filter(|b| *b != NativeBackend::Zygisk);
+        let live = active.is_some() && observed.current() == active;
         let policy = before.runtime.native.policy;
-        if let ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. } = policy
-            && Some(id.backend) == active
-        {
-            let replaced = matches!(id.backend, NativeBackend::Kmod | NativeBackend::Builtin)
-                && self
-                    .kmod_ctl_path
-                    .as_deref()
-                    .and_then(crate::runtime::identity)
-                    != id.receiver;
-            changes.native = replaced
-                || observed.runtime_conflict
-                || (observed.observed_freshness == ObservationFreshness::Current && !live);
-        }
-        // Retry only the recipient waiting for a complete inventory. A PM
-        // outage can outlive the one notification from packages.list.
-        let retry_native = live
-            && matches!(
-                policy,
-                ApplyState::Unavailable(ApplyError::ReceiverChanged | ApplyError::PackageInventory)
-            );
-        let retry_ports = before.runtime.ports.waiting_for_packages();
-        if !retry_native && !retry_ports && changes == crate::runtime::Changes::default() {
+        let lost = match policy {
+            ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
+                if Some(id.backend) == active =>
+            {
+                let replaced = matches!(id.backend, NativeBackend::Kmod | NativeBackend::Builtin)
+                    && self
+                        .kmod_ctl_path
+                        .as_deref()
+                        .and_then(crate::runtime::identity)
+                        != id.receiver;
+                if observed.runtime_conflict {
+                    Some(ApplyError::NativeConflict)
+                } else if replaced
+                    || (observed.observed_freshness == ObservationFreshness::Current && !live)
+                {
+                    Some(ApplyError::ReceiverChanged)
+                } else if changes.packages && !live {
+                    // The one package signal arrived while the recipient was
+                    // unobservable. Retain the need to project when it returns.
+                    Some(ApplyError::NativeUnavailable)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let native = live
+            && (changes.packages
+                || lost.is_some()
+                || matches!(
+                    policy,
+                    ApplyState::Unavailable(
+                        ApplyError::ReceiverChanged
+                            | ApplyError::PackageInventory
+                            | ApplyError::NativeUnavailable
+                            | ApplyError::NativeConflict
+                    )
+                ));
+        let ports = changes.packages
+            || changes.ipv4
+            || changes.ipv6
+            || before.runtime.ports.waiting_for_packages();
+        if lost.is_none() && !native && !ports {
             return Ok(());
         }
         self.call_writer(move |state| {
@@ -141,20 +163,16 @@ impl CoreState {
             // Reject samples from an obsolete policy or receiver.
             if current.runtime != before.runtime
                 || current.config_revision != before.config_revision
-                || current.backend != before.backend
                 || current.runtime.applying()
                 || !current.operations_in_flight.is_empty()
                 || current.config.is_none()
             {
                 return Err(SaveError::Refused(SubmitError::Busy));
             }
-            if changes.native || changes.ipv4 || changes.ipv6 {
+            if lost.is_some() || changes.ipv4 || changes.ipv6 {
                 state.publisher.update(|s| {
-                    if changes.native {
-                        s.runtime.native.policy =
-                            ApplyState::Unavailable(ApplyError::ReceiverChanged);
-                        s.native_view.delivery = None;
-                        s.backend.applied = None;
+                    if let Some(reason) = lost {
+                        s.runtime.native.invalidate(ApplyState::Unavailable(reason));
                     }
                     if changes.ipv4 || changes.ipv6 {
                         s.runtime.ports.last_attempt = None;
@@ -170,7 +188,7 @@ impl CoreState {
             if !vpnhide_core_rpc::recovery::allows_save(&current) {
                 return Err(SaveError::Refused(SubmitError::Busy));
             }
-            if !changes.packages && !retry_ports && !changes.ipv4 && !changes.ipv6 && !live {
+            if !native && !ports {
                 return Ok(());
             }
             let config = current.config.ok_or(SubmitError::Unavailable)?;
@@ -178,7 +196,7 @@ impl CoreState {
                 .reconcile(
                     config,
                     current.config_revision,
-                    Reconcile::Observed(&changes),
+                    Reconcile::Observed { native, ports },
                 )
                 .map(|_| ())
         })?
@@ -353,12 +371,9 @@ impl CoreState {
         let commit = match cause {
             Reconcile::Save(edit) => edit,
             Reconcile::PersistOnly(edit) => Some(edit),
-            Reconcile::BootNative | Reconcile::Repair | Reconcile::Observed(_) => None,
+            Reconcile::BootNative | Reconcile::Repair | Reconcile::Observed { .. } => None,
         };
-        let refresh = match cause {
-            Reconcile::Observed(changes) => Some(changes),
-            _ => None,
-        };
+        let refresh = matches!(cause, Reconcile::Observed { .. });
         let old = snapshot.config.as_ref();
         let persist_only = matches!(cause, Reconcile::PersistOnly(_));
         let repair = matches!(cause, Reconcile::Repair);
@@ -371,23 +386,8 @@ impl CoreState {
         let inventory = Inventory::default();
         let native_requested = !persist_only
             && commit.is_some_and(|edit| old.is_none_or(|old| touches_native(edit, old)));
-        let refresh_native = refresh.is_none_or(|c| {
-            (c.native
-                || c.packages
-                || matches!(
-                    snapshot.runtime.native.policy,
-                    ApplyState::Unavailable(
-                        ApplyError::ReceiverChanged | ApplyError::PackageInventory
-                    )
-                ))
-                && selected.is_some_and(|b| b != NativeBackend::Zygisk)
-                && selected == snapshot.backend.active
-                && !snapshot.backend.runtime_conflict
-                && snapshot.backend.observed_freshness
-                    == vpnhide_core_rpc::ObservationFreshness::Current
-        });
         let native = if !persist_only
-            && refresh_native
+            && !matches!(cause, Reconcile::Observed { native: false, .. })
             && self.native_enabled()
             && (repair
                 || native_requested
@@ -414,7 +414,7 @@ impl CoreState {
                     None
                 }
                 NativePlan::Unavailable(reason)
-                    if refresh.is_some()
+                    if refresh
                         && snapshot.runtime.native.policy == ApplyState::Unavailable(*reason) =>
                 {
                     None
@@ -433,15 +433,17 @@ impl CoreState {
         } else {
             &snapshot.runtime.ports
         };
-        let refresh_ports =
-            refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6 || prior.waiting_for_packages());
-        let ports = if persist_only || matches!(cause, Reconcile::BootNative) {
+        let ports = if persist_only
+            || matches!(
+                cause,
+                Reconcile::BootNative | Reconcile::Observed { ports: false, .. }
+            ) {
             None
         } else if snapshot.held_resources.contains(&ConfigPhase::Ports) {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
-        } else if refresh_ports && (repair || wants_ports || had_ports) {
+        } else if repair || wants_ports || had_ports {
             match PortsProjection::project(&next, &inventory) {
                 Ok(projection) if projection.matches(prior) => None,
                 Ok(mut projection) => {
@@ -449,7 +451,7 @@ impl CoreState {
                     Some(Ok(projection))
                 }
                 Err(error)
-                    if refresh.is_some()
+                    if refresh
                         && *prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
                 {
                     None
@@ -486,9 +488,7 @@ impl CoreState {
                 s.config_revision = revision;
             }
             if native.is_some() {
-                s.runtime.native.policy = ApplyState::Applying;
-                s.native_view.delivery = None;
-                s.backend.applied = None;
+                s.runtime.native.invalidate(ApplyState::Applying);
             }
             if let Some(plan) = &ports {
                 s.runtime.ports.last_attempt = None;
@@ -554,7 +554,7 @@ impl CoreState {
         revision: u64,
     ) -> ApplyState<NativePolicyId> {
         let snapshot = self.snapshot();
-        if snapshot.backend.runtime_conflict {
+        if snapshot.runtime.native.observation.runtime_conflict {
             return ApplyState::Unavailable(ApplyError::NativeConflict);
         }
         if snapshot.maintenance_guard.blocks_runtime()
@@ -584,7 +584,7 @@ impl CoreState {
                     .lock()
                     .expect("native boot")
                     .record_capacity_exceeded(report);
-                self.publish_native_boot(None);
+                self.publish_native_boot();
                 return ApplyState::Failed(ApplyError::NativeCapacityExceeded);
             }
         };
@@ -622,7 +622,7 @@ impl CoreState {
         }
         self.publisher.update(|s| {
             crate::native_status::publish_delivery(
-                &mut s.native_view,
+                &mut s.runtime.native,
                 None,
                 revision,
                 outcome.phase(),
@@ -630,9 +630,7 @@ impl CoreState {
             );
             s.runtime.native.policy = outcome.policy(policy);
         });
-        self.publish_native_boot(
-            (outcome == crate::activation::Delivery::Confirmed).then_some(backend),
-        );
+        self.publish_native_boot();
         self.snapshot().runtime.native.policy
     }
 }

@@ -6,6 +6,7 @@ import dev.okhsunrog.vpnhide.ObservationClock
 import dev.okhsunrog.vpnhide.ObservationState
 import dev.okhsunrog.vpnhide.RootSnapshot
 import dev.okhsunrog.vpnhide.currentObservationValue
+import dev.okhsunrog.vpnhide.sameRootInputs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,7 +156,7 @@ private fun currentRootJoined(sources: AutonomousDiagnosticSources): Boolean {
     return update.current && root.core.current && rootState.epoch == state.epoch &&
         root.core.connectionGeneration == update.connectionGeneration &&
         rootState.configRevision == state.configRevision && coreInputsJoined(root, sources.config) &&
-        rootState.canonical == state.canonical && rootState.backend == state.backend && rootState.nativeBoot == state.nativeBoot
+        rootState.sameRootInputs(state)
 }
 
 /** One publication owner; construction, reads and input changes perform no RPC. */

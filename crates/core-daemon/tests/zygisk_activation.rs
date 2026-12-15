@@ -248,12 +248,14 @@ async fn exercise(case: &str) {
     );
     let published = client.current().await.unwrap();
     assert_eq!(
-        published.snapshot.backend.selected, expected.selected,
+        published.snapshot.runtime.native.selected(),
+        expected.selected,
         "{case}: selected is distinct from active"
     );
     let boot = published
         .snapshot
-        .backend
+        .runtime
+        .native
         .boot
         .clone()
         .expect("typed boot status");
@@ -268,7 +270,7 @@ async fn exercise(case: &str) {
         Policy::Published => {
             assert_eq!(boot.zygisk_targets, ZygiskTargets::Published, "{case}");
             assert_eq!(
-                published.snapshot.backend.active, None,
+                published.snapshot.runtime.native.observation.active, None,
                 "{case}: file publication does not prove injection"
             );
             let wire = fs::read_to_string(&policy).unwrap();

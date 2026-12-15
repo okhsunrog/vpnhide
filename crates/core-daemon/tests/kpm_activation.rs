@@ -240,7 +240,7 @@ async fn exercise(case: &str) {
                 .contains(&vpnhide_core_rpc::ConfigPhase::Native)
         );
         assert!(matches!(
-            snapshot.backend.boot.unwrap().outcome,
+            snapshot.runtime.native.boot.unwrap().outcome,
             NativeBootOutcome::LoadFailed { .. }
         ));
         assert!(!root.join("wire").exists());
@@ -291,7 +291,8 @@ async fn exercise(case: &str) {
     assert_eq!(published.snapshot.config_revision, 2, "{case}");
     let boot = published
         .snapshot
-        .backend
+        .runtime
+        .native
         .boot
         .clone()
         .expect("typed boot status");
@@ -354,7 +355,7 @@ async fn exercise(case: &str) {
     }
     if delivers || case == "lost-reply" {
         assert_eq!(
-            published.snapshot.backend.active,
+            published.snapshot.runtime.native.observation.active,
             Some(NativeBackend::Kpm),
             "{case}"
         );

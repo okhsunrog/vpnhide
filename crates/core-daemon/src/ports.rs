@@ -352,13 +352,14 @@ esac
             let env = crate::native_boot::NativeEnv::from_env(Some(root.join("missing"))).unwrap();
             state.install_native_boot(crate::native_boot::NativeBoot::no_backend(env, 12));
             state.publisher.update(|s| {
-                s.backend.observed_freshness = vpnhide_core_rpc::ObservationFreshness::Current;
-                s.backend.installed = vec![vpnhide_core_rpc::NativeBackend::Kpm];
+                s.runtime.native.observation.observed_freshness =
+                    vpnhide_core_rpc::ObservationFreshness::Current;
+                s.runtime.native.observation.installed = vec![vpnhide_core_rpc::NativeBackend::Kpm];
             });
-            let observation = state.snapshot().backend;
+            let observation = state.snapshot().runtime.native.observation;
             let first = reapply_ports(&state, PortsSource::Boot, Some(true));
             assert!(first.is_applied_ok() && first.op.is_none());
-            assert_eq!(state.snapshot().backend, observation);
+            assert_eq!(state.snapshot().runtime.native.observation, observation);
             let initial = state.snapshot().runtime.ports;
             assert!(matches!(initial.ipv4, ApplyState::Applied(_)));
             // netd may have flushed both chains without changing any input.
@@ -616,9 +617,20 @@ fi
         };
         boot.status.live = vec![backend];
         state.install_native_boot(boot);
+        assert_eq!(
+            state
+                .snapshot()
+                .runtime
+                .native
+                .observation
+                .observed_freshness,
+            ObservationFreshness::Never
+        );
+        let observed = crate::backend::detect(&ctl, root);
+        assert_eq!(observed.active, Some(backend));
         state
             .publisher
-            .update(|s| s.backend.observed_freshness = ObservationFreshness::Current);
+            .update(|s| s.runtime.native.observation = observed);
         let mut watch = RuntimeWatch::default();
         let mut tick = || {
             let snapshot = state.snapshot();
@@ -692,6 +704,39 @@ fi
         assert!(matches!(settled.runtime.ports.ipv6, ApplyState::Applied(_)));
         assert_eq!(settled.config_revision, 1);
         assert!(settled.operations.is_empty());
+
+        // Losing the Native observation during the next package change must
+        // not block Ports or require yet another change to recover Native.
+        fs::write(&ctl, STATUS).unwrap();
+        state.publisher.update(|s| {
+            s.runtime.native.observation = vpnhide_core_rpc::NativeObservation {
+                observed_freshness: ObservationFreshness::Unknown,
+                ..Default::default()
+            };
+        });
+        install(10333);
+        fs::write(root.join("next"), "another package update").unwrap();
+        fs::rename(root.join("next"), &signal).unwrap();
+        tick();
+        assert_eq!(
+            state.snapshot().runtime.native.policy,
+            ApplyState::Unavailable(ApplyError::NativeUnavailable)
+        );
+        assert_eq!(fs::read_to_string(&ctl).unwrap(), STATUS);
+        let refreshed = log();
+        assert!(refreshed.iter().all(|rules| rules.contains("10333")));
+        let observed = crate::backend::detect(&ctl, root);
+        state
+            .publisher
+            .update(|s| s.runtime.native.observation = observed);
+        tick();
+        assert!(
+            fs::read_to_string(&ctl)
+                .unwrap()
+                .contains(&format!("{:x}", 10333))
+        );
+        assert_eq!(refreshed, log());
+        assert_eq!(state.config_revision(), 1);
         assert_eq!(fs::read(&journal).unwrap(), original_journal);
         state.shutdown();
     }

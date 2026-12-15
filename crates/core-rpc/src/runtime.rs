@@ -8,9 +8,62 @@ pub struct Runtime {
     pub ports: PortsRuntime,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Independent sources for one Native runtime. Observation never changes
+/// the selected family. Applied identity comes only from the current policy.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeRuntime {
+    pub boot: Option<crate::NativeBootStatus>,
+    pub observation: crate::NativeObservation,
+    pub attempts: Vec<crate::NativeAttemptView>,
     pub policy: ApplyState<NativePolicyId>,
+    pub delivery: Option<crate::NativeDeliveryView>,
+    pub zygisk_lifecycle: Option<crate::ZygiskLifecycle>,
+    pub zygisk_revocation: Option<crate::ZygiskRevocationStatus>,
+}
+
+impl crate::NativeObservation {
+    pub fn current(&self) -> Option<crate::NativeBackend> {
+        (self.observed_freshness == crate::ObservationFreshness::Current && !self.runtime_conflict)
+            .then_some(self.active)
+            .flatten()
+    }
+}
+
+impl NativeRuntime {
+    pub fn selected(&self) -> Option<crate::NativeBackend> {
+        use crate::NativeBootOutcome::*;
+        match &self.boot.as_ref()?.outcome {
+            Selected { backend, .. }
+            | DeliveryFailed { backend, .. }
+            | CapacityExceeded { backend, .. } => Some(*backend),
+            Conflict { .. }
+            | AwaitingAuthentication { .. }
+            | KpmUnverifiable { .. }
+            | KpmIncompatible { .. }
+            | UnsupportedKernel { .. }
+            | MissingArtifact { .. }
+            | LoadFailed { .. }
+            | ForeignOwner { .. }
+            | NoBackend
+            | Unknown { .. } => None,
+        }
+    }
+
+    pub fn applied(&self) -> Option<crate::NativeBackend> {
+        match self.policy {
+            ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
+                if Some(id.backend) == self.selected() && !self.observation.runtime_conflict =>
+            {
+                Some(id.backend)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn invalidate(&mut self, policy: ApplyState<NativePolicyId>) {
+        self.policy = policy;
+        self.delivery = None;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

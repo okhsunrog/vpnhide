@@ -219,7 +219,7 @@ pub(super) fn ready(runtime: &tokio::runtime::Runtime, paths: &ReplacementPaths)
                         && state.storage_fault.is_none()
                         && !state.mutation_held
                         && state.config.is_some()
-                        && state.backend.applied == Some(NativeBackend::Builtin)
+                        && state.runtime.native.applied() == Some(NativeBackend::Builtin)
                 })
             })
     })

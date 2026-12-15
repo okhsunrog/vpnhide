@@ -15,7 +15,7 @@ use std::path::Path;
 
 use vpnhide_activator::{BUILTIN_BACKEND_ID, CoreKpm, KMOD_BACKEND_ID, KpmRuntimeObservation};
 use vpnhide_core_rpc::{
-    NativeBackend, NativeBackendStatus, NativeRuntimeStatus, ObservationFreshness,
+    NativeBackend, NativeObservation, NativeRuntimeStatus, ObservationFreshness,
 };
 
 /// The production module root; each backend installs a directory (or artifact) under it.
@@ -35,7 +35,7 @@ pub fn kpm_lock_from_env() -> Option<std::path::PathBuf> {
 }
 
 pub struct BackendObservation {
-    pub status: NativeBackendStatus,
+    pub status: NativeObservation,
     /// Fresh evidence that at least one of the two runtime sources is absent.
     pub(crate) conflict_excluded: bool,
 }
@@ -47,7 +47,7 @@ pub fn detect_managed(ctl: &Path, modules: &Path, kpm_lock: Option<&Path>) -> Ba
 }
 
 fn combine_runtime(
-    mut kernel: NativeBackendStatus,
+    mut kernel: NativeObservation,
     kpm: Option<KpmRuntimeObservation>,
 ) -> BackendObservation {
     use KpmRuntimeObservation::{Absent, Present, Unknown};
@@ -87,7 +87,7 @@ fn combine_runtime(
     }
 }
 
-pub(crate) fn mark_runtime_conflict(status: &mut NativeBackendStatus) {
+pub(crate) fn mark_runtime_conflict(status: &mut NativeObservation) {
     status.runtime_conflict = true;
     set_runtime_observation(status, Err("conflicting kernel and KPM identities".into()));
 }
@@ -124,7 +124,7 @@ fn observe_kernel(ctl: &Path) -> Result<Option<NativeBackend>, String> {
     observe_kernel_status(ctl).map(|status| status.map(|status| status.backend))
 }
 fn set_runtime_observation(
-    target: &mut NativeBackendStatus,
+    target: &mut NativeObservation,
     observation: Result<Option<NativeRuntimeStatus>, String>,
 ) {
     match observation {
@@ -181,7 +181,7 @@ pub fn kernel_backend_from_id(id: u32) -> Option<NativeBackend> {
 
 /// Observe the native backend: the live kernel family from `ctl_path` (read-only) and every
 /// backend whose module is present under `modules_root`.
-pub fn detect(ctl_path: &Path, modules_root: &Path) -> NativeBackendStatus {
+pub fn detect(ctl_path: &Path, modules_root: &Path) -> NativeObservation {
     // One complete status read owns both identity and hook-installation telemetry.
     let observed = observe_kernel_status(ctl_path);
     // Installed: module directories present. In ConfigPhase/enum order for a stable list.
@@ -195,7 +195,7 @@ pub fn detect(ctl_path: &Path, modules_root: &Path) -> NativeBackendStatus {
     .filter(|&b| modules_root.join(module_dir(b)).exists())
     .collect();
 
-    let mut status = NativeBackendStatus {
+    let mut status = NativeObservation {
         installed,
         ..Default::default()
     };
@@ -238,12 +238,18 @@ mod tests {
             assert_eq!(observed.status.active, None);
             assert_eq!(observed.status.runtime_status, None);
             let mut snapshot = vpnhide_core_rpc::StateSnapshot {
-                backend: observed.status,
+                runtime: vpnhide_core_rpc::Runtime {
+                    native: vpnhide_core_rpc::NativeRuntime {
+                        observation: observed.status,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             crate::native_status::refresh(&mut snapshot);
             assert_eq!(
-                snapshot.native_view.setup,
+                snapshot.native_view().setup,
                 vpnhide_core_rpc::NativeSetupHealth::RuntimeConflict
             );
         }

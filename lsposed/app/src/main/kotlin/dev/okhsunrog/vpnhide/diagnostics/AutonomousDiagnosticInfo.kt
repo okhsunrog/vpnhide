@@ -376,12 +376,13 @@ internal fun AutonomousDiagnosticSnapshot.toDiagnosticInfo(): AutonomousDiagnost
         rootSnapshot?.core?.connectionGeneration,
         rootSnapshot?.core?.state?.configRevision,
         sources.core.state
-            ?.backend
+            ?.nativeStatus
             ?.selected
+            ?.backend
             ?.name
             ?.lowercase(Locale.ROOT),
         sources.core.state
-            ?.backend
+            ?.nativeStatus
             ?.applied
             ?.name
             ?.lowercase(Locale.ROOT),

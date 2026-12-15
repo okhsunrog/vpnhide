@@ -105,6 +105,8 @@ pub fn refusal(state: &StateSnapshot, action: RecoveryAction) -> Option<&'static
         ) || (action == RecoveryAction::Repair
             && !state.held_resources.contains(&ConfigPhase::Persist)
             && !state
+                .runtime
+                .native
                 .zygisk_revocation
                 .as_ref()
                 .is_some_and(|r| r.pending())))
@@ -166,7 +168,7 @@ mod tests {
             Some("config_missing")
         );
         for state in [S::Running, S::Unknown, S::Confirmed] {
-            snapshot.zygisk_revocation = Some(ZygiskRevocationStatus {
+            snapshot.runtime.native.zygisk_revocation = Some(ZygiskRevocationStatus {
                 operation: Some(43),
                 current_boot: "boot".into(),
                 authorization: ZygiskAuthorizationRef {

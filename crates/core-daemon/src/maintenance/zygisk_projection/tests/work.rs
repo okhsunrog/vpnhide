@@ -700,7 +700,7 @@ fn recovery_admission_matches_unresolved_manager_after_restart() {
                 .contains_key(vpnhide_migration_policy::APP_PACKAGE)
         );
         assert!(snapshot.held_resources.contains(&ConfigPhase::Maintenance));
-        assert_eq!(snapshot.backend.applied, None);
+        assert_eq!(snapshot.runtime.native.applied(), None);
         assert_eq!(dispatched(root.path()), 1);
         assert_eq!(owner.restart().zygisk_projection, Some(work));
         state.shutdown();

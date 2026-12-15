@@ -240,7 +240,7 @@ async fn repair_of_an_over_capacity_config_reports_it_and_writes_nothing() {
     assert!(snapshot.operations.is_empty());
     assert_eq!(snapshot.config_revision, revision);
     assert_eq!(fs::read_to_string(&h.ctl).unwrap(), BUILTIN_STATUS);
-    let boot = snapshot.backend.boot.unwrap();
+    let boot = snapshot.runtime.native.boot.unwrap();
     let NativeBootOutcome::CapacityExceeded { backend, report } = boot.outcome else {
         panic!("expected CapacityExceeded, got {:?}", boot.outcome);
     };

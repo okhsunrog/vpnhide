@@ -97,7 +97,7 @@ impl CoreState {
             .expect("config mutex")
             .edits
             .check(base, snapshot.config_revision, &edit)?;
-        let wait_for_startup = snapshot.backend.selected.is_none();
+        let wait_for_startup = snapshot.runtime.native.selected().is_none();
         let cause = if boot || wait_for_startup || snapshot.maintenance_guard.blocks_runtime() {
             Reconcile::PersistOnly(&edit)
         } else {
@@ -185,7 +185,7 @@ impl CoreState {
         };
         // The APK may open while boot waits for PM/loader readiness. Preparing
         // its managed role must not start an independent activation path.
-        let persist_only = persist_only || self.snapshot().backend.selected.is_none();
+        let persist_only = persist_only || self.snapshot().runtime.native.selected().is_none();
         self.execute_durable(
             op,
             base,

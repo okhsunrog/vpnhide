@@ -165,12 +165,10 @@ class AutonomousDiagnosticSnapshotTest {
                 state =
                     initial.state?.copy(
                         revision = 2,
-                        backend =
-                            dev.okhsunrog.vpnhide.CoreBackendView(
-                                current = true,
-                                selected = dev.okhsunrog.vpnhide.NativeBackendId.Kmod,
-                                applied = dev.okhsunrog.vpnhide.NativeBackendId.Kmod,
-                            ),
+                        nativeStatus =
+                            dev.okhsunrog.vpnhide
+                                .sampleNativeStatus(dev.okhsunrog.vpnhide.NativeBackendId.Kmod)
+                                .model,
                     ),
                 sequence = 4,
             )

@@ -777,7 +777,7 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         let publication = client.state_since(0, 0).await.unwrap();
         assert!(publication.snapshot.config.is_none());
         assert_eq!(publication.snapshot.config_revision, 9);
-        assert_eq!(publication.snapshot.backend.applied, None);
+        assert_eq!(publication.snapshot.runtime.native.applied(), None);
         assert_eq!(
             publication.snapshot.runtime.native.policy,
             vpnhide_core_rpc::ApplyState::Unknown
@@ -785,6 +785,8 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         assert!(
             publication
                 .snapshot
+                .runtime
+                .native
                 .zygisk_revocation
                 .as_ref()
                 .is_some_and(|r| !r.pending())

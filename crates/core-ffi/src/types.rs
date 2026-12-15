@@ -402,60 +402,6 @@ impl From<CoreNativeBackend> for rpc::NativeBackend {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CoreNativeBackendStatus {
-    pub runtime_conflict: bool,
-    pub observed_freshness: CoreObservationFreshness,
-    pub runtime_status: Option<crate::CoreNativeRuntimeStatus>,
-    pub observation_error: Option<String>,
-    pub kpm_observation_error: Option<String>,
-    pub selected: Option<CoreNativeBackend>,
-    pub applied: Option<CoreNativeBackend>,
-    pub active: Option<CoreNativeBackend>,
-    pub installed: Vec<CoreNativeBackend>,
-    pub boot: Option<CoreNativeBootStatus>,
-}
-impl From<rpc::NativeBackendStatus> for CoreNativeBackendStatus {
-    fn from(value: rpc::NativeBackendStatus) -> Self {
-        Self {
-            runtime_conflict: value.runtime_conflict,
-            observed_freshness: value.observed_freshness.into(),
-            runtime_status: value.runtime_status.map(Into::into),
-            observation_error: value.observation_error,
-            kpm_observation_error: value.kpm_observation_error,
-            selected: value.selected.map(|value| value.into()),
-            applied: value.applied.map(|value| value.into()),
-            active: value.active.map(|value| value.into()),
-            installed: value
-                .installed
-                .into_iter()
-                .map(|value| value.into())
-                .collect(),
-            boot: value.boot.map(|value| value.into()),
-        }
-    }
-}
-impl From<CoreNativeBackendStatus> for rpc::NativeBackendStatus {
-    fn from(value: CoreNativeBackendStatus) -> Self {
-        Self {
-            runtime_conflict: value.runtime_conflict,
-            observed_freshness: value.observed_freshness.into(),
-            runtime_status: value.runtime_status.map(Into::into),
-            observation_error: value.observation_error,
-            kpm_observation_error: value.kpm_observation_error,
-            selected: value.selected.map(|value| value.into()),
-            applied: value.applied.map(|value| value.into()),
-            active: value.active.map(|value| value.into()),
-            installed: value
-                .installed
-                .into_iter()
-                .map(|value| value.into())
-                .collect(),
-            boot: value.boot.map(|value| value.into()),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreSelectionMode {
     Adopted,
