@@ -148,8 +148,9 @@ pub enum CoreCommand {
         base: BaseRef,
         request: CoreReplacementRequest,
     },
-    /// Explicit repair has no configuration payload. Field edits use SaveRequest.
-    Repair {
+    /// Explicit recovery of a held effect, startup attempt or grant. Ordinary
+    /// reapplication goes through reconcile_policy without an operation ID.
+    RecoverActivation {
         base: BaseRef,
     },
     SetSuperkey {
@@ -170,9 +171,9 @@ pub enum CoreCommand {
         mode: LegacyImportMode,
     },
     CleanupLegacy,
-    /// Prepare the managed diagnostic target against fresh Core state. Legacy
-    /// sources, when needed for first bootstrap, are read and preserved by Core.
-    PrepareSelfTargets {
+    /// Import legacy settings during managed-target preparation. Core reads
+    /// and preserves the sources. A fresh setup uses reconcile_policy.
+    ImportLegacyTargets {
         base: BaseRef,
     },
     FullReset,
@@ -660,6 +661,9 @@ pub trait VpnhideCore {
 
     /// Commit ordinary field intent once and return the settlement directly.
     async fn save(request: SaveRequest) -> Result<SaveResult, SaveError>;
+    /// Reapply current policy or prepare the managed target. This never
+    /// retries or starts an unresolved maintenance operation.
+    async fn reconcile_policy(request: ReconcileRequest) -> Result<ReconcileOutcome, SaveError>;
     /// After transport loss, wait behind admitted work and read current state.
     async fn writer_barrier() -> Result<(), SubmitError>;
 
@@ -1336,7 +1340,7 @@ mod tests {
         fn command_and_lease_arguments_and_results() {
             let base = BaseRef { revision: 7 };
             for command in [
-                CoreCommand::Repair { base },
+                CoreCommand::RecoverActivation { base },
                 CoreCommand::SetSuperkey {
                     base,
                     remember: false,
@@ -1361,7 +1365,7 @@ mod tests {
                     mode: LegacyImportMode::Bootstrap,
                 },
                 CoreCommand::CleanupLegacy,
-                CoreCommand::PrepareSelfTargets { base },
+                CoreCommand::ImportLegacyTargets { base },
                 CoreCommand::FullReset,
             ] {
                 assert_eq!(survives("CoreCommand", &command), command);

@@ -4,8 +4,9 @@ import dev.okhsunrog.vpnhide.core.CoreRootEffect
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import uniffi.vpnhide_core_ffi.CoreCommand
+import uniffi.vpnhide_core_ffi.CoreReconcileAction
 
-class CoreCommandDataTest {
+class CoreWriteTest {
     @Test
     fun `startup requests Core preparation without supplying a canonical replacement`() {
         val mutation =
@@ -16,7 +17,7 @@ class CoreCommandDataTest {
                 coupledEffects = listOf(CoreRootEffect.PrepareSelfTargets),
             )
         val prepared = prepareConfigIntent(RootCanonicalRead.Missing, mutation) as ConfigIntentPreparation.Prepared
-        assertEquals(CoreCommand.PrepareSelfTargets(0u), coreCommand(0, mutation, prepared.intent))
+        assertEquals(CoreWrite.Reconcile(CoreReconcileAction.PREPARE_SELF_TARGETS), coreWrite(0, mutation, prepared.intent))
         assertEquals(setOf("apps", "settings", "debug", "debugSwitch"), mutation.writes.map { it.segments.single() }.toSet())
     }
 
@@ -25,7 +26,7 @@ class CoreCommandDataTest {
         val config = CanonicalConfig(apps = mapOf("app" to CanonicalApp(java = true)))
         val mutation = CanonicalMutation(listOf(CanonicalEdit.Replace(config)), coupledEffects = listOf(CoreRootEffect.DeleteLegacyConfig))
         val prepared = prepareConfigIntent(RootCanonicalRead.Available(CanonicalConfig()), mutation) as ConfigIntentPreparation.Prepared
-        assertEquals(CoreCommand.Import(7u, config.toCore(), true), coreCommand(7, mutation, prepared.intent))
+        assertEquals(CoreWrite.Durable(CoreCommand.Import(7u, config.toCore(), true)), coreWrite(7, mutation, prepared.intent))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -36,7 +37,7 @@ class CoreCommandDataTest {
                 coupledEffects = listOf(CoreRootEffect.SetSuperkey("private")),
             )
         val prepared = prepareConfigIntent(RootCanonicalRead.Available(CanonicalConfig()), mutation) as ConfigIntentPreparation.Prepared
-        coreCommand(7, mutation, prepared.intent)
+        coreWrite(7, mutation, prepared.intent)
     }
 
     @Test
@@ -53,6 +54,6 @@ class CoreCommandDataTest {
         val prepared = prepareConfigIntent(RootCanonicalRead.Available(config), mutation) as ConfigIntentPreparation.Prepared
         assertEquals(config, prepared.intent.candidate)
         assertEquals(emptyList<CanonicalEdit>(), prepared.intent.edits)
-        assertEquals(CoreCommand.StageBackendChoice(7u, choice), coreCommand(7, mutation, prepared.intent))
+        assertEquals(CoreWrite.Durable(CoreCommand.StageBackendChoice(7u, choice)), coreWrite(7, mutation, prepared.intent))
     }
 }

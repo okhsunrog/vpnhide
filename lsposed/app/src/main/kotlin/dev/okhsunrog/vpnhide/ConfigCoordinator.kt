@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreApplyState
 import uniffi.vpnhide_core_ffi.CoreException
+import uniffi.vpnhide_core_ffi.CoreReconcileAction
+import uniffi.vpnhide_core_ffi.CoreReconcileReply
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 private data class ConfigIntentRequest(
@@ -71,7 +73,7 @@ private sealed interface ConfigIntentMessage {
 
 /**
  * Owns app intents, drafts and completion waiters. Core owns phase execution, admission and
- * recovery. A queued intent becomes one typed core command; cancelling a waiter cannot cancel it.
+ * recovery. Cancelling a waiter cannot cancel a request already admitted by Core.
  */
 internal class ConfigCoordinator(
     private val prepareCore: () -> CoreSessionClient?,
@@ -79,7 +81,6 @@ internal class ConfigCoordinator(
     private val confirmed: (CanonicalConfig) -> Unit = {},
     refresh: suspend () -> Unit = {},
     private val invalidateObservations: () -> Unit = {},
-    private val observer: ConfigOperationObserver = ConfigOperationObserver.None,
     private val newOperationId: () -> Long = CoreOperationIds::next,
 ) {
     private val messages = Channel<ConfigIntentMessage>(Channel.UNLIMITED)
@@ -234,7 +235,6 @@ internal class ConfigCoordinator(
             return
         }
         queue.addLast(request)
-        observer.accepted(request.id, spec(request))
         publish()
         startNext()
     }
@@ -265,7 +265,6 @@ internal class ConfigCoordinator(
         }
         request.writes = preparation.intent.writes
         request.conflicts = conflicts(request)
-        observer.prepared(request.id, spec(request))
         if (request.conflicts.isNotEmpty()) {
             finished(ConfigIntentMessage.Finished(request, ConfigIntentOutcome(failure = TransitionFailure.UiEditConflict)))
             return
@@ -284,35 +283,48 @@ internal class ConfigCoordinator(
         intent: PreparedConfigIntent,
     ): ConfigIntentOutcome {
         val session = requireNotNull(client)
-        val command = coreCommand(state.configRevision, request.mutation, intent)
-        if (command == null) {
-            if (intent.edits.isEmpty()) return ConfigIntentOutcome()
-            observer.dispatched(request.id, ConfigPhase.Persist)
-            return saveFields(session, state, intent)
-        }
+        val command =
+            try {
+                when (val write = coreWrite(state.configRevision, request.mutation, intent)) {
+                    CoreWrite.Fields -> {
+                        if (intent.edits.isEmpty()) return ConfigIntentOutcome()
+                        return directOutcome(session.save(state, intent.edits.map(::coreFieldEdit)), persisted = true)
+                    }
+
+                    is CoreWrite.Reconcile -> {
+                        when (val reply = session.reconcile(state, write.action)) {
+                            is CoreReconcileReply.Complete -> {
+                                return directOutcome(reply.result, persisted = write.action == CoreReconcileAction.PREPARE_SELF_TARGETS)
+                            }
+
+                            is CoreReconcileReply.RecoveryRequired -> {
+                                reply.command
+                            }
+                        }
+                    }
+
+                    is CoreWrite.Durable -> {
+                        write.command
+                    }
+                }
+            } catch (_: CoreException) {
+                // A missing response cannot authorize a recovery command.
+                return ConfigIntentOutcome(failure = TransitionFailure.ApplicationUnknown)
+            }
         // Only specialized commands have durable identities.
         val operation =
             runCatching { session.allocateOperationId() }.getOrElse {
                 return ConfigIntentOutcome(failure = TransitionFailure.ReadFailed)
             }
-        observer.dispatched(request.id, if (request.mutation.removesCanonical) ConfigPhase.Cleanup else ConfigPhase.Persist)
         val reply = runCatching { session.submit(operation, command) }.getOrDefault(CoreReply.Uncertain)
         return commandOutcome(operation, reply)
     }
 
-    private suspend fun saveFields(
-        session: CoreSessionClient,
-        state: CoreStateView,
-        intent: PreparedConfigIntent,
-    ): ConfigIntentOutcome {
-        val reply =
-            try {
-                session.save(state, intent.edits.map(::coreFieldEdit))
-            } catch (_: CoreException) {
-                // No operation ID exists. The next read must go through the writer.
-                return ConfigIntentOutcome(failure = TransitionFailure.ApplicationUnknown)
-            }
-        return when (reply) {
+    private fun directOutcome(
+        reply: CoreSaveReply,
+        persisted: Boolean,
+    ): ConfigIntentOutcome =
+        when (reply) {
             is CoreSaveReply.Saved -> {
                 val delivery = listOfNotNull(reply.native, reply.ports?.ipv4, reply.ports?.ipv6)
                 val failure =
@@ -335,7 +347,8 @@ internal class ConfigCoordinator(
                             null
                         }
                     }
-                ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed), failure, save = reply)
+                val phases = if (persisted) mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed) else emptyMap()
+                ConfigIntentOutcome(phases, failure, save = reply)
             }
 
             is CoreSaveReply.Refused -> {
@@ -350,7 +363,6 @@ internal class ConfigCoordinator(
                 ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.Unknown), TransitionFailure.ApplicationUnknown)
             }
         }
-    }
 
     private fun refused(reply: CoreReply.Refused) =
         ConfigIntentOutcome(
@@ -494,10 +506,7 @@ internal class ConfigCoordinator(
         message: ConfigIntentMessage.Finished,
         result: ConfigOperationResult,
     ) {
-        if (message.recovery) {
-            observer.recovered(result)
-        } else {
-            observer.settled(result)
+        if (!message.recovery) {
             request.completion.complete(
                 CanonicalWriteResult(
                     if (result.failure ==
@@ -519,7 +528,6 @@ internal class ConfigCoordinator(
         while (queue.isNotEmpty()) {
             val pending = queue.removeFirst()
             val paused = ConfigOperationResult(pending.id, emptyMap(), TransitionFailure.MutationPaused)
-            observer.settled(paused)
             pending.completion.complete(CanonicalWriteResult(-1, "MutationPaused", paused))
         }
     }
@@ -567,14 +575,6 @@ internal class ConfigCoordinator(
         } else {
             emptySet()
         }
-
-    private fun spec(request: ConfigIntentRequest): ConfigOperationSpec =
-        ConfigOperationSpec(
-            request.mutation.source,
-            request.writes,
-            protectsDrafts = request.mutation.protectsDrafts,
-            removesCanonical = request.mutation.removesCanonical,
-        )
 
     private fun updateFromReply(
         @Suppress("UNUSED_PARAMETER") reply: CoreReply,

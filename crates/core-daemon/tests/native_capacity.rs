@@ -8,14 +8,15 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::time::Duration;
 
 use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::config_file;
-use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
-    AppConfig, BaseRef, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome, NativeRole,
-    OperationId, PhaseOutcome, SubmitError,
+    AppConfig, BaseRef, CanonicalConfig, NativeBackend, NativeBootOutcome, NativeRole, OperationId,
+    SubmitError,
+};
+use vpnhide_core_rpc::{
+    ApplyError, ApplyState, ReconcileAction, ReconcileOutcome, ReconcileRequest,
 };
 
 const CAPACITY: usize = 160;
@@ -222,42 +223,24 @@ async fn repair_of_an_over_capacity_config_reports_it_and_writes_nothing() {
     let h = start(&config_with(installed), installed).await;
     let revision = h.client.current().await.unwrap().snapshot.config_revision;
 
-    h.client
-        .submit_command(
-            OperationId(1),
-            CoreCommand::Repair {
-                base: BaseRef { revision },
-            },
-        )
-        .await
-        .unwrap()
-        .unwrap();
-    let record = common::settled(&h.client, OperationId(1)).await;
-    assert_eq!(record.settled, Some(PhaseOutcome::FailedKnown));
-    let native = record
-        .phases
-        .iter()
-        .find(|p| p.phase == ConfigPhase::Native)
-        .unwrap();
-    assert_eq!(native.outcome, PhaseOutcome::FailedKnown);
+    let request = ReconcileRequest {
+        epoch: h.client.hello().await.unwrap(),
+        base: BaseRef { revision },
+        action: ReconcileAction::Repair,
+    };
+    let reply = h.client.reconcile_policy(request).await.unwrap().unwrap();
+    let ReconcileOutcome::Complete(result) = reply else {
+        panic!("capacity failure must not allocate an operation")
+    };
+    assert_eq!(
+        result.native,
+        Some(ApplyState::Failed(ApplyError::NativeCapacityExceeded))
+    );
+    let snapshot = h.client.current().await.unwrap().snapshot;
+    assert!(snapshot.operations.is_empty());
+    assert_eq!(snapshot.config_revision, revision);
     assert_eq!(fs::read_to_string(&h.ctl).unwrap(), BUILTIN_STATUS);
-
-    // The durable receipt can be read before the separate native read-model
-    // publication completes. Require the typed refusal, not incidental timing
-    // between two RPCs. Never retry the mutation or accept another outcome.
-    let boot = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(boot) = h.client.current().await.unwrap().snapshot.backend.boot
-                && matches!(&boot.outcome, NativeBootOutcome::CapacityExceeded { .. })
-            {
-                break boot;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("capacity refusal published after terminal receipt");
-    assert_eq!(fs::read_to_string(&h.ctl).unwrap(), BUILTIN_STATUS);
+    let boot = snapshot.backend.boot.unwrap();
     let NativeBootOutcome::CapacityExceeded { backend, report } = boot.outcome else {
         panic!("expected CapacityExceeded, got {:?}", boot.outcome);
     };
@@ -323,7 +306,7 @@ async fn save_cannot_overflow_retained_desired_family_even_when_current_wire_fit
         .client
         .submit_command(
             OperationId(2),
-            CoreCommand::Import {
+            vpnhide_core_rpc::CoreCommand::Import {
                 base: BaseRef {
                     revision: before.config_revision,
                 },
@@ -347,4 +330,58 @@ async fn save_cannot_overflow_retained_desired_family_even_when_current_wire_fit
         h.client.current().await.unwrap().snapshot.config_revision,
         before.config_revision
     );
+}
+
+#[tokio::test]
+async fn explicit_repair_reapplies_the_same_policy_without_touching_storage() {
+    let h = start(&config_with(2), 2).await;
+    let initial = h.client.current().await.unwrap();
+    let request = ReconcileRequest {
+        epoch: initial.epoch,
+        base: BaseRef {
+            revision: initial.snapshot.config_revision,
+        },
+        action: ReconcileAction::Repair,
+    };
+    let journal = h.config_path.with_file_name("core_operations.json");
+    let stored = fs::read(&journal).unwrap();
+    let original = fs::read(&h.config_path).unwrap();
+    for _ in 0..2 {
+        fs::write(&h.ctl, BUILTIN_STATUS).unwrap();
+        let reply = h.client.reconcile_policy(request).await.unwrap().unwrap();
+        let ReconcileOutcome::Complete(result) = reply else {
+            panic!("unexpected handoff")
+        };
+        assert!(
+            matches!(result.native, Some(ApplyState::Applied(id)) if id.backend == NativeBackend::Builtin)
+        );
+        assert_eq!(result.revision, request.base.revision);
+        assert!(
+            fs::read_to_string(&h.ctl)
+                .unwrap()
+                .starts_with("vpnhide 2 config")
+        );
+        assert!(
+            h.client
+                .current()
+                .await
+                .unwrap()
+                .snapshot
+                .operations
+                .is_empty()
+        );
+        assert_eq!(fs::read(&h.config_path).unwrap(), original);
+        assert_eq!(fs::read(&journal).unwrap(), stored);
+    }
+    assert!(matches!(
+        h.client
+            .submit_command(
+                OperationId(1),
+                vpnhide_core_rpc::CoreCommand::RecoverActivation { base: request.base }
+            )
+            .await
+            .unwrap(),
+        Err(SubmitError::Rejected { .. })
+    ));
+    assert_eq!(fs::read(&journal).unwrap(), stored);
 }

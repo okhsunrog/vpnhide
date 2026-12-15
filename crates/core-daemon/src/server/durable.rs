@@ -5,9 +5,9 @@ use journal::CommandIntent;
 use vpnhide_core_rpc::{ConfigToggle, LegacyImportMode};
 
 pub(super) enum DurableAction {
-    Repair,
+    RecoverActivation,
     AuthorizeNative,
-    PrepareSelfTargets {
+    ImportLegacyTargets {
         edit: ConfigEdit,
         persist_only: bool,
     },
@@ -43,8 +43,10 @@ impl DurableAction {
     /// how pre-cutover Repair and capture records are recognized.
     pub(super) fn intent(&self) -> CommandIntent {
         match self {
-            Self::Repair | Self::AuthorizeNative | Self::Capture { .. } => CommandIntent::Edit,
-            Self::PrepareSelfTargets { .. } => CommandIntent::PrepareSelfTargets,
+            Self::RecoverActivation | Self::AuthorizeNative | Self::Capture { .. } => {
+                CommandIntent::Edit
+            }
+            Self::ImportLegacyTargets { .. } => CommandIntent::PrepareSelfTargets,
             Self::SetSuperkey { remember, .. } => CommandIntent::SetSuperkey {
                 remember: *remember,
             },
@@ -60,7 +62,7 @@ impl DurableAction {
 
     pub(super) fn take_edit(&mut self) -> ConfigEdit {
         match self {
-            Self::Repair | Self::AuthorizeNative | Self::CleanupLegacy => {
+            Self::RecoverActivation | Self::AuthorizeNative | Self::CleanupLegacy => {
                 ConfigEdit::RepairActivation
             }
             Self::Capture { enabled, .. } => ConfigEdit::Toggle {
@@ -71,7 +73,7 @@ impl DurableAction {
                 field: ConfigToggle::RememberSuperkey,
                 enabled: matches!(self, Self::SetSuperkey { remember: true, .. }),
             },
-            Self::PrepareSelfTargets { edit, .. } => {
+            Self::ImportLegacyTargets { edit, .. } => {
                 std::mem::replace(edit, ConfigEdit::RepairActivation)
             }
             Self::Import { config, .. } | Self::MigrateLegacy { config, .. } => {
@@ -101,9 +103,9 @@ impl DurableAction {
             | Self::MigrateLegacy { .. }
             | Self::CleanupLegacy => Some((ConfigPhase::Cleanup, RootEffect::DeleteLegacyConfig)),
             Self::FullReset => Some((ConfigPhase::Cleanup, RootEffect::FullReset)),
-            Self::Repair
+            Self::RecoverActivation
             | Self::AuthorizeNative
-            | Self::PrepareSelfTargets { .. }
+            | Self::ImportLegacyTargets { .. }
             | Self::Capture { .. }
             | Self::Import {
                 cleanup_legacy: false,
@@ -129,12 +131,12 @@ impl DurableAction {
         match self {
             Self::CleanupLegacy => vec![Cleanup],
             Self::AuthorizeNative => vec![Native],
-            Self::Repair => (readback || (!native && !ports))
+            Self::RecoverActivation => (readback || (!native && !ports))
                 .then_some(Persist)
                 .into_iter()
                 .chain(targets())
                 .collect(),
-            Self::PrepareSelfTargets {
+            Self::ImportLegacyTargets {
                 persist_only: true, ..
             } => vec![Persist],
             Self::Capture {
@@ -158,7 +160,7 @@ impl DurableAction {
                 change: CaptureChange::Restore,
                 ..
             }
-            | Self::PrepareSelfTargets {
+            | Self::ImportLegacyTargets {
                 persist_only: false,
                 ..
             }
@@ -191,7 +193,7 @@ mod tests {
 
     #[test]
     fn explicit_repair_and_automatic_delivery_have_different_reach() {
-        let repair = DurableAction::Repair;
+        let repair = DurableAction::RecoverActivation;
         assert_eq!(repair.phases(false, true, false, false), [Ports]);
         assert_eq!(repair.phases(true, true, false, false), [Native, Ports]);
         assert_eq!(
@@ -231,7 +233,7 @@ mod tests {
 
     #[test]
     fn preparation_and_capture_do_not_gain_unrequested_effects() {
-        let prepare = DurableAction::PrepareSelfTargets {
+        let prepare = DurableAction::ImportLegacyTargets {
             edit: ConfigEdit::Batch { edits: vec![] },
             persist_only: true,
         };

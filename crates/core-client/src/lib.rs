@@ -186,6 +186,10 @@ impl CoreClient {
         save(request: SaveRequest) -> Result<SaveResult, SaveError>,
         CALL_DEADLINE
     );
+    call!(
+        reconcile_policy(request: ReconcileRequest) -> Result<ReconcileOutcome, SaveError>,
+        CALL_DEADLINE
+    );
     call!(writer_barrier() -> Result<(), SubmitError>, CALL_DEADLINE);
     call!(allocate_operation_id() -> Result<OperationId, SubmitError>, CALL_DEADLINE);
     call!(

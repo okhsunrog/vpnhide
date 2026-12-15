@@ -45,7 +45,7 @@ fn repair(state: &CoreState) -> OperationId {
         revision: state.config_revision(),
     };
     state
-        .submit_command(op, CoreCommand::Repair { base })
+        .submit_command(op, CoreCommand::RecoverActivation { base })
         .unwrap();
     op
 }
@@ -310,7 +310,7 @@ fn expired_unknown_receipts_keep_bounded_holds_and_never_prevent_explicit_repair
     assert_eq!(
         state.submit_command(
             OperationId(1),
-            CoreCommand::Repair {
+            CoreCommand::RecoverActivation {
                 base: BaseRef { revision: 1 }
             }
         ),
@@ -730,7 +730,7 @@ fn reader_and_receipts_remain_available_while_the_bounded_writer_is_busy() {
     assert_eq!(
         state.engine.submit(
             OperationId(1),
-            CoreCommand::Repair {
+            CoreCommand::RecoverActivation {
                 base: BaseRef { revision: 0 }
             },
             crate::command_engine::AdmissionTicket::new(
@@ -1185,6 +1185,30 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
     );
     assert!(state.has_unknown_hold());
     assert!(state.snapshot().config.unwrap().debug);
+    let before = fs::read(root.path().join("operations.json")).unwrap();
+    let request = vpnhide_core_rpc::ReconcileRequest {
+        epoch: 2,
+        base: BaseRef {
+            revision: state.config_revision(),
+        },
+        action: vpnhide_core_rpc::ReconcileAction::Repair,
+    };
+    let run = || {
+        state.reconcile_requested(
+            request,
+            std::time::Instant::now() + vpnhide_core_rpc::CALL_DEADLINE,
+            CancellationToken::new(),
+        )
+    };
+    assert_eq!(
+        run(),
+        Ok(vpnhide_core_rpc::ReconcileOutcome::RecoveryRequired)
+    );
+    assert_eq!(
+        fs::read(root.path().join("operations.json")).unwrap(),
+        before
+    );
+    assert!(state.has_unknown_hold());
     let repair = repair(&state);
     assert_eq!(
         state.get_operation_record(OperationId(1)),
@@ -1192,7 +1216,12 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
     );
     assert!(!state.has_unknown_hold());
     assert!(state.snapshot().held_resources.is_empty());
+    assert!(matches!(
+        run(),
+        Ok(vpnhide_core_rpc::ReconcileOutcome::Complete(_))
+    ));
     let disk = journal::read(&root.path().join("operations.json")).unwrap();
+    assert_eq!(disk.issued_through, repair.0);
     assert_eq!(
         disk.get(OperationId(1)).unwrap().superseded_by,
         Some(repair)
@@ -2115,7 +2144,7 @@ fn missing_config_repair_revokes_only_exact_pending_grant_and_preserves_other_ho
     state
         .submit_command(
             op,
-            CoreCommand::Repair {
+            CoreCommand::RecoverActivation {
                 base: BaseRef { revision: 17 },
             },
         )
@@ -2150,7 +2179,7 @@ fn missing_config_revocation_repair_recovers_a_durable_completion_without_new_po
             state.execute_durable(
                 op,
                 BaseRef { revision: 7 },
-                DurableAction::Repair,
+                DurableAction::RecoverActivation,
                 None,
                 None,
             )
@@ -2312,7 +2341,7 @@ fn narrow_repair_first_write_and_completion_faults_leave_no_orphan_hold_even_at_
                 state.execute_durable(
                     op,
                     BaseRef { revision: 0 },
-                    DurableAction::Repair,
+                    DurableAction::RecoverActivation,
                     None,
                     None,
                 )

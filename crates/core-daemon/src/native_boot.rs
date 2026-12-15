@@ -102,6 +102,14 @@ impl NativeEnv {
         })
     }
 
+    pub(crate) fn has_bundled_payloads(&self) -> bool {
+        self.modules.as_ref().is_some_and(|m| {
+            m.join("vpnhide_core/payloads/manifest.json")
+                .symlink_metadata()
+                .is_ok()
+        })
+    }
+
     pub fn module_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
         match backend {
             NativeBackend::Zygisk => self

@@ -615,7 +615,7 @@ mod tests {
         assert!(state.snapshot().mutation_held);
         let base = BaseRef { revision: 0 };
         for command in [
-            CoreCommand::Repair { base },
+            CoreCommand::RecoverActivation { base },
             CoreCommand::Import {
                 base,
                 config: CanonicalConfig::default(),

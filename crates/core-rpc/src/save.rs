@@ -31,6 +31,27 @@ pub struct SaveResult {
     pub ports: Option<PortsRuntime>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReconcileAction {
+    Repair,
+    PrepareSelfTargets,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconcileRequest {
+    pub epoch: u64,
+    pub base: BaseRef,
+    pub action: ReconcileAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReconcileOutcome {
+    Complete(Box<SaveResult>),
+    /// No effect was attempted. Only this response permits the client
+    /// to allocate an ID and submit the corresponding recovery command.
+    RecoveryRequired,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -478,7 +478,7 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
         client
             .submit_command(
                 OperationId(1),
-                CoreCommand::Repair {
+                CoreCommand::RecoverActivation {
                     base: BaseRef { revision: 1 },
                 },
             )
@@ -506,7 +506,7 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
         let _ = client
             .submit_command(
                 OperationId(2),
-                CoreCommand::Repair {
+                CoreCommand::RecoverActivation {
                     base: BaseRef { revision: 1 },
                 },
             )
@@ -559,7 +559,7 @@ async fn bundled_authorization_crash_recovery_never_confirms_an_old_generation()
             client
                 .submit_command(
                     OperationId(3),
-                    CoreCommand::Repair {
+                    CoreCommand::RecoverActivation {
                         base: BaseRef { revision: 1 },
                     },
                 )

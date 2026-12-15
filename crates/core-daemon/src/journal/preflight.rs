@@ -710,7 +710,7 @@ mod tests {
         let operation = state.issue_operation_id().unwrap();
         let submitted = state.submit_command(
             operation,
-            CoreCommand::Repair {
+            CoreCommand::RecoverActivation {
                 base: BaseRef {
                     revision: state.config_revision(),
                 },

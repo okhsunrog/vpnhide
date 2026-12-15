@@ -93,7 +93,7 @@ impl crate::server::CoreState {
         command: &vpnhide_core_rpc::CoreCommand,
     ) -> Result<(), vpnhide_core_rpc::SubmitError> {
         use vpnhide_core_rpc::{CoreCommand, SubmitError};
-        let CoreCommand::Repair { base } = command else {
+        let CoreCommand::RecoverActivation { base } = command else {
             return Ok(());
         };
         let journal = {

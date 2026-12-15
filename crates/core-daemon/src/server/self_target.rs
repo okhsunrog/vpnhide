@@ -97,7 +97,7 @@ impl CoreState {
             .expect("config mutex")
             .edits
             .check(base, snapshot.config_revision, &edit)?;
-        let wait_for_startup = self.native_enabled() && snapshot.backend.selected.is_none();
+        let wait_for_startup = snapshot.backend.selected.is_none();
         let cause = if boot || wait_for_startup || snapshot.maintenance_guard.blocks_runtime() {
             Reconcile::PersistOnly(&edit)
         } else {
@@ -128,7 +128,7 @@ impl CoreState {
             return Ok(None);
         }
         let op = self.issue_operation_id()?;
-        let prepared = self.prepare_maintenance(op, &CoreCommand::PrepareSelfTargets { base })?;
+        let prepared = self.prepare_maintenance(op, &CoreCommand::ImportLegacyTargets { base })?;
         self.call_writer(move |state| state.execute_self_targets(op, base, prepared, true, None))??;
         let record = self
             .get_operation_record(op)
@@ -157,11 +157,18 @@ impl CoreState {
                 Err(SubmitError::IdReused)
             };
         }
+        // An ordinary setup may not use a durable entry just because the
+        // caller preallocated an ID. A duplicate was handled above.
+        let prepared = prepared
+            .filter(|p| p.plan.has_legacy_targets())
+            .ok_or_else(|| SubmitError::Rejected {
+                reason: "ordinary_preparation_requires_reconcile".into(),
+            })?;
         let current = store.config.clone().unwrap_or_default();
         let next = if has_user_apps(&current, APP_PACKAGE) {
             with_self_target(current.clone(), APP_PACKAGE)
         } else {
-            let candidate = &prepared.as_ref().ok_or(SubmitError::Unavailable)?.candidate;
+            let candidate = &prepared.candidate;
             if !candidate.fully_interpreted() {
                 return Err(SubmitError::Rejected {
                     reason: "self-target bootstrap requires complete legacy observations".into(),
@@ -178,15 +185,12 @@ impl CoreState {
         };
         // The APK may open while boot waits for PM/loader readiness. Preparing
         // its managed role must not start an independent activation path.
-        let persist_only = persist_only
-            || self
-                .native_handle()
-                .is_some_and(|native| native.lock().expect("native boot").selected().is_none());
+        let persist_only = persist_only || self.snapshot().backend.selected.is_none();
         self.execute_durable(
             op,
             base,
-            DurableAction::PrepareSelfTargets { edit, persist_only },
-            prepared.map(|p| p.plan),
+            DurableAction::ImportLegacyTargets { edit, persist_only },
+            Some(prepared.plan),
             admitted,
         )
     }
@@ -245,7 +249,7 @@ mod tests {
         };
         let op = state.issue_operation_id().unwrap();
         let prepared = state
-            .prepare_maintenance(op, &CoreCommand::PrepareSelfTargets { base })
+            .prepare_maintenance(op, &CoreCommand::ImportLegacyTargets { base })
             .unwrap();
         let reset = state.issue_operation_id().unwrap();
         state.submit_command(reset, CoreCommand::FullReset).unwrap();
@@ -271,7 +275,7 @@ mod tests {
             revision: state.config_revision() + 1,
         };
         assert!(matches!(
-            state.prepare_maintenance(op, &CoreCommand::PrepareSelfTargets { base: future }),
+            state.prepare_maintenance(op, &CoreCommand::ImportLegacyTargets { base: future }),
             Err(SubmitError::Conflict { .. })
         ));
         assert!(state.get_operation_record(op).is_none());
@@ -294,7 +298,7 @@ mod tests {
         };
         let op = state.issue_operation_id().unwrap();
         let prepared = state
-            .prepare_maintenance(op, &CoreCommand::PrepareSelfTargets { base })
+            .prepare_maintenance(op, &CoreCommand::ImportLegacyTargets { base })
             .unwrap();
         state
             .save(vpnhide_core_rpc::SaveRequest {

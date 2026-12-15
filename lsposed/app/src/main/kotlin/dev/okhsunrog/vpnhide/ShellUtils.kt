@@ -171,8 +171,8 @@ internal fun cleanupStaleZygiskStatus(
 }
 
 /**
- * Observe Core's managed target preparation, requesting its fixed command when
- * still needed. Core owns boot bootstrap, legacy inputs and durable outcomes.
+ * Ask Core to reconcile the managed target if startup has not prepared it.
+ * Core determines whether a source-bound legacy import is required.
  * A changed managed role conservatively retains the current-process restart hint.
  * Called once at app startup; result is shared with all screens.
  */

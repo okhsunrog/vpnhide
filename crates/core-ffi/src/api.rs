@@ -199,7 +199,7 @@ pub enum CoreCommand {
         base_revision: u64,
         request: crate::CoreReplacementRequest,
     },
-    Repair {
+    RecoverActivation {
         base_revision: u64,
     },
     SetSuperkey {
@@ -220,7 +220,7 @@ pub enum CoreCommand {
         mode: CoreLegacyImportMode,
     },
     CleanupLegacy,
-    PrepareSelfTargets {
+    ImportLegacyTargets {
         base_revision: u64,
     },
     FullReset,
@@ -273,7 +273,7 @@ impl From<CoreCommand> for rpc::CoreCommand {
                 },
                 request: request.into(),
             },
-            CoreCommand::Repair { base_revision } => Self::Repair {
+            CoreCommand::RecoverActivation { base_revision } => Self::RecoverActivation {
                 base: rpc::BaseRef {
                     revision: base_revision,
                 },
@@ -315,7 +315,7 @@ impl From<CoreCommand> for rpc::CoreCommand {
                 mode: mode.into(),
             },
             CoreCommand::CleanupLegacy => Self::CleanupLegacy,
-            CoreCommand::PrepareSelfTargets { base_revision } => Self::PrepareSelfTargets {
+            CoreCommand::ImportLegacyTargets { base_revision } => Self::ImportLegacyTargets {
                 base: rpc::BaseRef {
                     revision: base_revision,
                 },
@@ -477,4 +477,33 @@ pub enum CoreSaveReply {
     },
     StorageUnavailable,
     PersistenceUncertain,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreReconcileAction {
+    Repair,
+    PrepareSelfTargets,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreReconcileReply {
+    Complete { result: CoreSaveReply },
+    RecoveryRequired { command: Box<CoreCommand> },
+}
+
+impl From<Result<rpc::SaveResult, rpc::SaveError>> for CoreSaveReply {
+    fn from(value: Result<rpc::SaveResult, rpc::SaveError>) -> Self {
+        match value {
+            Ok(result) => CoreSaveReply::Saved {
+                revision: result.revision,
+                native: result.native.map(Into::into),
+                ports: result.ports.map(Into::into),
+            },
+            Err(rpc::SaveError::Refused(error)) => CoreSaveReply::Refused {
+                reason: error.into(),
+            },
+            Err(rpc::SaveError::StorageUnavailable) => CoreSaveReply::StorageUnavailable,
+            Err(rpc::SaveError::PersistenceUncertain) => CoreSaveReply::PersistenceUncertain,
+        }
+    }
 }

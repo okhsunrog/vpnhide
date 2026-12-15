@@ -12,8 +12,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreApplyState
 import uniffi.vpnhide_core_ffi.CoreCommand
+import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreFieldEdit
+import uniffi.vpnhide_core_ffi.CoreReconcileAction
+import uniffi.vpnhide_core_ffi.CoreReconcileReply
+import uniffi.vpnhide_core_ffi.CoreRestartScope
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -340,7 +345,7 @@ class ConfigCoordinatorTest {
     @Test
     fun `failed receipt queries keep uncertain admission paused`() =
         runTest {
-            val core = FakeSession()
+            val core = FakeSession(recoveryRequired = true)
             val owner = ConfigCoordinator({ core }, backgroundScope)
             val init = async { owner.initialize() }
             runCurrent()
@@ -414,7 +419,7 @@ class ConfigCoordinatorTest {
     @Test
     fun `accepted running receipt is queried even when its publication already reports no operation`() =
         runTest {
-            val core = FakeSession()
+            val core = FakeSession(recoveryRequired = true)
             val owner = ConfigCoordinator({ core }, backgroundScope)
             val init = async { owner.initialize() }
             runCurrent()
@@ -435,9 +440,53 @@ class ConfigCoordinatorTest {
         }
 
     @Test
-    fun `explicit repair is available after restart for core held native delivery`() =
+    fun `ordinary repair carries restart scope without a persist result or operation ID`() =
         runTest {
             val core = FakeSession()
+            val owner = ConfigCoordinator({ core }, backgroundScope)
+            val init = async { owner.initialize() }
+            runCurrent()
+            init.await()
+            val policy = CoreApplyState.RestartRequired(CoreRestartScope.DEVICE)
+            core.directReply.complete(CoreReconcileReply.Complete(CoreSaveReply.Saved(0uL, policy, null)))
+            val repair = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
+            runCurrent()
+            val result = requireNotNull(repair.await().operation)
+            assertEquals(listOf(CoreReconcileAction.REPAIR), core.actions)
+            assertEquals(policy, result.save?.native)
+            assertTrue(result.phases.isEmpty())
+            assertEquals(null, result.failure)
+            assertEquals(0, core.allocations)
+            assertTrue(core.submissions.tryReceive().isFailure)
+            assertTrue(core.queries.tryReceive().isFailure)
+        }
+
+    @Test
+    fun `lost repair response waits for current state and never dispatches recovery`() =
+        runTest {
+            val core = FakeSession()
+            val owner = ConfigCoordinator({ core }, backgroundScope)
+            val init = async { owner.initialize() }
+            runCurrent()
+            init.await()
+            core.directReply.completeExceptionally(CoreException.Transport(2uL, "lost"))
+            val repair = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
+            runCurrent()
+            assertEquals(TransitionFailure.ApplicationUnknown, repair.await().operation?.failure)
+            assertEquals(ConfigCoordinatorMode.Paused, owner.view.value.mode)
+            core.barrier.complete(CoreReply.Observed(core.state))
+            runCurrent()
+            assertEquals(ConfigCoordinatorMode.Open, owner.view.value.mode)
+            assertEquals(listOf(CoreReconcileAction.REPAIR), core.actions)
+            assertEquals(0, core.allocations)
+            assertTrue(core.submissions.tryReceive().isFailure)
+            assertTrue(core.queries.tryReceive().isFailure)
+        }
+
+    @Test
+    fun `explicit repair is available after restart for core held native delivery`() =
+        runTest {
+            val core = FakeSession(recoveryRequired = true)
             core.updates.value =
                 CoreSessionUpdate(
                     core.state.copy(
@@ -456,7 +505,7 @@ class ConfigCoordinatorTest {
             val repair = async { owner.submit(CanonicalMutation(emptyList(), forceActivation = true)) }
             runCurrent()
             val command = core.submissions.receive()
-            assertEquals(CoreCommand.Repair(0u), command.command)
+            assertEquals(CoreCommand.RecoverActivation(0u), command.command)
             core.updates.value = CoreSessionUpdate(core.state.copy(mutationHeld = false, heldResources = emptySet()), true)
             command.reply.complete(CoreReply.Accepted(command.op, receipt(command.op), core.state))
             runCurrent()
@@ -491,7 +540,7 @@ class ConfigCoordinatorTest {
     @Test
     fun `accepted pending operation stays active until publication and receipt settle`() =
         runTest {
-            val core = FakeSession()
+            val core = FakeSession(recoveryRequired = true)
             val owner = ConfigCoordinator({ core }, backgroundScope)
             val init = async { owner.initialize() }
             runCurrent()
@@ -521,7 +570,7 @@ class ConfigCoordinatorTest {
     @Test
     fun `storage fault after admission pauses without inventing a terminal receipt`() =
         runTest {
-            val core = FakeSession()
+            val core = FakeSession(recoveryRequired = true)
             val owner = ConfigCoordinator({ core }, backgroundScope)
             val init = async { owner.initialize() }
             runCurrent()
@@ -539,7 +588,24 @@ class ConfigCoordinatorTest {
             assertEquals(1, core.submitCount)
         }
 
-    private class FakeSession : CoreSessionClient {
+    private class FakeSession(
+        private val recoveryRequired: Boolean = false,
+    ) : CoreSessionClient {
+        val actions = mutableListOf<CoreReconcileAction>()
+        val directReply = CompletableDeferred<CoreReconcileReply>()
+
+        override suspend fun reconcile(
+            state: CoreStateView,
+            action: CoreReconcileAction,
+        ): CoreReconcileReply {
+            actions += action
+            if (recoveryRequired) {
+                check(action == CoreReconcileAction.REPAIR)
+                return CoreReconcileReply.RecoveryRequired(CoreCommand.RecoverActivation(state.configRevision.toULong()))
+            }
+            return directReply.await()
+        }
+
         override val updates = MutableStateFlow(CoreSessionUpdate(state(), current = true))
         val state: CoreStateView get() = requireNotNull(updates.value.state)
         val saves = Channel<Save>(Channel.UNLIMITED)

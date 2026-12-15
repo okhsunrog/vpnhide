@@ -104,7 +104,7 @@ fn typed_import_keeps_a_receipt_while_field_batches_merge_or_conflict_directly()
         assert_eq!(current.config_revision, 3);
         assert_eq!(current.operations, vec![record.clone()]);
         accepted(session.submit_command(op, import).await.unwrap());
-        let repair = CoreCommand::Repair { base_revision: 3 };
+        let repair = CoreCommand::RecoverActivation { base_revision: 3 };
         assert!(matches!(
             session.submit_command(op, repair.clone()).await.unwrap(),
             SubmitReply::Refused {

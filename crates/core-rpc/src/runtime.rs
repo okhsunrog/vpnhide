@@ -68,6 +68,7 @@ pub enum ApplyError {
     NativeUnavailable,
     NativeConflict,
     NativeRejected,
+    NativeCapacityExceeded,
     NativeOutcomeUnknown,
     DeliveryDisabled,
 }

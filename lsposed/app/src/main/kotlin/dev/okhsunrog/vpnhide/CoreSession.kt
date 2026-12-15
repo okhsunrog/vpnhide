@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreCommand
 import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreFieldEdit
+import uniffi.vpnhide_core_ffi.CoreReconcileAction
+import uniffi.vpnhide_core_ffi.CoreReconcileReply
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 import uniffi.vpnhide_core_ffi.StateReply
 import uniffi.vpnhide_core_ffi.SubmitReply
@@ -38,6 +40,11 @@ internal interface CoreSessionClient {
         state: CoreStateView,
         edits: List<CoreFieldEdit>,
     ): CoreSaveReply
+
+    suspend fun reconcile(
+        state: CoreStateView,
+        action: CoreReconcileAction,
+    ): CoreReconcileReply
 
     suspend fun readSettled(): CoreReply
 
@@ -104,6 +111,11 @@ internal class FfiCoreSessionClient(
         state: CoreStateView,
         edits: List<CoreFieldEdit>,
     ): CoreSaveReply = rootRequest { native.saveFields(state.epoch.toULong(), state.configRevision.toULong(), edits) }
+
+    override suspend fun reconcile(
+        state: CoreStateView,
+        action: CoreReconcileAction,
+    ): CoreReconcileReply = rootRequest { native.reconcilePolicy(state.epoch.toULong(), state.configRevision.toULong(), action) }
 
     override suspend fun readSettled(): CoreReply =
         call { request ->

@@ -67,18 +67,25 @@ async fn completed_failure_with_skipped_ports_does_not_block_after_restart() {
     client.hello().await.unwrap();
     let failed = client.get_operation(OperationId(1)).await.unwrap().unwrap();
     assert_eq!(failed.settled, Some(PhaseOutcome::FailedKnown));
+    let result = client
+        .reconcile_policy(vpnhide_core_rpc::ReconcileRequest {
+            epoch: client.hello().await.unwrap(),
+            base: BaseRef { revision: 1 },
+            action: vpnhide_core_rpc::ReconcileAction::Repair,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(result, vpnhide_core_rpc::ReconcileOutcome::Complete(_)),
+        "a historical known failure must not hold new operations"
+    );
     assert!(
         client
-            .submit_command(
-                OperationId(2),
-                CoreCommand::Repair {
-                    base: BaseRef { revision: 1 }
-                }
-            )
+            .get_operation(OperationId(2))
             .await
             .unwrap()
-            .is_ok(),
-        "a historical known failure must not hold new operations"
+            .is_none()
     );
 }
 
@@ -533,7 +540,7 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
         client
             .submit_command(
                 OperationId(1),
-                CoreCommand::Repair {
+                CoreCommand::RecoverActivation {
                     base: BaseRef { revision: 1 },
                 },
             )
@@ -593,7 +600,7 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
             client
                 .submit_command(
                     OperationId(2),
-                    CoreCommand::Repair {
+                    CoreCommand::RecoverActivation {
                         base: BaseRef { revision: 1 },
                     },
                 )
@@ -710,7 +717,7 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         let _uncertain_reply = client
             .submit_command(
                 op,
-                CoreCommand::Repair {
+                CoreCommand::RecoverActivation {
                     base: BaseRef { revision: 9 },
                 },
             )
@@ -735,7 +742,7 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
             let _uncertain_retry = client
                 .submit_command(
                     repair,
-                    CoreCommand::Repair {
+                    CoreCommand::RecoverActivation {
                         base: BaseRef { revision: 9 },
                     },
                 )

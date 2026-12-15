@@ -34,6 +34,7 @@ mod durable;
 use durable::{CaptureChange, DurableAction};
 mod install_continuity;
 pub(crate) mod projection_boot;
+mod reconcile;
 mod revocation;
 mod root_probe_admission;
 mod save;
@@ -283,7 +284,7 @@ impl CoreState {
     ) -> Result<Option<crate::maintenance::PreparedMaintenance>, SubmitError> {
         if matches!(
             command,
-            CoreCommand::MigrateLegacy { .. } | CoreCommand::PrepareSelfTargets { .. }
+            CoreCommand::MigrateLegacy { .. } | CoreCommand::ImportLegacyTargets { .. }
         ) && self
             .engine
             .store
@@ -295,7 +296,7 @@ impl CoreState {
         {
             return Ok(None);
         }
-        if let CoreCommand::PrepareSelfTargets { base } = command
+        if let CoreCommand::ImportLegacyTargets { base } = command
             && base.revision > self.config_revision()
         {
             // A future client base cannot become valid merely because a reset
@@ -304,7 +305,7 @@ impl CoreState {
                 field: "future self-target base".into(),
             });
         }
-        if matches!(command, CoreCommand::PrepareSelfTargets { .. })
+        if matches!(command, CoreCommand::ImportLegacyTargets { .. })
             && self.snapshot().config.as_ref().is_some_and(|c| {
                 vpnhide_migration_policy::has_user_apps(c, vpnhide_migration_policy::APP_PACKAGE)
             })
@@ -317,7 +318,7 @@ impl CoreState {
                 ..
             }
             | CoreCommand::MigrateLegacy { .. }
-            | CoreCommand::PrepareSelfTargets { .. } => false,
+            | CoreCommand::ImportLegacyTargets { .. } => false,
             CoreCommand::CleanupLegacy => true,
             _ => return Ok(None),
         };
@@ -429,10 +430,10 @@ impl CoreState {
                     reason: "backend_choice_preparation_required".into(),
                 });
             }
-            CoreCommand::PrepareSelfTargets { base } => {
+            CoreCommand::ImportLegacyTargets { base } => {
                 return self.execute_self_targets(op, base, maintenance, false, admitted);
             }
-            CoreCommand::Repair { base } => (base, DurableAction::Repair),
+            CoreCommand::RecoverActivation { base } => (base, DurableAction::RecoverActivation),
             CoreCommand::SetSuperkey {
                 base,
                 remember,
@@ -1873,7 +1874,7 @@ impl CoreState {
             && !held.contains(&ConfigPhase::Cleanup)
             && matches!(
                 action,
-                DurableAction::PrepareSelfTargets {
+                DurableAction::ImportLegacyTargets {
                     persist_only: true,
                     ..
                 }
@@ -1884,7 +1885,12 @@ impl CoreState {
         {
             return Err(SubmitError::Busy);
         }
-        if matches!(action, DurableAction::Repair)
+        if matches!(action, DurableAction::RecoverActivation) && !self.needs_activation_recovery() {
+            return Err(SubmitError::Rejected {
+                reason: "ordinary_repair_requires_reconcile".into(),
+            });
+        }
+        if matches!(action, DurableAction::RecoverActivation)
             && store.config.is_none()
             && store.journal.revocation_uncertain()
         {
@@ -1987,14 +1993,10 @@ impl CoreState {
             self.ports_enabled(),
         );
         runner.native = self.native_handle();
-        let bundled = runner.native.as_ref().is_some_and(|n| {
-            let boot = n.lock().expect("native boot");
-            boot.env.modules.as_ref().is_some_and(|m| {
-                m.join("vpnhide_core/payloads/manifest.json")
-                    .symlink_metadata()
-                    .is_ok()
-            })
-        });
+        let bundled = runner
+            .native
+            .as_ref()
+            .is_some_and(|n| n.lock().expect("native boot").env.has_bundled_payloads());
         runner.recover_startup = (store.journal.native_startup.is_some() || bundled)
             && !automatic
             && (repair
@@ -2951,6 +2953,32 @@ impl VpnhideCore for CoreServer {
         .unwrap_or(Err(SaveError::PersistenceUncertain))
     }
 
+    async fn reconcile_policy(
+        self,
+        ctx: Context,
+        request: vpnhide_core_rpc::ReconcileRequest,
+    ) -> Result<vpnhide_core_rpc::ReconcileOutcome, vpnhide_core_rpc::SaveError> {
+        use vpnhide_core_rpc::{ReconcileAction, SaveError};
+        let pool = match request.action {
+            ReconcileAction::Repair => &self.state.recovery_rpc,
+            ReconcileAction::PrepareSelfTargets => &self.state.work_rpc,
+        };
+        let permit = pool
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| SubmitError::Busy)?;
+        let cancelled = CancellationToken::new();
+        let _cancel = crate::command_engine::CancelPreparation(cancelled.clone());
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let _budget = crate::command_engine::RpcQueueBudget::enter();
+            self.state
+                .reconcile_requested(request, ctx.deadline, cancelled)
+        })
+        .await
+        .unwrap_or(Err(SaveError::PersistenceUncertain))
+    }
+
     async fn writer_barrier(self, _ctx: Context) -> Result<(), SubmitError> {
         let permit = self
             .state
@@ -2992,7 +3020,7 @@ impl VpnhideCore for CoreServer {
     ) -> Result<Accepted, SubmitError> {
         let recovery = matches!(
             &command,
-            CoreCommand::Repair { .. }
+            CoreCommand::RecoverActivation { .. }
                 | CoreCommand::SetSuperkey { .. }
                 | CoreCommand::ClearSuperkey { .. }
                 | CoreCommand::CleanupLegacy
@@ -3797,32 +3825,41 @@ mod tests {
         let before = std::fs::read_to_string(&config_path).unwrap();
         let published = server.clone().state_since(ctx(), 0, 0).await;
         let rev = published.snapshot.config_revision;
-        server
+        let reply = server
             .clone()
-            .submit_test_command(
+            .reconcile_policy(
                 ctx(),
-                OperationId(2),
-                CoreCommand::Repair {
+                vpnhide_core_rpc::ReconcileRequest {
+                    epoch: published.epoch,
                     base: BaseRef { revision: rev },
+                    action: vpnhide_core_rpc::ReconcileAction::Repair,
                 },
             )
             .await
             .unwrap();
-        let record = server
-            .clone()
-            .get_operation(ctx(), OperationId(2))
-            .await
-            .unwrap();
+        let vpnhide_core_rpc::ReconcileOutcome::Complete(result) = reply else {
+            panic!("No startup or grant needs recovery here")
+        };
+        // A control path alone does not grant ownership. Without selection
+        // the repair is incomplete and writes neither policy nor config.
+        assert_eq!(
+            result.native,
+            Some(vpnhide_core_rpc::ApplyState::Unavailable(
+                vpnhide_core_rpc::ApplyError::NativeUnavailable
+            ))
+        );
+        assert_eq!(result.revision, rev);
         assert!(
-            record.phases.iter().any(|p| p.phase == ConfigPhase::Native),
-            "repair must plan Native"
+            server
+                .clone()
+                .get_operation(ctx(), OperationId(2))
+                .await
+                .is_none()
         );
         assert!(
-            !record
-                .phases
-                .iter()
-                .any(|p| p.phase == ConfigPhase::Persist),
-            "repair must not rewrite canonical config"
+            std::fs::read_to_string(&ctl)
+                .unwrap()
+                .starts_with("vpnhide 1 status")
         );
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), before);
         let after = server.state_since(ctx(), 0, 0).await;
@@ -4183,7 +4220,7 @@ esac
             .submit_test_command(
                 ctx(),
                 OperationId(10),
-                CoreCommand::Repair {
+                CoreCommand::RecoverActivation {
                     base: BaseRef { revision: 1 },
                 },
             )

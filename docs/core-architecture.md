@@ -43,7 +43,9 @@ Transport and command size limits are documented in [limits](limits.md).
 
 1. The [APK coordinator](config-coordinator.md) sends ordinary typed field
    batches through [Save](../crates/core-rpc/src/save.rs) with an epoch and
-   base revision. Broad import and Repair are separate commands.
+   base revision. [Reconcile](../crates/core-daemon/src/server/reconcile.rs)
+   handles explicit Repair and preparation of the managed target. Broad import
+   remains a specialized operation.
 2. The bounded [writer](../crates/core-daemon/src/command_engine.rs) orders
    edits. [Save](../crates/core-daemon/src/server/save.rs) checks conflicts,
    conditionally checks Native capacity and atomically replaces changed JSON.
@@ -125,8 +127,14 @@ Successful resolution ends the retry. See [observation inputs](../crates/core-da
   [Boot](../crates/core-daemon/src/boot.rs) allows persistence-only self-target
   preparation and independent Ports under a managed Native hold. Other failed
   prerequisites can still stop startup.
-- RPC50 removes the durable `Edit` command. `Repair` takes a base revision
-  without any editable payload. `Import` is the explicit broad replacement.
+- `reconcile_policy` takes the worker epoch and base revision with no editable
+  payload. An explicit Repair forces delivery to configured writers even if
+  the policy identity appears current. It leaves the config and revision
+  unchanged. A source-bound import, unresolved effect, possible startup
+  recovery or Zygisk grant needs a specialized command. The direct call
+  returns `RecoveryRequired` before acting. A failed transport cannot authorize
+  that transition. The client allocates the ID only for the specialized path.
+  `Import` is the explicit broad replacement.
   The old journal entry format stays readable for recovery. The remaining
   [durable actions](../crates/core-daemon/src/server/durable.rs) define their
   own plan. Explicit Repair can reapply Native and Ports. Reset finishes with

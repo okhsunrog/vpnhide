@@ -733,7 +733,7 @@ fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
         .as_mut()
         .unwrap()
         .outcome = PhaseOutcome::Unknown;
-    let command = CoreCommand::Repair {
+    let command = CoreCommand::RecoverActivation {
         base: BaseRef { revision: 0 },
     };
     for operation in [OperationId(0), OperationId(1000)] {
@@ -745,7 +745,7 @@ fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
         );
     }
     let operation = state.issue_operation_id().unwrap();
-    let future = CoreCommand::Repair {
+    let future = CoreCommand::RecoverActivation {
         base: BaseRef { revision: u64::MAX },
     };
     assert!(matches!(

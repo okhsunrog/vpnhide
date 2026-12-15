@@ -23,6 +23,9 @@ Versions here identify the baseline, not a compatibility rule for future release
 The [review cases](docs/archive/2026-12-15-architecture-review.md) for stale
 delivery on restart and false Repair availability have host regressions. RPC50
 accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
+The host series also changes the reconciliation API. Check the combined
+wire changes once before installing either component separately, following
+the [development policy](docs/development.md#rpc-during-local-development).
 An isolated ARM64 test of RPC49 on the Android slot passed three worker epochs with
 25 field Saves each, rejected stale epochs and a failed write in each epoch.
 A separate Ports test used a synthetic package inventory and firewall doubles.
@@ -70,7 +73,6 @@ today's code does not establish a permanent durability requirement.
 
 | Adapter | Exit condition |
 |---|---|
-| APK Repair and managed self-target command receipts | Route ordinary work through the writer's direct reconciliation path. Keep migration, ambiguous recovery and revocation evidence until their specific replacements pass. |
 | Full candidate copies in settled commands | Identify every restart, authority, deduplication and migration reader. Retain only the facts required for those readers. |
 | Separate backend fields, Native view and delivery evidence | Move runtime ownership into a single typed Native model. Derive wire and UI views from that model, including failures and restart scope. |
 | Transitional phase maps and terminal lookup | Limit legacy phase feedback to specialized operations. Keep missing responses distinct from confirmed failure. |
@@ -92,6 +94,7 @@ step. For each slice retire the old producers and their consumers together.
 | Ports at boot | Removed the two boot operation IDs, receipt queries, journaled Ports repair plans and the no-writer placeholder operation. Save, boot and specialized commands share one Ports delivery function. | Both passes, forced reapply after netd resets, changed UID, unavailable inventory, partial failure, restart and retained holds. |
 | Managed target at boot | Removed ordinary boot allocation, candidate persistence and receipt lookup for fresh installs and configured users. Reuse direct commit, with delivery deferred to startup. | Fresh boot, unchanged restart, overlapping reset, malformed input, real legacy import, managed hold. |
 | Native at boot | Removed automatic operation allocation, phase execution and terminal lookup for an already selected kernel backend. Startup still records ownership and load attempts. Only grant publication and pending authentication request a dedicated Native operation. | Check two worker epochs, identical delivery, changed control owner, retained and expired holds, no updates to startup evidence during policy delivery. |
+| APK reconciliation | Removed ordinary `Repair` and `PrepareSelfTargets` operation allocation, receipt queries, and the unused Kotlin operation observer. Use the same writer for direct replies. Explicit recovery and legacy import retain operation IDs. | Direct repair twice, over-capacity policy, unchanged journal, startup, lost reply, stale epoch, actual legacy input and held activation. |
 | Specialized execution | Removed `CommandSpec`, `SubmitOptions`, `PlanKind`, caller-supplied phase lists, the effect vector and `execute_edit_opts`. Only [durable actions](crates/core-daemon/src/server/durable.rs) select phases. | Assert exact phase order for capture, cleanup, reset, credentials, explicit recovery and Native authorization. |
 | Remaining journal consumers | Remove terminal lookup dependencies and retained candidate copies after migrating the specific recovery readers. | Keep explicit recovery for ownership, install, grants, credentials, cleanup, leases, reset and migration. Fault-test each replacement before deletion. |
 

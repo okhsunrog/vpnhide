@@ -10,9 +10,11 @@ for direct delivery with [typed policy states](../../crates/core-rpc/src/runtime
 A Save omits an unchanged component and otherwise returns its actual delivery
 state. The [remaining boundaries](../core-architecture.md#remaining-limits)
 include specialized commands and incomplete receiver identity on some platforms.
-RPC50 removes the former operation-ID field edit endpoint. Explicit Repair
-and Import remain independent durable requests. The private journal still
-reads historical commands. The sketches below illustrate ownership. Reuse
+The current host series removes the former operation-ID field edit endpoint.
+Ordinary Repair, managed target preparation and delivery to an already
+running kernel recipient use direct reconciliation. Keep source-bound import,
+grant and interrupted activation recovery until replacements have passed
+their crash tests. The private journal still reads historical commands. The sketches below illustrate ownership. Reuse
 the wire types where practical.
 
 ## Why this boundary

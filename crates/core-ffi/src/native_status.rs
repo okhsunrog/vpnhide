@@ -199,6 +199,7 @@ status_enum!(
     NativeUnavailable,
     NativeConflict,
     NativeRejected,
+    NativeCapacityExceeded,
     NativeOutcomeUnknown,
     DeliveryDisabled
 );

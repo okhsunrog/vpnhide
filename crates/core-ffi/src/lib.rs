@@ -79,17 +79,42 @@ impl CoreSession {
             },
             edit: CoreEdit::Batch { edits }.into(),
         };
-        Ok(match self.client.save(request).await? {
-            Ok(result) => CoreSaveReply::Saved {
-                revision: result.revision,
-                native: result.native.map(Into::into),
-                ports: result.ports.map(Into::into),
+        Ok(self.client.save(request).await?.into())
+    }
+
+    pub async fn reconcile_policy(
+        &self,
+        epoch: u64,
+        base_revision: u64,
+        action: CoreReconcileAction,
+    ) -> Result<CoreReconcileReply, CoreError> {
+        let request = rpc::ReconcileRequest {
+            epoch,
+            base: rpc::BaseRef {
+                revision: base_revision,
             },
-            Err(rpc::SaveError::Refused(error)) => CoreSaveReply::Refused {
-                reason: error.into(),
+            action: match action {
+                CoreReconcileAction::Repair => rpc::ReconcileAction::Repair,
+                CoreReconcileAction::PrepareSelfTargets => rpc::ReconcileAction::PrepareSelfTargets,
             },
-            Err(rpc::SaveError::StorageUnavailable) => CoreSaveReply::StorageUnavailable,
-            Err(rpc::SaveError::PersistenceUncertain) => CoreSaveReply::PersistenceUncertain,
+        };
+        let result = match self.client.reconcile_policy(request).await? {
+            Ok(rpc::ReconcileOutcome::Complete(result)) => Ok(*result),
+            Err(error) => Err(error),
+            Ok(rpc::ReconcileOutcome::RecoveryRequired) => {
+                let command = match action {
+                    CoreReconcileAction::Repair => CoreCommand::RecoverActivation { base_revision },
+                    CoreReconcileAction::PrepareSelfTargets => {
+                        CoreCommand::ImportLegacyTargets { base_revision }
+                    }
+                };
+                return Ok(CoreReconcileReply::RecoveryRequired {
+                    command: Box::new(command),
+                });
+            }
+        };
+        Ok(CoreReconcileReply::Complete {
+            result: result.into(),
         })
     }
 

@@ -13,6 +13,7 @@ pub(super) enum Reconcile<'a> {
     Save(Option<&'a ConfigEdit>),
     Observed(&'a crate::runtime::Changes),
     BootNative,
+    Repair,
     PersistOnly(&'a ConfigEdit),
 }
 
@@ -350,7 +351,7 @@ impl CoreState {
         let commit = match cause {
             Reconcile::Save(edit) => edit,
             Reconcile::PersistOnly(edit) => Some(edit),
-            Reconcile::BootNative | Reconcile::Observed(_) => None,
+            Reconcile::BootNative | Reconcile::Repair | Reconcile::Observed(_) => None,
         };
         let refresh = match cause {
             Reconcile::Observed(changes) => Some(changes),
@@ -358,6 +359,7 @@ impl CoreState {
         };
         let old = snapshot.config.as_ref();
         let persist_only = matches!(cause, Reconcile::PersistOnly(_));
+        let repair = matches!(cause, Reconcile::Repair);
         let handle = self.native_handle();
         let selected = handle
             .as_ref()
@@ -385,7 +387,10 @@ impl CoreState {
         let native = if !persist_only
             && refresh_native
             && self.native_enabled()
-            && (native_requested || selected.is_some() || matches!(cause, Reconcile::BootNative))
+            && (repair
+                || native_requested
+                || selected.is_some()
+                || matches!(cause, Reconcile::BootNative))
         {
             let plan = match self.plan_native(&next, &inventory, native_requested) {
                 Ok(plan) => plan,
@@ -397,11 +402,12 @@ impl CoreState {
             };
             match &plan {
                 NativePlan::Deliver(backend, wire)
-                    if snapshot
-                        .runtime
-                        .native
-                        .policy
-                        .matches(&self.native_identity(*backend, wire)) =>
+                    if !repair
+                        && snapshot
+                            .runtime
+                            .native
+                            .policy
+                            .matches(&self.native_identity(*backend, wire)) =>
                 {
                     None
                 }
@@ -419,7 +425,12 @@ impl CoreState {
 
         let wants_ports = next.apps.values().any(|a| a.ports);
         let had_ports = old.is_some_and(|old| old.apps.values().any(|a| a.ports));
-        let prior = snapshot.runtime.ports;
+        // An explicit Repair must also restore rules whose loss was not observed.
+        let prior = if repair {
+            PortsRuntime::default()
+        } else {
+            snapshot.runtime.ports
+        };
         let refresh_ports =
             refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6 || prior.waiting_for_packages());
         let ports = if persist_only || matches!(cause, Reconcile::BootNative) {
@@ -428,7 +439,7 @@ impl CoreState {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
-        } else if refresh_ports && (wants_ports || had_ports) {
+        } else if refresh_ports && (repair || wants_ports || had_ports) {
             match PortsProjection::project(&next, &inventory) {
                 Ok(projection) if projection.matches(prior) => None,
                 Ok(mut projection) => {
@@ -573,7 +584,7 @@ impl CoreState {
                     .expect("native boot")
                     .record_capacity_exceeded(report);
                 self.publish_native_boot(None);
-                return ApplyState::Failed(ApplyError::Projection);
+                return ApplyState::Failed(ApplyError::NativeCapacityExceeded);
             }
         };
         if owner != backend {

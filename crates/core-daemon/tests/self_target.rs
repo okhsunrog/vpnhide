@@ -175,11 +175,16 @@ fn schema_eleven_persist_hold_survives_upgrade_and_blocks_bootstrap() {
 fn same_operation_is_historical_after_reset_and_never_replays_bootstrap() {
     let root = tempfile::tempdir().unwrap();
     let state = load(root.path());
+    let source = root
+        .path()
+        .join("legacy-root/data/adb/vpnhide_kmod/targets.txt");
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(source, "org.example.imported\n").unwrap();
     let op = state.issue_operation_id().unwrap();
     state
         .submit_command(
             op,
-            CoreCommand::PrepareSelfTargets {
+            CoreCommand::ImportLegacyTargets {
                 base: BaseRef { revision: 0 },
             },
         )
@@ -191,7 +196,7 @@ fn same_operation_is_historical_after_reset_and_never_replays_bootstrap() {
     state
         .submit_command(
             op,
-            CoreCommand::PrepareSelfTargets {
+            CoreCommand::ImportLegacyTargets {
                 base: BaseRef { revision: 0 },
             },
         )

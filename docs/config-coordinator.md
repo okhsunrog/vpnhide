@@ -1,6 +1,6 @@
 # App configuration intents
 
-> RPC50 splits direct field Saves from the durable commands described in [0006](rfcs/0006-core-state.md).
+> Direct Saves and policy reconciliation share typed delivery results. See [0006](rfcs/0006-core-state.md).
 
 Current 2.0 contract. [Core architecture](core-architecture.md) describes the
 privileged owner; this document covers app-local intent, drafts and feedback.
@@ -26,8 +26,13 @@ write set than removing a role. Explicit import uses `Replace`; ordinary edits
 become an atomic flat `Batch`.
 
 The coordinator keeps its local UI action ID. Ordinary batches use `saveFields`
-with the current worker epoch and base config revision. Only specialized
-commands allocate a durable Core operation ID.
+with the current worker epoch and base config revision. The APK maps each
+request to [fields, reconciliation or specialized work](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreWrite.kt).
+Repair and managed target preparation call `reconcilePolicy` first. Only
+specialized commands allocate a durable Core operation ID. The client may
+take that path after a direct request only on an explicit
+`RecoveryRequired` reply from Core. It must not infer the decision from
+a local snapshot, timeout or transport failure.
 Core merges unrelated changes against fresh state and refuses stale overlapping
 fields. Kotlin never sends a screen snapshot as an ordinary full replacement.
 The pure reducer, field diff/write paths and candidate validation live in
@@ -84,9 +89,9 @@ preserves configured choices. At boot a fresh installation or an existing
 user configuration uses the ordinary writer with delivery deferred to startup.
 No receipt is created. If a legacy source might contribute settings, Core
 requires a complete source-bound import and preserves the sources. The base
-revision fences a concurrent reset. APK startup still sends the dedicated
-`PrepareSelfTargets` command with broad draft protection and no replacement
-payload. It uses operation lookup on uncertain dispatch.
+revision fences a concurrent reset. APK startup uses the same Core path with
+broad draft protection and no replacement payload. A lost direct response
+uses writer readback. A lost legacy import response uses the operation ID.
 
 A lost **durable command** response is recovered by querying the same operation ID, even
 when publication advanced past its in-flight state before the app observed it.

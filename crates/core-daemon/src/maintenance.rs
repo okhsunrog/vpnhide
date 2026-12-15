@@ -313,6 +313,17 @@ impl PreparedMaintenance {
     }
 }
 impl MaintenancePlan {
+    pub(crate) fn has_legacy_targets(&self) -> bool {
+        self.sources.iter().any(|source| {
+            source.source.role().is_some()
+                && match &source.observation {
+                    SourceObservation::Absent => false,
+                    SourceObservation::Present { identity } => identity.bytes != 0,
+                    SourceObservation::Unreadable { .. } => true,
+                }
+        })
+    }
+
     pub fn valid(&self) -> bool {
         self.version == 1
             && self.operation.0 != 0
