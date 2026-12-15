@@ -1,5 +1,10 @@
 package dev.okhsunrog.vpnhide
 
+import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup
+import uniffi.vpnhide_core_ffi.CoreNativeImplementationSource
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
+import uniffi.vpnhide_core_ffi.CoreObservationFreshness
+
 internal fun sampleNativeStatus(
     selected: NativeBackendId = NativeBackendId.Builtin,
     observed: NativeBackendId = selected,
@@ -7,7 +12,7 @@ internal fun sampleNativeStatus(
     boot: NativeBootStatus? = null,
     installedHooks: Long = KERNEL_HOOKS.toHookMask(),
 ): NativeStatusSnapshot {
-    val implementation = NativeImplementationInfo(selected, "builtin", null, null, null)
+    val implementation = NativeImplementationInfo(selected, CoreNativeImplementationSource.BUILTIN, null, null, null)
     return NativeStatusSnapshot(
         current,
         7,
@@ -20,16 +25,16 @@ internal fun sampleNativeStatus(
             applied = selected,
             observed = observed,
             displayed = implementation,
-            observation = NativeObservation.Current,
+            observation = CoreObservationFreshness.CURRENT,
             runtime = NativeRuntimeInfo(observed, 0, installedHooks, 0),
             observationError = null,
             attempts = emptyList(),
-            delivery = NativeDeliveryInfo(selected, 1, 0, "confirmed", "a".repeat(64)),
+            delivery = NativeDeliveryInfo(selected, NativeDeliveryId.Direct(1), 0, PolicyDeliveryInfo("applied"), "a".repeat(64)),
             requiredHooks = installedHooks,
             installedHooks = installedHooks,
             missingHooks = 0,
-            setup = "setup_ready",
-            filesystem = "disabled",
+            setup = CoreNativeSetupHealth.SETUP_READY,
+            filesystem = CoreNativeFilesystemSetup.DISABLED,
             processCoverageComplete = false,
             legacyInstalled = emptyList(),
         ),

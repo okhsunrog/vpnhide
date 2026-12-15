@@ -193,7 +193,12 @@ mod tests {
             }),
             ..Default::default()
         };
-        native.record_delivery(native.policy(), Some(OperationId(3)), 7, None);
+        native.record_delivery(
+            native.policy(),
+            DeliveryId::Command(OperationId(3)),
+            7,
+            None,
+        );
         StateSnapshot {
             runtime: Runtime {
                 native,
@@ -268,7 +273,12 @@ mod tests {
             ApplyState::Unavailable(ApplyError::ReceiverChanged)
         );
         let current = crate::runtime::native_id(NativeBackend::Builtin, "current", None);
-        native.record_delivery(ApplyState::Applied(current), None, 8, Some(current));
+        native.record_delivery(
+            ApplyState::Applied(current),
+            DeliveryId::Direct(1),
+            8,
+            Some(current),
+        );
         assert_eq!(native.applied(), Some(NativeBackend::Builtin));
         native.bind(Some(selected));
         assert_eq!(
@@ -278,7 +288,12 @@ mod tests {
         );
         assert_eq!(native.delivery(), None);
         let foreign = crate::runtime::native_id(NativeBackend::Kpm, "wire", None);
-        native.record_delivery(ApplyState::Applied(foreign), None, 9, Some(foreign));
+        native.record_delivery(
+            ApplyState::Applied(foreign),
+            DeliveryId::Direct(2),
+            9,
+            Some(foreign),
+        );
         assert_eq!(
             native.policy(),
             ApplyState::Unavailable(ApplyError::ReceiverChanged)
@@ -432,13 +447,13 @@ mod tests {
             let mut snapshot = state(NativeBackend::Builtin);
             snapshot.runtime.native.record_delivery(
                 crate::runtime::native_outcome(outcome, None),
-                Some(OperationId(2)),
+                DeliveryId::Command(OperationId(2)),
                 7,
                 None,
             );
             refresh(&mut snapshot);
             let delivery = snapshot.runtime.native.delivery().unwrap();
-            assert_eq!(delivery.operation, Some(OperationId(2)));
+            assert_eq!(delivery.id, DeliveryId::Command(OperationId(2)));
             assert_eq!(delivery.backend, None);
             assert_eq!(delivery.wire_sha256, None);
             assert_ne!(snapshot.native_view().setup, NativeSetupHealth::SetupReady);
@@ -457,8 +472,8 @@ mod tests {
         refresh(&mut snapshot);
         assert_eq!(snapshot.native_view().required_hooks, required);
         assert_eq!(
-            snapshot.runtime.native.delivery().unwrap().operation,
-            Some(OperationId(3))
+            snapshot.runtime.native.delivery().unwrap().id,
+            DeliveryId::Command(OperationId(3))
         );
         assert_eq!(snapshot.native_view().setup, NativeSetupHealth::SetupReady);
     }

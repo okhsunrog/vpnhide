@@ -346,6 +346,7 @@ async fn explicit_repair_reapplies_the_same_policy_without_touching_storage() {
     let journal = h.config_path.with_file_name("core_operations.json");
     let stored = fs::read(&journal).unwrap();
     let original = fs::read(&h.config_path).unwrap();
+    let mut previous = None;
     for _ in 0..2 {
         fs::write(&h.ctl, BUILTIN_STATUS).unwrap();
         let reply = h.client.reconcile_policy(request).await.unwrap().unwrap();
@@ -356,6 +357,25 @@ async fn explicit_repair_reapplies_the_same_policy_without_touching_storage() {
             matches!(result.native, Some(ApplyState::Applied(id)) if id.backend == NativeBackend::Builtin)
         );
         assert_eq!(result.revision, request.base.revision);
+        let delivery = h
+            .client
+            .current()
+            .await
+            .unwrap()
+            .snapshot
+            .runtime
+            .native
+            .delivery()
+            .unwrap();
+        assert!(matches!(
+            delivery.id,
+            vpnhide_core_rpc::DeliveryId::Direct(_)
+        ));
+        if let Some(prior) = previous.replace(delivery.clone()) {
+            assert_ne!(delivery.id, prior.id);
+            assert_eq!(delivery.wire_sha256, prior.wire_sha256);
+            assert_eq!(delivery.config_revision, prior.config_revision);
+        }
         assert!(
             fs::read_to_string(&h.ctl)
                 .unwrap()

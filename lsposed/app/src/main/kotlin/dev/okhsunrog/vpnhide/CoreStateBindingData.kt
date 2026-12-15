@@ -34,7 +34,7 @@ internal fun CorePublication.toState(): CoreStateView =
         recovery = recovery,
         startupError = startupError,
         storageFault = storageFault,
-        nativePolicy = nativePolicy,
+        nativePolicy = nativeView.policy,
         portsRuntime = portsRuntime.copy(lastAttempt = portsRuntime.lastAttempt?.copy()),
         heldResources = heldResources.mapTo(linkedSetOf()) { it.toPhase() },
     )

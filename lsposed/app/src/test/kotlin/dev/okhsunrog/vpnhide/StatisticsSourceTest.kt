@@ -58,7 +58,18 @@ class StatisticsSourceTest {
     @Test
     fun `same revision new delivery cannot qualify counters from an earlier repair`() {
         val model = requireNotNull(source.model)
-        val changed = source.copy(model = model.copy(delivery = model.delivery?.copy(operation = 2)))
+        val changed =
+            source.copy(
+                model =
+                    model.copy(
+                        delivery =
+                            model.delivery?.copy(
+                                id =
+                                    dev.okhsunrog.vpnhide.NativeDeliveryId
+                                        .Direct(2),
+                            ),
+                    ),
+            )
         assertEquals(source.configRevision, changed.configRevision)
         assertEquals(0, qualifyStatistics(telemetry, changed).activeBackendCount)
         val changedRuntime = source.copy(model = model.copy(runtime = model.runtime?.copy(installedHooks = 0)))

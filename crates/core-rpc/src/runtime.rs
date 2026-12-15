@@ -122,11 +122,19 @@ impl ActiveBackend {
     }
 }
 
+/// Correlate samples within a worker epoch. A direct dispatch never creates
+/// a journal identity, even when it sends identical bytes at the same revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeliveryId {
+    Direct(u64),
+    Command(crate::OperationId),
+}
+
 /// Correlation metadata for debug and statistics. The outcome and any
 /// successful policy identity come from the recipient, never from this tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliveryAttempt {
-    pub operation: Option<crate::OperationId>,
+    pub id: DeliveryId,
     pub config_revision: u64,
     pub unsuccessful_request: Option<NativePolicyId>,
 }
@@ -314,7 +322,7 @@ impl NativeRuntime {
     pub fn record_delivery(
         &mut self,
         policy: ApplyState<NativePolicyId>,
-        operation: Option<crate::OperationId>,
+        id: DeliveryId,
         config_revision: u64,
         request: Option<NativePolicyId>,
     ) {
@@ -330,7 +338,7 @@ impl NativeRuntime {
         }
         owner.policy = policy;
         owner.attempt = Some(DeliveryAttempt {
-            operation,
+            id,
             config_revision,
             unsuccessful_request: match policy {
                 ApplyState::Applied(_) | ApplyState::RestartRequired { .. } => None,
@@ -340,25 +348,17 @@ impl NativeRuntime {
     }
 
     pub fn delivery(&self) -> Option<crate::NativeDeliveryView> {
-        use crate::PhaseOutcome;
         let owner = self.receiver()?;
         let attempt = owner.attempt?;
-        let (outcome, policy) = match owner.policy {
-            ApplyState::Applied(p) | ApplyState::RestartRequired { policy: p, .. } => {
-                (PhaseOutcome::Confirmed, Some(p))
-            }
-            ApplyState::Failed(_) | ApplyState::Unavailable(_) => {
-                (PhaseOutcome::FailedKnown, attempt.unsuccessful_request)
-            }
-            ApplyState::Uncertain(_) => (PhaseOutcome::Unknown, attempt.unsuccessful_request),
-            ApplyState::Applying => (PhaseOutcome::Running, attempt.unsuccessful_request),
+        let policy = match owner.policy {
+            ApplyState::Applied(p) | ApplyState::RestartRequired { policy: p, .. } => Some(p),
             ApplyState::Unknown => return None,
+            _ => attempt.unsuccessful_request,
         };
         Some(crate::NativeDeliveryView {
             backend: policy.map(|p| p.backend),
-            operation: attempt.operation,
+            id: attempt.id,
             config_revision: attempt.config_revision,
-            outcome,
             wire_sha256: policy.map(|p| {
                 use std::fmt::Write;
                 p.wire

@@ -56,7 +56,6 @@ pub struct CorePublication {
     pub debug_lease: bool,
     pub debug_leases: Vec<CoreDebugLease>,
     pub operations: Vec<CoreOperationRecord>,
-    pub native_policy: crate::CoreApplyState,
     pub ports_runtime: crate::CorePortsRuntime,
     pub held_resources: Vec<CoreConfigPhase>,
 }
@@ -72,7 +71,6 @@ impl From<ClientReply<rpc::Published>> for StateReply {
         let attachment_evidence =
             rpc::attachment_policy::AttachmentEvidence::from(&snapshot).into();
         let native_view = snapshot.native_view();
-        let native_policy = snapshot.runtime.native.policy().into();
         let rpc::StateSnapshot {
             backend_choice,
             maintenance,
@@ -115,7 +113,6 @@ impl From<ClientReply<rpc::Published>> for StateReply {
                 debug_lease,
                 debug_leases: debug_leases.into_iter().map(Into::into).collect(),
                 operations: operations.into_iter().map(Into::into).collect(),
-                native_policy,
                 ports_runtime: runtime.ports.into(),
                 held_resources: held_resources.into_iter().map(Into::into).collect(),
             },

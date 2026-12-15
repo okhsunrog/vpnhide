@@ -1,5 +1,5 @@
 {
-    "schema": 18,
+    "schema": 19,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -73,9 +73,16 @@
             "attempts": [],
             "delivery": {
                 "backend": "Builtin",
-                "operation": 1,
+                "id": {
+                    "kind": "direct",
+                    "sequence": 1
+                },
                 "configRevision": 0,
-                "outcome": "confirmed",
+                "result": {
+                    "state": "applied",
+                    "reason": null,
+                    "restart": null
+                },
                 "wireSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             },
             "requiredHooks": 33555455,

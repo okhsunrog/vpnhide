@@ -17,14 +17,14 @@ internal fun policyDeliveryInfo(
     ports: CorePortsRuntime?,
 ): Map<String, PolicyDeliveryInfo> =
     buildMap {
-        native?.let { put("native", it.export()) }
+        native?.let { put("native", it.toPolicyDeliveryInfo()) }
         ports?.let {
-            put("ports_ipv4", it.ipv4.export())
-            put("ports_ipv6", it.ipv6.export())
+            put("ports_ipv4", it.ipv4.toPolicyDeliveryInfo())
+            put("ports_ipv6", it.ipv6.toPolicyDeliveryInfo())
         }
     }
 
-private fun CoreApplyState.export(): PolicyDeliveryInfo =
+internal fun CoreApplyState.toPolicyDeliveryInfo(): PolicyDeliveryInfo =
     when (this) {
         CoreApplyState.Unknown -> PolicyDeliveryInfo("unknown")
         CoreApplyState.Applying -> PolicyDeliveryInfo("applying")

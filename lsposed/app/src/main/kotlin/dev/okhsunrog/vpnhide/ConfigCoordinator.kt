@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreApplyState
 import uniffi.vpnhide_core_ffi.CoreException
+import uniffi.vpnhide_core_ffi.CoreObservationFreshness
 import uniffi.vpnhide_core_ffi.CoreReconcileAction
 import uniffi.vpnhide_core_ffi.CoreReconcileReply
 import uniffi.vpnhide_core_ffi.CoreSaveReply
@@ -601,7 +602,7 @@ internal class ConfigCoordinator(
                 pending = pendingConfigToggles(requests.map { it.mutation }),
                 activeCaptures = state?.activeCaptures ?: 0,
                 desiredRevision = state?.configRevision,
-                nativeObservationCurrent = publication.current && state?.nativeStatus?.observation == NativeObservation.Current,
+                nativeObservationCurrent = publication.current && state?.nativeStatus?.observation == CoreObservationFreshness.CURRENT,
                 coreOperations = state?.operationsInFlight.orEmpty().toSet(),
                 heldResources = state?.heldResources.orEmpty(),
                 recovery = state?.recovery.takeIf { publication.current },

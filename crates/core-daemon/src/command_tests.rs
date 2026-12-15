@@ -2495,8 +2495,8 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
         matches!(snapshot.runtime.native.policy(),vpnhide_core_rpc::ApplyState::Applied(id) if id.backend==NativeBackend::Builtin)
     );
     assert_eq!(
-        snapshot.runtime.native.delivery().unwrap().operation,
-        Some(OperationId(50))
+        snapshot.runtime.native.delivery().unwrap().id,
+        vpnhide_core_rpc::DeliveryId::Command(OperationId(50))
     );
 }
 

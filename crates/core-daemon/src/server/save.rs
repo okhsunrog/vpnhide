@@ -629,7 +629,12 @@ impl CoreState {
         self.publisher.update(|s| {
             let native = &mut s.runtime.native;
             native.boot = Some(boot.status);
-            native.record_delivery(outcome.policy(policy), None, revision, Some(policy));
+            native.record_delivery(
+                outcome.policy(policy),
+                vpnhide_core_rpc::DeliveryId::Direct(ticket),
+                revision,
+                Some(policy),
+            );
         });
         self.snapshot().runtime.native.policy()
     }

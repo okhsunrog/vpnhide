@@ -21,7 +21,8 @@ class CoreStateBindingContractTest {
             observationError = null,
             kpmObservationError = "KPM inventory unavailable",
             attempts = emptyList(),
-            delivery = CoreNativeDeliveryView(CoreNativeBackend.BUILTIN, 8uL, 4uL, CorePhaseOutcome.CONFIRMED, "a".repeat(64)),
+            delivery = CoreNativeDeliveryView(CoreNativeBackend.BUILTIN, CoreDeliveryId.Command(8uL), 4uL, "a".repeat(64)),
+            policy = CoreApplyState.RestartRequired(CoreRestartScope.TARGET_APPLICATIONS),
             requiredHooks = 3u,
             installedHooks = 3u,
             missingHooks = 0u,
@@ -105,7 +106,6 @@ class CoreStateBindingContractTest {
             debugLease = true,
             debugLeases = emptyList(),
             operations = emptyList(),
-            nativePolicy = CoreApplyState.RestartRequired(CoreRestartScope.TARGET_APPLICATIONS),
             portsRuntime =
                 CorePortsRuntime(
                     CoreApplyState.Applied,
@@ -141,13 +141,47 @@ class CoreStateBindingContractTest {
         assertEquals(assessment, bound.autonomousAssessment)
         assertEquals("storage held", bound.storageFault)
         assertEquals(1, bound.activeCaptures)
-        assertEquals("setup_ready", bound.nativeStatus?.setup)
+        assertEquals(CoreNativeSetupHealth.SETUP_READY, bound.nativeStatus?.setup)
+        assertEquals(NativeDeliveryId.Command(8), bound.nativeStatus?.delivery?.id)
+        assertEquals(
+            "target_applications",
+            bound.nativeStatus
+                ?.delivery
+                ?.result
+                ?.restart,
+        )
         assertEquals("KPM inventory unavailable", bound.nativeStatus?.kpmObservationError)
         assertEquals(3L, bound.nativeStatus?.requiredHooks)
         native.requiredHooks = 0u
         native.delivery?.wireSha256 = null
         assertEquals(3L, bound.nativeStatus?.requiredHooks)
         assertEquals("a".repeat(64), bound.nativeStatus?.delivery?.wireSha256)
+    }
+
+    @Test
+    fun `native setup reasons stay typed while the debug export retains stable identifiers`() {
+        val model = native.toNativeStatusInfo()
+        val codec = kotlinx.serialization.json.Json { classDiscriminator = "kind" }
+        val variants =
+            CoreNativeSetupHealth.entries.map { model.copy(setup = it) } +
+                CoreNativeFilesystemSetup.entries.map { model.copy(filesystem = it) } +
+                CoreObservationFreshness.entries.map { model.copy(observation = it) } +
+                CoreNativeImplementationSource.entries.map { model.copy(selected = model.selected?.copy(source = it)) } +
+                CoreNativeAttemptDisposition.entries.map {
+                    model.copy(attempts = listOf(NativeAttemptInfo("boot", 3, 5, model.selected, it)))
+                }
+        for (sample in variants) {
+            val encoded = codec.encodeToString(NativeStatusInfo.serializer(), sample)
+            assertEquals(sample, codec.decodeFromString(NativeStatusInfo.serializer(), encoded))
+        }
+        val result =
+            native
+                .copy(
+                    policy = CoreApplyState.Failed(CoreApplyError.NATIVE_CAPACITY_EXCEEDED),
+                    delivery = native.delivery?.copy(id = CoreDeliveryId.Direct(4uL)),
+                ).toNativeStatusInfo()
+        assertEquals(NativeDeliveryId.Direct(4), result.delivery?.id)
+        assertEquals(PolicyDeliveryInfo("failed", reason = "native_capacity_exceeded"), result.delivery?.result)
     }
 
     @Test

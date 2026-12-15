@@ -2,7 +2,7 @@
 //! hook installation are separate; none constitutes a measured protection PASS.
 use crate::{
     ApplyState, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome,
-    ObservationFreshness, OperationId, PhaseOutcome, RestartScope, StateSnapshot,
+    ObservationFreshness, OperationId, RestartScope, StateSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use vpnhide_native_policy::{NativeSelection, NativeSelectionDetail};
@@ -41,12 +41,11 @@ pub struct NativeAttemptView {
     pub implementation: Option<NativeImplementation>,
     pub disposition: NativeAttemptDisposition,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeDeliveryView {
     pub backend: Option<NativeBackend>,
-    pub operation: Option<OperationId>,
+    pub id: crate::DeliveryId,
     pub config_revision: u64,
-    pub outcome: PhaseOutcome,
     /// Present only for a live attempt with a known wire.
     pub wire_sha256: Option<String>,
 }
@@ -104,6 +103,7 @@ pub struct NativeReadModel {
     pub kpm_observation_error: Option<String>,
     pub attempts: Vec<NativeAttemptView>,
     pub delivery: Option<NativeDeliveryView>,
+    pub policy: ApplyState<crate::NativePolicyId>,
     /// Desired supported policy, independent of which hooks happened to install.
     pub required_hooks: Option<u32>,
     pub installed_hooks: Option<u32>,
@@ -317,6 +317,7 @@ impl crate::StateSnapshot {
             kpm_observation_error: obs.kpm_observation_error.clone(),
             attempts: native.attempts.clone(),
             delivery: native.delivery(),
+            policy: native.policy(),
             legacy_installed: obs.installed.clone(),
             ..Default::default()
         };

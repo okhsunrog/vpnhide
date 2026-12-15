@@ -172,9 +172,12 @@ Successful resolution ends the retry. See [observation inputs](../crates/core-da
 - KPM lacks an independent generation token. Absence and return must be
   observed. Automatic environment reconciliation does not issue Zygisk
   authorizations. Zygisk grant recovery and provider trials are separate work.
-- The Native delivery view is derived for debugging and statistics. Its config
-  revision records the original attempt. Native startup and specialized
-  maintenance still produce phase records alongside live runtime updates.
+- Native statistics compare the worker epoch and delivery identity. A direct
+  attempt reuses the writer's dispatch sequence. A retained command uses its
+  own ID. They are distinct types even at the same numeric value. Reapplying
+  identical bytes at an unchanged revision cannot qualify an older counter
+  sample. These identities never establish runtime health or force a self-test.
+  Configuration revision is still available for correlating debug output.
 - Core and the app use the same [maintenance guard](../crates/core-rpc/src/recovery.rs)
   for recovery commands. An unverified managed install or withdrawal blocks
   Repair, credential changes, Cleanup and FullReset. A retained confirmed

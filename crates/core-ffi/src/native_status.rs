@@ -1,5 +1,5 @@
 //! Mechanical projection of Core-owned native selection, setup and coverage.
-use crate::{CoreNativeBackend, CoreObservationFreshness, CorePhaseOutcome};
+use crate::{CoreNativeBackend, CoreObservationFreshness};
 use vpnhide_core_rpc as rpc;
 
 macro_rules! status_enum {
@@ -120,21 +120,28 @@ impl From<rpc::NativeAttemptView> for CoreNativeAttemptView {
         }
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreDeliveryId {
+    Direct { sequence: u64 },
+    Command { operation: u64 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreNativeDeliveryView {
     pub backend: Option<CoreNativeBackend>,
-    pub operation: Option<u64>,
+    pub id: CoreDeliveryId,
     pub config_revision: u64,
-    pub outcome: CorePhaseOutcome,
     pub wire_sha256: Option<String>,
 }
 impl From<rpc::NativeDeliveryView> for CoreNativeDeliveryView {
     fn from(v: rpc::NativeDeliveryView) -> Self {
         Self {
             backend: v.backend.map(Into::into),
-            operation: v.operation.map(|o| o.0),
+            id: match v.id {
+                rpc::DeliveryId::Direct(sequence) => CoreDeliveryId::Direct { sequence },
+                rpc::DeliveryId::Command(op) => CoreDeliveryId::Command { operation: op.0 },
+            },
             config_revision: v.config_revision,
-            outcome: v.outcome.into(),
             wire_sha256: v.wire_sha256,
         }
     }
@@ -152,6 +159,7 @@ pub struct CoreNativeReadModel {
     pub kpm_observation_error: Option<String>,
     pub attempts: Vec<CoreNativeAttemptView>,
     pub delivery: Option<CoreNativeDeliveryView>,
+    pub policy: CoreApplyState,
     pub required_hooks: Option<u32>,
     pub installed_hooks: Option<u32>,
     pub missing_hooks: Option<u32>,
@@ -174,6 +182,7 @@ impl From<rpc::NativeReadModel> for CoreNativeReadModel {
             kpm_observation_error: v.kpm_observation_error,
             attempts: v.attempts.into_iter().map(Into::into).collect(),
             delivery: v.delivery.map(Into::into),
+            policy: v.policy.into(),
             required_hooks: v.required_hooks,
             installed_hooks: v.installed_hooks,
             missing_hooks: v.missing_hooks,

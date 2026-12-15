@@ -1,14 +1,7 @@
 package dev.okhsunrog.vpnhide.settings
 
 import dev.okhsunrog.vpnhide.NativeBackendId
-import dev.okhsunrog.vpnhide.NativeBootStatus
-import dev.okhsunrog.vpnhide.generated.HookIds
-import dev.okhsunrog.vpnhide.hasHook
-import dev.okhsunrog.vpnhide.hooksInMask
-import dev.okhsunrog.vpnhide.installedHooks
-import dev.okhsunrog.vpnhide.parseKeyValueLines
-import dev.okhsunrog.vpnhide.statistics.parseProtocolStatusBlock
-import dev.okhsunrog.vpnhide.statusError
+import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup
 
 internal enum class FilesystemHidingStatus {
     Unavailable,
@@ -36,13 +29,13 @@ internal fun resolveFilesystemHidingState(snapshot: dev.okhsunrog.vpnhide.Native
     if (!snapshot.current) return FilesystemHidingState(FilesystemHidingStatus.Unknown, backend)
     val status =
         when (model?.filesystem) {
-            "unavailable" -> FilesystemHidingStatus.Unavailable
-            "disabled" -> FilesystemHidingStatus.Disabled
-            "enabled" -> FilesystemHidingStatus.Active
-            "pending_enable" -> FilesystemHidingStatus.PendingEnable
-            "pending_disable" -> FilesystemHidingStatus.PendingDisable
-            "setup_error" -> FilesystemHidingStatus.HookSetupError
-            else -> FilesystemHidingStatus.Unknown
+            CoreNativeFilesystemSetup.UNAVAILABLE -> FilesystemHidingStatus.Unavailable
+            CoreNativeFilesystemSetup.DISABLED -> FilesystemHidingStatus.Disabled
+            CoreNativeFilesystemSetup.ENABLED -> FilesystemHidingStatus.Active
+            CoreNativeFilesystemSetup.PENDING_ENABLE -> FilesystemHidingStatus.PendingEnable
+            CoreNativeFilesystemSetup.PENDING_DISABLE -> FilesystemHidingStatus.PendingDisable
+            CoreNativeFilesystemSetup.SETUP_ERROR -> FilesystemHidingStatus.HookSetupError
+            null, CoreNativeFilesystemSetup.UNKNOWN -> FilesystemHidingStatus.Unknown
         }
     return FilesystemHidingState(status, backend, model?.observationError)
 }

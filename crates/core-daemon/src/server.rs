@@ -618,7 +618,7 @@ impl CoreState {
                     let id = intent.map(|i| self.native_identity(i.backend, &i.wire));
                     snapshot.runtime.native.record_delivery(
                         crate::runtime::native_outcome(phase.outcome, id),
-                        Some(record.op),
+                        vpnhide_core_rpc::DeliveryId::Command(record.op),
                         snapshot.config_revision,
                         id,
                     );
@@ -739,7 +739,9 @@ impl CoreState {
                     || native
                         .receiver()
                         .and_then(|owner| owner.attempt)
-                        .is_some_and(|attempt| attempt.operation == Some(grant))
+                        .is_some_and(|attempt| {
+                            attempt.id == vpnhide_core_rpc::DeliveryId::Command(grant)
+                        })
                 {
                     native.invalidate(Default::default());
                 }
