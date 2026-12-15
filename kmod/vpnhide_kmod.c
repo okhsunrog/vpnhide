@@ -76,7 +76,6 @@
 #include "generated/iface_lists.h"
 #include "generated/hook_ids.h"
 #include "shared/vpnhide_logic.h"
-#include "shared/vpnhide_diag_proc.h"
 
 #ifndef CONFIG_ARM64
 #error "vpnhide_kmod currently supports only arm64 (handlers read regs->regs[N] directly)"
@@ -260,7 +259,7 @@ static bool hook_active(enum vpnhide_hook_id hook_id)
 {
 	u32 bit = vpnhide_hook_bit(hook_id);
 
-	if (!(READ_ONCE(active_hook_mask) & bit) || vpnhide_diag_raw_current())
+	if (!(READ_ONCE(active_hook_mask) & bit))
 		return false;
 	return (target_mask() & bit) != 0;
 }
@@ -374,14 +373,6 @@ static ssize_t ctl_write(struct file *file, const char __user *ubuf,
 		return -EFAULT;
 	}
 	buf[count] = '\0';
-	if (count >= sizeof(VPNHIDE_DIAG_RAW_PREFIX) - 1 &&
-	    !memcmp(buf, VPNHIDE_DIAG_RAW_PREFIX,
-		    sizeof(VPNHIDE_DIAG_RAW_PREFIX) - 1)) {
-		ssize_t result = vpnhide_diag_raw_write(buf, count);
-
-		kfree(buf);
-		return result;
-	}
 	newt = kcalloc(MAX_TARGET_UIDS, sizeof(*newt), GFP_KERNEL);
 	if (!newt) {
 		kfree(buf);
@@ -434,7 +425,7 @@ static ssize_t ctl_write(struct file *file, const char __user *ubuf,
  * so the output streams without a whole-snapshot allocation or byte ceiling. */
 static void *ctl_seq_start(struct seq_file *m, loff_t *pos)
 {
-	if (*pos >= 4 + MAX_TARGET_UIDS)
+	if (*pos >= 3 + MAX_TARGET_UIDS)
 		return NULL;
 	return (void *)(unsigned long)(*pos + 1);
 }
@@ -468,13 +459,11 @@ static int ctl_seq_show(struct seq_file *m, void *v)
 			   VPNHIDE_TELEMETRY_VERSION, VPNHIDE_BACKEND_KMOD,
 			   LINUX_VERSION_CODE, hooks, error);
 	} else if (item == 2) {
-		return vpnhide_diag_raw_show(m);
-	} else if (item == 3) {
 		seq_printf(m, "vpnhide %u stats\n", VPNHIDE_TELEMETRY_VERSION);
 	} else {
 		struct stats_row row;
 		unsigned long flags;
-		int hook, index = (int)item - 4;
+		int hook, index = (int)item - 3;
 
 		spin_lock_irqsave(&stats_lock, flags);
 		if (index >= nr_stats_rows) {
@@ -547,15 +536,6 @@ static int dev_ioctl_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
 
 	data->cmd = (unsigned int)regs->regs[1];
 	data->kifr = (struct ifreq *)regs->regs[2];
-	if (data->cmd == SIOCGIFNAME && data->kifr) {
-		unsigned char name[IFNAMSIZ];
-
-		if (copy_from_kernel_nofault(name, data->kifr->ifr_name,
-					     sizeof(name)) == 0)
-			vpnhide_diag_register_name(&vpnhide_diag_state,
-						   &vpnhide_diag_callbacks,
-						   name);
-	}
 	data->active = hook_active(VPNHIDE_HOOK_DEV_IOCTL);
 
 	vpnhide_dbg("dev_ioctl_entry: uid=%u target=%d cmd=0x%x\n",
@@ -2839,21 +2819,6 @@ static int __init vpnhide_init_impl(void)
 	 * service.sh and the VPN Hide app (both root). Apps must not see the
 	 * control channel. (Renamed from vpnhide_targets for semantic accuracy
 	 * — it is now control+stats, not just targets, §OPEN-4.) */
-	/* Optional diagnostic scope. Dynamically resolve helpers: their absence on
-	 * a trimmed KMI must not prevent the protection backend from loading.
-	 * The preflight-only early return above never publishes this endpoint.
-	 */
-	ret = vpnhide_diag_raw_init(
-		VPNHIDE_BACKEND_KMOD,
-		(vpnhide_diag_getpid_fn)resolve_kernel_symbol("get_task_pid"),
-		(vpnhide_diag_putpid_fn)resolve_kernel_symbol("put_pid"),
-		(vpnhide_diag_pidnr_fn)resolve_kernel_symbol("pid_vnr"),
-		(vpnhide_diag_clock_fn)resolve_kernel_symbol(
-			"ktime_get_with_offset"));
-	if (ret)
-		pr_warn(MODNAME ": diagnostic RAW capability unavailable: %d\n",
-			ret);
-
 	if (!proc_create("vpnhide_ctl", 0600, NULL, &ctl_proc_ops)) {
 		/* Without /proc/vpnhide_ctl userspace cannot configure the
 		 * target list, so the module would silently filter nothing —

@@ -24,7 +24,7 @@ pub fn observe_twin(
         None
     };
     let deadline = BootDeadline::from_now(Duration::from_secs(15))?;
-    let (child, socket) = spawn_collector(TWIN_MODE, uid, gid)?;
+    let (child, socket) = spawn_collector(uid, gid)?;
     let pid = child.0.id();
     let mut reader = DeadlineReader {
         stream: &socket,
@@ -50,23 +50,6 @@ pub fn observe_twin(
         vpn,
         twin,
     })
-}
-
-#[cfg(feature = "fixture-oracle")]
-pub fn observe_reference(
-    backend: u32,
-    uid: u32,
-    gid: u32,
-    name: &str,
-    routes: &RouteFixtureSpec,
-) -> io::Result<(NativeMeasurement, NativeMeasurement)> {
-    let context = if cfg!(target_os = "android") {
-        Some(selinux_context()?)
-    } else {
-        None
-    };
-    let pair = observe_with_context(backend, uid, gid, name, Some(routes), context)?;
-    Ok((pair.raw, pair.protected))
 }
 
 pub fn twin_worker() -> io::Result<()> {

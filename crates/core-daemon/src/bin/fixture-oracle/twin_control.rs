@@ -101,7 +101,7 @@ fn verify_routes(
         .as_ref()
         .ok_or("route worker sample missing")?;
     let count = RouteCheck::required().len() + RouteCheck::rules().count();
-    let outcome = routes.finish(worker, None, false);
+    let outcome = routes.finish(worker);
     println!(
         "NATIVE_TWIN_ROUTES={}",
         serde_json::to_string(&outcome.result)?

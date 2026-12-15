@@ -77,7 +77,7 @@ pub use logcat::{
 pub mod recovery;
 pub use vpnhide_diagnostic_model::{
     DiagnosticError, DiagnosticRun, DiagnosticWorkerReport, DiagnosticWorkerTask,
-    NativeWorkerInstruction, NativeWorkerRequest, PortsFixtureSpec, PortsWorkerRequest,
+    NativeWorkerRequest, PortsFixtureSpec, PortsWorkerRequest,
 };
 
 pub use vpnhide_diagnostic_model::framework::{FrameworkWorkerRequest, FrameworkWorkerTask};
@@ -648,9 +648,7 @@ pub trait VpnhideCore {
     async fn ports_worker_step(
         request: PortsWorkerRequest,
     ) -> Result<Option<PortsFixtureSpec>, DiagnosticError>;
-    async fn native_worker_step(
-        request: NativeWorkerRequest,
-    ) -> Result<NativeWorkerInstruction, DiagnosticError>;
+    async fn admit_native_worker(request: NativeWorkerRequest) -> Result<(), DiagnosticError>;
     async fn finish_diagnostic_worker(session: u64, core_epoch: u64)
     -> Result<(), DiagnosticError>;
     async fn join_diagnostic_worker() -> Result<Option<DiagnosticWorkerTask>, DiagnosticError>;
@@ -840,7 +838,6 @@ mod tests {
                         proven: vpnhide_diagnostic_model::PortsVector::ALL.to_vec(),
                         ..Default::default()
                     }),
-                    native_raw: None,
                     routes: None,
                     filesystem: None,
                     sys_interfaces: None,

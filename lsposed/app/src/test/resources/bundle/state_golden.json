@@ -1,5 +1,5 @@
 {
-    "schema": 20,
+    "schema": 21,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -141,7 +141,6 @@
             "binding": null,
             "addresses": null,
             "procInterfaces": null,
-            "nativeRaw": null,
             "sysInterfaces": null,
             "filesystem": null,
             "routes": {
@@ -493,7 +492,6 @@
                     "binding": null,
                     "addresses": null,
                     "procInterfaces": null,
-                    "nativeRaw": null,
                     "sysInterfaces": null,
                     "filesystem": null,
                     "routes": {
@@ -769,7 +767,6 @@
                 "binding": null,
                 "addresses": null,
                 "procInterfaces": null,
-                "nativeRaw": null,
                 "sysInterfaces": null,
                 "filesystem": null,
                 "routes": {

@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema 20, paired APK/Core RPC50 and diagnostic contract13. Historical captures use
+schema 21, paired APK/Core RPC51 and diagnostic contract 14. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -47,6 +47,7 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
+| 21 | main (unreleased) | Removed the native RAW receipt. Kernel checks use the TUN twin. |
 | 20 | main (unreleased) | The boot outcome describes startup only. `nativeStatus.model.delivery.detail` carries the failed attempt’s capacity report or technical message. The typed reason stays under `result`. |
 | 19 | development | Native delivery identifies a direct sequence within a worker epoch or a retained command ID. Its `result` uses the typed policy state, error reason and restart scope. Do not query a direct sequence as a journal operation. |
 | 18 | development | Ports attempt context is now in the autonomous snapshot's `portsAttempt`. The two family results remain in `delivery`. Native boot metadata no longer repeats the Ports attempt. |
@@ -98,7 +99,6 @@ derives the verdict from the required check outcomes. A failed run and a recorde
 
 | Evidence | Meaning and limits |
 | --- | --- |
-| `run.nativeRaw` | Full shared receipt: exact worker thread/process identity, paired or failed interval and retained observations. Root visibility cannot substitute for same-worker RAW visibility. |
 | `run.binding` | Separate libc/syscall actors, setter/readback and ordinary controls. A setter error cannot erase a positively observed binding leak. |
 | `run.addresses` | Per-actor/per-vector IPv4/IPv6 and NULL-buffer controls. Interface-only getifaddrs proof cannot establish address coverage. |
 | `run.procInterfaces` | `/proc/net/dev` and `/proc/net/if_inet6` through both read actors. Current reference `.ko` QEMU still exposes all four leaks. |

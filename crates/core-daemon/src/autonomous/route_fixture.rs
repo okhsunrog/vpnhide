@@ -343,12 +343,7 @@ impl RouteFixture {
     pub fn close_for_oracle(mut self) -> RouteCleanup {
         self.measure_cleanup()
     }
-    pub fn finish(
-        mut self,
-        worker: &RouteMeasurement,
-        raw: Option<&RouteMeasurement>,
-        protected: bool,
-    ) -> RouteCompletion {
+    pub fn finish(mut self, worker: &RouteMeasurement) -> RouteCompletion {
         let RouteCleanup {
             end,
             cleanup,
@@ -362,20 +357,11 @@ impl RouteFixture {
             Some(&end),
             Some(&cleanup),
         ];
-        let result = if protected {
-            vpnhide_diagnostic_model::evaluate_paired_route_fixture(
-                &self.spec,
-                measurements,
-                raw,
-                interfaces_clean,
-            )
-        } else {
-            vpnhide_diagnostic_model::evaluate_route_fixture(
-                &self.spec,
-                measurements,
-                interfaces_clean,
-            )
-        };
+        let result = vpnhide_diagnostic_model::evaluate_route_fixture(
+            &self.spec,
+            measurements,
+            interfaces_clean,
+        );
         RouteCompletion {
             end,
             cleanup,

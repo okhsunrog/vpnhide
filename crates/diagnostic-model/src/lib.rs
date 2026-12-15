@@ -407,7 +407,7 @@ fn positive(spec: &NativeFixtureSpec, observation: &NativeMeasurement) -> bool {
         && ordinary_preserved(spec, observation)
 }
 
-fn native_raw_positive(
+fn native_control_visible(
     spec: &NativeFixtureSpec,
     raw: &NativeMeasurement,
     check: NativeCheck,
@@ -793,8 +793,22 @@ mod tests {
     }
 }
 
-mod native_raw;
-pub use native_raw::*;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiagnosticThreadIdentity {
+    pub uid: u32,
+    pub pid: u32,
+    pub process_start_ticks: u64,
+    pub tid: u32,
+    pub thread_start_ticks: u64,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeWorkerRequest {
+    pub session: u64,
+    pub core_epoch: u64,
+    pub tid: u32,
+}
 
 mod link_access;
 pub use link_access::*;

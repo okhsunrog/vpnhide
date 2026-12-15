@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
     time::Duration,
 };
-use vpnhide_core_daemon::autonomous::{native_fixture::TunFixture, route_fixture::RouteFixture};
+use vpnhide_core_daemon::autonomous::route_fixture::RouteFixture;
 use vpnhide_diagnostic_model::{RouteCheck, RouteMeasurement};
 pub fn verify(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
     verify_measurements(protected)?;
@@ -13,9 +13,6 @@ pub fn verify(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub fn verify_measurements(protected: bool) -> Result<(), Box<dyn std::error::Error>> {
-    // Keep a distinct DOWN witness for the existing thread-RAW handshake; the
-    // two UP route owners never masquerade as the old DOWN fixture spec.
-    let witness = TunFixture::create(0x0123_4567_89b0)?;
     let fixture = RouteFixture::create(0x0123_4567_89b0)?;
     println!("ROUTE_SPEC={}", serde_json::to_string(&fixture.spec)?);
     println!(
@@ -26,11 +23,6 @@ pub fn verify_measurements(protected: bool) -> Result<(), Box<dyn std::error::Er
         "ROUTE_ROOT_START={}",
         serde_json::to_string(&fixture.start)?
     );
-    let raw = if protected {
-        Some(super::raw_control::verify(&witness.spec, None)?)
-    } else {
-        None
-    };
     let mut command = Command::new(std::env::current_exe()?);
     command
         .args(["route-worker", &serde_json::to_string(&fixture.spec)?])
@@ -57,41 +49,7 @@ pub fn verify_measurements(protected: bool) -> Result<(), Box<dyn std::error::Er
     }
     let worker: RouteMeasurement = serde_json::from_slice(&output.stdout)?;
     println!("ROUTE_WORKER={}", serde_json::to_string(&worker)?);
-    if let Some(raw) = &raw {
-        println!("ROUTE_APP_RAW={}", serde_json::to_string(&raw.raw)?);
-        println!(
-            "ROUTE_SAME_THREAD_PROTECTED={}",
-            serde_json::to_string(&raw.protected)?
-        );
-        println!(
-            "ROUTE_OTHER_THREAD_PROTECTED={}",
-            serde_json::to_string(&raw.other_thread)?
-        );
-    }
-    let spec = fixture.spec.clone();
-    let negative = fixture.negative.clone();
-    let start = fixture.start.clone();
-    let completion = fixture.finish(&worker, raw.as_ref().map(|v| &v.raw), protected);
-    // The route fixture already has an ordinary TUN twin. Compare the candidate
-    // root/twin control against RAW on the exact same protected observation.
-    let root_twin = vpnhide_diagnostic_model::evaluate_route_fixture(
-        &spec,
-        [
-            Some(&negative),
-            Some(&start),
-            Some(&worker),
-            Some(&completion.end),
-            Some(&completion.cleanup),
-        ],
-        completion.interfaces_clean,
-    );
-    if root_twin != completion.result {
-        return Err(format!(
-            "route root/twin and current controls disagree: twin={root_twin:?} current={:?}",
-            completion.result
-        )
-        .into());
-    }
+    let completion = fixture.finish(&worker);
     println!("ROUTE_ROOT_END={}", serde_json::to_string(&completion.end)?);
     println!(
         "ROUTE_CLEANUP={}",
@@ -101,28 +59,6 @@ pub fn verify_measurements(protected: bool) -> Result<(), Box<dyn std::error::Er
         "ROUTE_RESULT={}",
         serde_json::to_string(&completion.result)?
     );
-    if let Some(raw) = &raw {
-        // All worker variants use the actual Root end and post-close cleanup.
-        for measurement in [&raw.protected, &raw.other_thread] {
-            let result = vpnhide_diagnostic_model::evaluate_paired_route_fixture(
-                &spec,
-                [
-                    Some(&negative),
-                    Some(&start),
-                    Some(measurement),
-                    Some(&completion.end),
-                    Some(&completion.cleanup),
-                ],
-                Some(&raw.raw),
-                completion.interfaces_clean,
-            );
-            if !result.complete() {
-                return Err(
-                    format!("route RAW thread isolation/cleanup failed: {result:?}").into(),
-                );
-            }
-        }
-    }
     if !completion.interfaces_clean
         || if protected {
             !completion.result.complete()

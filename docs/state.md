@@ -225,11 +225,6 @@ shows up instead of being hidden by a corrected copy of the logic.
 
 The debug bundle cats it verbatim into a `kmod_diag` section. No UI surface.
 
-RAW state is in memory. It is scoped to the registered test thread, expires on
-the boot clock and requires an explicit revoke and readback before the normal
-measurement. It shares the existing control endpoint. See the
-[RAW wire contract](protocol.md#diagnostic-raw-control-v3).
-
 ### KPM Supercall Channel
 
 No file or proc node. Core sends the same `vpnhide 2 config` text

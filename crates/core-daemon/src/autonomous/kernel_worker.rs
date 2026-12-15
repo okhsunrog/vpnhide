@@ -1,30 +1,17 @@
 //! A private Core child for kernel diagnostics. No APK/RPC caller can launch it
 //! with Core credentials or use its inherited SELinux context.
 use super::boot_time::{BootDeadline, BootInstant};
-use super::native_exchange::NativeExchange;
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::{fs::MetadataExt, net::UnixStream, process::CommandExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
-use vpnhide_diagnostic_model::{
-    DiagnosticThreadIdentity, NativeMeasurement, NativeRawReceipt, NativeWorkerInstruction,
-    NativeWorkerPhase, RouteFixtureSpec,
-};
+use vpnhide_diagnostic_model::{DiagnosticThreadIdentity, NativeMeasurement, RouteFixtureSpec};
 use vpnhide_loader_ipc::image;
 
-pub const MODE: &str = "diagnostic-kernel-worker";
 const INET_GID: libc::gid_t = 3003;
 const FRAME_LIMIT: usize = 512 * 1024;
-
-pub(super) struct KernelPair {
-    pub identity: DiagnosticThreadIdentity,
-    pub selinux_context: String,
-    pub raw: NativeMeasurement,
-    pub protected: NativeMeasurement,
-    pub receipt: NativeRawReceipt,
-}
 
 struct ChildGuard(Child);
 impl Drop for ChildGuard {
@@ -165,7 +152,7 @@ impl Read for DeadlineReader<'_> {
     }
 }
 
-fn spawn_collector(mode: &str, uid: u32, gid: u32) -> io::Result<(ChildGuard, UnixStream)> {
+fn spawn_collector(uid: u32, gid: u32) -> io::Result<(ChildGuard, UnixStream)> {
     if uid < 10_000 || gid == 0 || unsafe { libc::geteuid() } != 0 {
         return Err(io::Error::other(
             "kernel diagnostics require Core and an app identity",
@@ -176,7 +163,7 @@ fn spawn_collector(mode: &str, uid: u32, gid: u32) -> io::Result<(ChildGuard, Un
     socket.set_write_timeout(Some(Duration::from_millis(250)))?;
     let mut command = Command::new("/proc/self/exe");
     command
-        .arg(mode)
+        .arg(TWIN_MODE)
         .env_clear()
         .stdin(Stdio::from(OwnedFd::from(other.try_clone()?)))
         .stdout(Stdio::from(OwnedFd::from(other)))
@@ -200,98 +187,6 @@ fn selinux_context() -> io::Result<String> {
     Ok(context)
 }
 
-pub(super) fn observe(
-    backend: u32,
-    uid: u32,
-    gid: u32,
-    interface: &str,
-    routes: Option<&RouteFixtureSpec>,
-) -> io::Result<KernelPair> {
-    observe_with_context(
-        backend,
-        uid,
-        gid,
-        interface,
-        routes,
-        Some(selinux_context()?),
-    )
-}
-
-fn observe_with_context(
-    backend: u32,
-    uid: u32,
-    gid: u32,
-    interface: &str,
-    routes: Option<&RouteFixtureSpec>,
-    context: Option<String>,
-) -> io::Result<KernelPair> {
-    let deadline = BootDeadline::from_now(Duration::from_millis(u64::from(
-        vpnhide_protocol::diagnostic_raw::MAX_TOTAL_MS,
-    )))?;
-    let (child, socket) = spawn_collector(MODE, uid, gid)?;
-    let pid = child.0.id();
-    let mut reader = DeadlineReader {
-        stream: &socket,
-        deadline,
-    };
-    if !receive::<bool>(&mut reader)? {
-        return Err(io::Error::other("kernel collector did not become ready"));
-    }
-    let admitted = identity(pid, uid, gid, context.as_deref())?;
-    let revalidate = || {
-        if identity(pid, uid, gid, context.as_deref())? != admitted {
-            return Err(io::Error::other("kernel diagnostic child identity changed"));
-        }
-        Ok(())
-    };
-    let wire = |error| io::Error::other(format!("kernel collector RAW exchange: {error:?}"));
-    let (mut exchange, register) = NativeExchange::begin(admitted, Some(backend)).map_err(wire)?;
-    if !matches!(register, NativeWorkerInstruction::Register { .. }) {
-        return Err(io::Error::other("kernel RAW lease unavailable"));
-    }
-    frame(&mut &socket, &(interface, routes, register))?;
-    let registered: bool = receive(&mut reader)?;
-    if !registered {
-        return Err(io::Error::other("kernel collector did not register"));
-    }
-    revalidate()?;
-    let raw = exchange
-        .step(admitted, NativeWorkerPhase::Registered, routes, deadline)
-        .map_err(wire)?;
-    frame(&mut &socket, &raw)?;
-    let native = Box::new(receive(&mut reader)?);
-    revalidate()?;
-    let protect = exchange
-        .step(
-            admitted,
-            NativeWorkerPhase::RawMeasured { native },
-            routes,
-            deadline,
-        )
-        .map_err(wire)?;
-    let raw = exchange
-        .receipt()
-        .qualified_sample()
-        .cloned()
-        .ok_or_else(|| io::Error::other("kernel collector RAW sample unqualified"))?;
-    frame(&mut &socket, &protect)?;
-    let protected: NativeMeasurement = receive(&mut reader)?;
-    revalidate()?;
-    if !protected.bounded_for_routes(routes) {
-        return Err(io::Error::other(
-            "kernel collector protected sample malformed",
-        ));
-    }
-    frame(&mut &socket, &true)?;
-    Ok(KernelPair {
-        identity: admitted,
-        selinux_context: context.unwrap_or_default(),
-        raw,
-        protected,
-        receipt: exchange.receipt(),
-    })
-}
-
 fn check_worker_credentials() -> io::Result<()> {
     if unsafe { libc::geteuid() } < 10_000
         || unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) } != 1
@@ -303,39 +198,6 @@ fn check_worker_credentials() -> io::Result<()> {
     Ok(())
 }
 
-pub fn worker() -> io::Result<()> {
-    check_worker_credentials()?;
-    let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
-    frame(&mut output, &true)?;
-    let (interface, routes, register): (String, Option<RouteFixtureSpec>, NativeWorkerInstruction) =
-        receive(&mut input)?;
-    let NativeWorkerInstruction::Register { nonce } = register else {
-        return Err(io::Error::other("missing kernel RAW registration"));
-    };
-    if interface.len() != 15
-        || !interface.starts_with("tun")
-        || !interface.as_bytes()[3..].iter().all(u8::is_ascii_hexdigit)
-        || routes.as_ref().is_some_and(|spec| !spec.valid())
-    {
-        return Err(io::Error::other("invalid kernel route fixture"));
-    }
-    vpnhide_checks::diagnostic_raw::register(nonce)?;
-    frame(&mut output, &true)?;
-    for expected in [
-        NativeWorkerInstruction::ObserveRaw,
-        NativeWorkerInstruction::ObserveProtected,
-    ] {
-        if receive::<NativeWorkerInstruction>(&mut input)? != expected {
-            return Err(io::Error::other(
-                "out-of-order kernel diagnostic instruction",
-            ));
-        }
-        frame(&mut output, &observe_probes(&interface, routes.as_ref()))?;
-    }
-    let _: bool = receive(&mut input)?;
-    Ok(())
-}
-
 fn observe_probes(interface: &str, routes: Option<&RouteFixtureSpec>) -> NativeMeasurement {
     let mut sample = vpnhide_checks::fixture::observe(interface);
     sample.routes = routes
@@ -344,6 +206,4 @@ fn observe_probes(interface: &str, routes: Option<&RouteFixtureSpec>) -> NativeM
 }
 
 mod twin;
-#[cfg(feature = "fixture-oracle")]
-pub use twin::observe_reference;
 pub use twin::{TWIN_MODE, TwinMeasurements, observe_twin, twin_worker};

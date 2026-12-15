@@ -2764,11 +2764,11 @@ impl VpnhideCore for CoreServer {
         .unwrap_or(Err(vpnhide_core_rpc::DiagnosticError::Disabled))
     }
 
-    async fn native_worker_step(
+    async fn admit_native_worker(
         self,
         _ctx: Context,
         request: vpnhide_core_rpc::NativeWorkerRequest,
-    ) -> Result<vpnhide_core_rpc::NativeWorkerInstruction, vpnhide_core_rpc::DiagnosticError> {
+    ) -> Result<(), vpnhide_core_rpc::DiagnosticError> {
         let peer = self
             .peer
             .ok_or(vpnhide_core_rpc::DiagnosticError::WrongProcess)?;
@@ -2780,11 +2780,7 @@ impl VpnhideCore for CoreServer {
             .map_err(|_| vpnhide_core_rpc::DiagnosticError::Busy)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let backend = self
-                .state
-                .publisher
-                .inspect(|s| crate::autonomous::raw_backend(s.runtime.native.applied()));
-            self.state.diagnostics.native_step(peer, backend, request)
+            self.state.diagnostics.admit_native_worker(peer, request)
         })
         .await
         .unwrap_or(Err(vpnhide_core_rpc::DiagnosticError::Disabled))

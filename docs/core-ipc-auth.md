@@ -82,14 +82,14 @@ target UID.
 Core's kernel-only diagnostic collector uses an inherited private socket pair.
 Core derives its UID and GID from the diagnostic app's private directory and
 checks its birth, single-thread identity, credentials, SELinux context and
-network namespace before granting and revoking RAW. This child has zero
+network namespace before and after reading both fixtures. This child has zero
 effective, permitted, inheritable and ambient capabilities and
 `no_new_privs`. With a kernel backend this child owns all native observations.
 The Android worker acknowledges the Core-owned assignment without submitting
-native data or requesting a RAW lease. Its authenticated RPC continues to run
+native data. Its authenticated RPC continues to run
 Java/LSPosed and Ports. With Zygisk, native observations still belong to the
 Android worker and its collector thread is authenticated separately. Core rejects
-reports or native-step requests inconsistent with the issued assignment.
+reports or collector admissions inconsistent with the issued assignment.
 
 ## APK connection and save path
 
@@ -100,7 +100,7 @@ reports or native-step requests inconsistent with the issued assignment.
   single reducer owns current/last-good publication, fencing generations, request
   success/failure order, epochs and revisions.
   Disconnect withdraws current evidence; reconnection retries reads, not writes.
-- RPC50 sends ordinary field batches through `save` with an epoch and base
+- RPC51 sends ordinary field batches through `save` with an epoch and base
   revision. No durable ID is allocated for Save. A lost response uses a
   writer barrier and current-state read, without resubmitting the edit.
 - `reconcile_policy` accepts an epoch, base revision and one of two actions.

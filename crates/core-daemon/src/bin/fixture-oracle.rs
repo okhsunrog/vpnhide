@@ -17,8 +17,6 @@ use vpnhide_diagnostic_model::{
 
 #[path = "fixture-oracle/preflight_control.rs"]
 mod preflight_control;
-#[path = "fixture-oracle/raw_control.rs"]
-mod raw_control;
 #[path = "fixture-oracle/route_control.rs"]
 mod route_control;
 #[path = "fixture-oracle/twin_control.rs"]
@@ -54,9 +52,6 @@ fn routes() -> io::Result<Vec<Vec<u8>>> {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     use vpnhide_core_daemon::autonomous::kernel_worker;
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.as_slice() == [kernel_worker::MODE] {
-        return Ok(kernel_worker::worker()?);
-    }
     if args.as_slice() == [kernel_worker::TWIN_MODE] {
         return Ok(kernel_worker::twin_worker()?);
     }
@@ -66,11 +61,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .any(|p| p == "vpnhide_fixture_oracle=1")
     {
         return Err("not an explicitly enabled QEMU oracle boot".into());
-    }
-    if let [mode, name] = args.as_slice()
-        && mode == "raw-thread-worker"
-    {
-        return raw_control::worker(name);
     }
     if let [mode, raw_spec] = args.as_slice()
         && mode == "route-worker"
@@ -112,12 +102,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err("invalid native twin scope".into()),
         };
         return twin_control::verify(uid.parse()?, gid.parse()?, filesystem);
-    }
-    if let [mode, key] = args.as_slice()
-        && matches!(mode.as_str(), "kpm-raw-v3" | "kpm-raw-unsupported")
-    {
-        let fixture = TunFixture::create(0x0123_4567_89ab)?;
-        return raw_control::verify_kpm(&fixture.spec, key, mode == "kpm-raw-v3");
     }
     if let [mode, phase] = args.as_slice()
         && mode == "kpm-twin"
@@ -199,9 +183,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "FIXTURE_ROOT_START={}",
         serde_json::to_string(&fixture.root_start)?
     );
-    if protected {
-        raw_control::verify(&fixture.spec, None)?;
-    }
     let mut command = Command::new(std::env::current_exe()?);
     command
         .args(["worker", fixture.spec.interface.name.as_str()])

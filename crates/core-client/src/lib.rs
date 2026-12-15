@@ -168,9 +168,7 @@ impl CoreClient {
         CALL_DEADLINE
     );
     call!(
-        native_worker_step(
-            request: NativeWorkerRequest,
-        ) -> Result<NativeWorkerInstruction, DiagnosticError>,
+        admit_native_worker(request: NativeWorkerRequest) -> Result<(), DiagnosticError>,
         CALL_DEADLINE
     );
     call!(

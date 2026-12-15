@@ -213,7 +213,7 @@ Qualified layout candidates must validate object owners, list links and the
 complete original kernel count; missing helpers, malformed objects, count changes
 or ambiguous layouts leave the response unchanged. The filled-buffer compactor
 uses the same interface-label predicate. The mandatory QEMU `ifconf_probe` checks
-size, fill, stale tail and ordinary-address preservation in separate RAW and
+size, fill, stale tail and ordinary-address preservation in separate unfiltered and
 protected boots. See the [qualification record](archive/2026-11-03-kpm-ifconf-qualification.md)
 for exact reference kernels and the rejected helper-hook experiment. Vendor
 layouts and genuine 32-bit compat callers are not inferred from these results.

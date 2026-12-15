@@ -55,7 +55,7 @@ struct Active {
     task: Option<DiagnosticWorkerTask>,
     worker: Option<WorkerIdentity>,
     report: Option<WorkerNativeReport>,
-    native: Option<super::native_exchange::NativeExchange>,
+    native: Option<DiagnosticThreadIdentity>,
     finished: bool,
     framework: Option<Arc<Mutex<FrameworkRun>>>,
     ports: Option<Arc<Mutex<PortsRun>>>,
@@ -320,7 +320,6 @@ fn worker_identity(
 #[derive(Default)]
 struct NativeEvidence {
     address_snapshot_unstable: bool,
-    native_raw: Option<NativeRawReceipt>,
     kernel_filters: Option<KernelFilterResult>,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
@@ -333,7 +332,6 @@ struct NativeEvidence {
 }
 struct MeasurementFailure {
     transient: bool,
-    native_raw: Option<NativeRawReceipt>,
     kernel_filters: Option<KernelFilterResult>,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
@@ -507,7 +505,6 @@ impl Coordinator {
             kernel_filters: None,
             link_request_denial: None,
             ports: None,
-            native_raw: None,
             routes: None,
             filesystem: None,
             sys_interfaces: None,
@@ -570,7 +567,6 @@ impl Coordinator {
             Ok(_) => self.measure(&state, session),
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(detail),
-                native_raw: None,
                 kernel_filters: None,
                 link_request_denial: None,
                 routes: None,
@@ -607,11 +603,6 @@ impl Coordinator {
         if inner.active.as_ref().is_none_or(|a| a.session != session) {
             return;
         }
-        let raw_receipt = inner
-            .active
-            .as_ref()
-            .and_then(|a| a.native.as_ref())
-            .map(|n| n.receipt());
         inner.active = None;
         let clean = result
             .as_ref()
@@ -632,10 +623,8 @@ impl Coordinator {
         let Some(run) = inner.last.as_mut() else {
             return;
         };
-        run.native_raw = raw_receipt;
         match result {
             Ok(evidence) => {
-                run.native_raw = evidence.native_raw.or(run.native_raw.take());
                 run.kernel_filters = evidence.kernel_filters;
                 run.link_request_denial = evidence.link_request_denial;
                 run.routes = evidence.routes;
@@ -649,7 +638,6 @@ impl Coordinator {
                 };
             }
             Err(failure) => {
-                run.native_raw = failure.native_raw.or(run.native_raw.take());
                 run.kernel_filters = failure.kernel_filters;
                 run.link_request_denial = failure.link_request_denial;
                 run.routes = failure.routes;
@@ -738,7 +726,6 @@ impl Coordinator {
                 .map_err(|(stage, error)| {
                     Box::new(MeasurementFailure {
                         transient: transient_worker_error(&error),
-                        native_raw: None,
                         kernel_filters: None,
                         link_request_denial: None,
                         routes: None,
@@ -773,11 +760,9 @@ impl Coordinator {
                     self.remember_native_cleanup(&twin.spec, &cleanup)
                 });
                 let unavailable = NativeMeasurement::unavailable(ProbeError::Unsupported);
-                let (_, route_cleaned) =
-                    self.finish_route_fixture(routes, &unavailable, None, None, use_twin);
+                let (_, route_cleaned) = self.finish_route_fixture(routes, &unavailable);
                 return Err(Box::new(MeasurementFailure {
                     transient: transient_worker_error(&failure.error),
-                    native_raw: None,
                     kernel_filters: None,
                     link_request_denial: None,
                     routes: None,
@@ -802,8 +787,7 @@ impl Coordinator {
             .expect("diagnostic coordinator")
             .app_dir
             .clone();
-        let native_collector = if matches!(plan.context.native, NativeCoverage::Backend(backend) if backend != DiagnosticNativeBackend::Zygisk)
-        {
+        let native_collector = if use_twin {
             NativeCollector::CoreWorker
         } else {
             NativeCollector::AndroidWorker
@@ -830,18 +814,6 @@ impl Coordinator {
                 debug,
             )
         });
-        let kernel_pair = if use_twin {
-            None
-        } else {
-            self.observe_kernel_filters(
-                state,
-                app_dir.as_deref(),
-                &fixture.spec.interface.name,
-                route_spec,
-                session,
-                debug,
-            )
-        };
         let report = self.collect_worker(
             DiagnosticWorkerTask {
                 session,
@@ -864,20 +836,6 @@ impl Coordinator {
         // All paths close AND read back cleanup before releasing the run slot.
         // Synthetic unavailable samples cannot establish hiding success.
         let spec = fixture.spec.clone();
-        let raw_receipt = self
-            .inner
-            .lock()
-            .expect("diagnostic coordinator")
-            .active
-            .as_ref()
-            .filter(|a| a.session == session)
-            .and_then(|a| a.native.as_ref())
-            .map(|n| n.receipt());
-        let raw_receipt = kernel_pair
-            .as_ref()
-            .map(|pair| pair.receipt.clone())
-            .or(raw_receipt);
-        let app_raw = raw_receipt.as_ref().and_then(|r| r.qualified_sample());
         let early_report = self
             .inner
             .lock()
@@ -892,10 +850,7 @@ impl Coordinator {
             .or(early_report.as_ref())
             .and_then(WorkerNativeReport::measurement);
         let protected = match native_collector {
-            NativeCollector::CoreWorker => twin_samples
-                .as_ref()
-                .map(|samples| &samples.vpn)
-                .or_else(|| kernel_pair.as_ref().map(|pair| &pair.protected)),
+            NativeCollector::CoreWorker => twin_samples.as_ref().map(|samples| &samples.vpn),
             NativeCollector::AndroidWorker => android_protected,
             NativeCollector::NotRequired => None,
         }
@@ -910,13 +865,12 @@ impl Coordinator {
             }
             (completion, twin_clean)
         } else {
-            (fixture.finish_paired(protected, app_raw), true)
+            (fixture.finish_observation(protected), true)
         };
         let address_snapshot_unstable = !completion.addresses.complete()
             && [
                 Some(&fixture.negative),
                 Some(&fixture.root_start),
-                app_raw,
                 Some(protected),
                 Some(&completion.root_end),
                 Some(&completion.cleanup),
@@ -925,48 +879,21 @@ impl Coordinator {
             .flatten()
             .filter_map(|sample| sample.addresses.as_ref())
             .any(AddressMeasurement::ifconf_size_changed);
-        let mut kernel_filters = kernel_pair.as_ref().map(|pair| {
-            let [netlink_links, proc_interfaces] = evaluate_kernel_interfaces(
-                &spec,
-                [
-                    &fixture.negative,
-                    &fixture.root_start,
-                    &pair.protected,
-                    &completion.root_end,
-                    &completion.cleanup,
-                ],
-                &pair.raw,
-            );
-            KernelFilterResult {
-                identity: pair.identity,
-                selinux_context: pair.selinux_context.clone(),
-                netlink_links,
-                proc_interfaces,
-                proc_routes: KernelFilterStatus::Unverified,
-            }
-        });
         let native_clean = self.remember_native_cleanup(&spec, &completion.cleanup) && twin_clean;
-        let (routes, route_clean) = self.finish_route_fixture(
-            routes,
-            protected,
-            app_raw,
-            kernel_pair.as_ref().zip(kernel_filters.as_mut()),
-            use_twin,
-        );
-        if let Some(samples) = twin_samples {
-            kernel_filters = Some(KernelFilterResult::from_twin(
+        let (routes, route_clean) = self.finish_route_fixture(routes, protected);
+        let kernel_filters = twin_samples.map(|samples| {
+            KernelFilterResult::from_twin(
                 samples.identity,
                 samples.selinux_context,
                 &completion.result,
                 &completion.proc_interfaces,
                 &routes,
-            ));
-        }
+            )
+        });
         let cleaned = native_clean && route_clean;
         match report {
             Ok(_) if cleaned => Ok(NativeEvidence {
                 address_snapshot_unstable,
-                native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
@@ -979,7 +906,6 @@ impl Coordinator {
             }),
             Ok(_) => Err(Box::new(MeasurementFailure {
                 transient: false,
-                native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
@@ -1003,7 +929,6 @@ impl Coordinator {
             })),
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(&detail),
-                native_raw: raw_receipt,
                 kernel_filters,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
@@ -1094,34 +1019,6 @@ impl Coordinator {
         report.map_err(|error| (worker_stage, error))
     }
 
-    fn observe_kernel_filters(
-        &self,
-        state: &CoreState,
-        app_dir: Option<&Path>,
-        interface: &str,
-        routes: Option<&RouteFixtureSpec>,
-        session: u64,
-        debug: bool,
-    ) -> Option<super::kernel_worker::KernelPair> {
-        let backend = super::raw_backend(state.snapshot().runtime.native.applied())?;
-        let owner = fs::symlink_metadata(app_dir?).ok()?;
-        if !owner.is_dir() {
-            return None;
-        }
-        trace(debug, session, "kernel_worker_start");
-        let result =
-            super::kernel_worker::observe(backend, owner.uid(), owner.gid(), interface, routes);
-        if let Err(error) = &result
-            && debug
-        {
-            crate::alog::info(&format!(
-                "diagnostics: kernel worker session={session}: {error}"
-            ));
-        }
-        trace(debug, session, "kernel_worker_done");
-        result.ok()
-    }
-
     fn observe_kernel_twin(
         &self,
         app_dir: Option<&Path>,
@@ -1210,9 +1107,6 @@ impl Coordinator {
         &self,
         fixture: Result<RouteFixture, bool>,
         protected: &NativeMeasurement,
-        app_raw: Option<&NativeMeasurement>,
-        kernel: Option<(&super::kernel_worker::KernelPair, &mut KernelFilterResult)>,
-        use_twin: bool,
     ) -> (ScopedRouteResult, bool) {
         let fixture = match fixture {
             Ok(fixture) => fixture,
@@ -1235,35 +1129,8 @@ impl Coordinator {
             }
         };
         let plan = fixture.cleanup_plan();
-        let kernel_baseline = kernel.as_ref().map(|_| {
-            (
-                fixture.spec.clone(),
-                fixture.negative.clone(),
-                fixture.start.clone(),
-            )
-        });
         let unavailable = RouteMeasurement::unavailable(ProbeError::Unsupported);
-        let result = fixture.finish(
-            protected.routes.as_ref().unwrap_or(&unavailable),
-            app_raw.and_then(|sample| sample.routes.as_ref()),
-            !use_twin,
-        );
-        if let Some(((pair, kernel), (spec, negative, start))) = kernel.zip(kernel_baseline)
-            && let (Some(raw), Some(protected)) = (&pair.raw.routes, &pair.protected.routes)
-        {
-            kernel.proc_routes = evaluate_kernel_proc_routes(
-                &spec,
-                [
-                    Some(&negative),
-                    Some(&start),
-                    Some(protected),
-                    Some(&result.end),
-                    Some(&result.cleanup),
-                ],
-                raw,
-                result.interfaces_clean,
-            );
-        }
+        let result = fixture.finish(protected.routes.as_ref().unwrap_or(&unavailable));
         if !result.interfaces_clean {
             self.inner
                 .lock()
@@ -1531,17 +1398,13 @@ impl Coordinator {
         if active.task.as_ref().map(|task| task.native_collector)
             == Some(NativeCollector::AndroidWorker)
         {
-            let exchange = active
+            let admitted = active
                 .native
                 .as_ref()
-                .filter(|n| n.protected_ready())
                 .ok_or(DiagnosticError::StaleSession)?;
-            let thread = native_worker::thread_identity(
-                Path::new("/proc"),
-                identity,
-                exchange.identity().tid,
-            )?;
-            if thread != exchange.identity() {
+            let thread =
+                native_worker::thread_identity(Path::new("/proc"), identity, admitted.tid)?;
+            if thread != *admitted {
                 return Err(DiagnosticError::WrongProcess);
             }
         }
@@ -1603,12 +1466,8 @@ impl Active {
             return Err(DiagnosticError::StaleSession);
         }
         if task.native_collector == NativeCollector::AndroidWorker {
-            let native = self
-                .native
-                .as_ref()
-                .filter(|n| n.protected_ready())
-                .ok_or(DiagnosticError::StaleSession)?;
-            authenticate_thread(native.identity())?;
+            let native = self.native.as_ref().ok_or(DiagnosticError::StaleSession)?;
+            authenticate_thread(*native)?;
         }
         self.finished = true;
         Ok(())
@@ -1667,7 +1526,7 @@ impl Active {
             return Err(DiagnosticError::Malformed);
         }
         if let WorkerNativeReport::Measured { native } = &report.native {
-            if !self.native.as_ref().is_some_and(|n| n.protected_ready()) {
+            if self.native.is_none() {
                 return Err(DiagnosticError::StaleSession);
             }
             if !native.bounded_for_routes(task.routes.as_ref()) {
@@ -1883,24 +1742,13 @@ mod tests {
             active.accept(identity(24), 9, report(), now),
             Err(DiagnosticError::StaleSession)
         );
-        active.native = Some(super::super::native_exchange::NativeExchange::unsupported(
-            DiagnosticThreadIdentity {
-                uid: 10123,
-                pid: 456,
-                process_start_ticks: 24,
-                tid: 457,
-                thread_start_ticks: 31,
-            },
-            NativeRawReceipt::UnsupportedBackend {
-                identity: DiagnosticThreadIdentity {
-                    uid: 10123,
-                    pid: 456,
-                    process_start_ticks: 24,
-                    tid: 457,
-                    thread_start_ticks: 31,
-                },
-            },
-        ));
+        active.native = Some(DiagnosticThreadIdentity {
+            uid: 10123,
+            pid: 456,
+            process_start_ticks: 24,
+            tid: 457,
+            thread_start_ticks: 31,
+        });
         assert_eq!(active.accept(identity(24), 9, report(), now), Ok(()));
         assert_eq!(
             active.accept(identity(24), 9, report(), now),
@@ -1925,10 +1773,7 @@ mod tests {
             task: Some(task()),
             worker: Some(identity(30)),
             report: None,
-            native: Some(super::super::native_exchange::NativeExchange::unsupported(
-                thread,
-                NativeRawReceipt::UnsupportedBackend { identity: thread },
-            )),
+            native: Some(thread),
             finished: false,
             framework: None,
             ports: None,
@@ -2065,7 +1910,6 @@ mod tests {
             kernel_filters: None,
             link_request_denial: None,
             ports: None,
-            native_raw: None,
             routes: None,
             filesystem: None,
             sys_interfaces: None,
@@ -2105,7 +1949,6 @@ mod tests {
             kernel_filters: None,
             link_request_denial: None,
             ports: None,
-            native_raw: None,
             routes: None,
             filesystem: None,
             sys_interfaces: None,
@@ -2317,7 +2160,6 @@ mod tests {
             kernel_filters: None,
             link_request_denial: None,
             ports: None,
-            native_raw: None,
             routes: None,
             filesystem: None,
             sys_interfaces: None,

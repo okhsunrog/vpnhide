@@ -3,7 +3,6 @@ package dev.okhsunrog.vpnhide.diagnostics
 import dev.okhsunrog.vpnhide.PolicyDeliveryInfo
 import dev.okhsunrog.vpnhide.policyDeliveryInfo
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -22,7 +21,6 @@ import uniffi.vpnhide_core_ffi.CoreProcInterfaceCheck
 import uniffi.vpnhide_core_ffi.CoreRouteCheck
 import uniffi.vpnhide_core_ffi.CoreSysInterfaceCheck
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
-import uniffi.vpnhide_core_ffi.nativeRawReceiptJson
 import java.util.Locale
 
 /** Exported evidence is retained Core publication data, not a post-baseline suite. */
@@ -78,7 +76,6 @@ internal data class AutonomousRunInfo(
     val binding: AutonomousBindInfo? = null,
     val addresses: AutonomousNativeReadInfo? = null,
     val procInterfaces: AutonomousNativeReadInfo? = null,
-    val nativeRaw: JsonElement? = null,
     val sysInterfaces: AutonomousNativeReadInfo? = null,
     val filesystem: AutonomousNativeReadInfo? = null,
     val routes: AutonomousNativeReadInfo? = null,
@@ -192,7 +189,6 @@ internal fun CoreDiagnosticRun.toDiagnosticInfo(): AutonomousRunInfo =
                 result.controls.map { it.name.lowercase(Locale.ROOT) },
             )
         },
-        nativeRaw?.let { Json.parseToJsonElement(nativeRawReceiptJson(it)) },
         sysInterfaces?.let { result ->
             AutonomousNativeReadInfo(
                 result.proven.map { it.infoName() },

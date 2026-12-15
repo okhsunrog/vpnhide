@@ -1,6 +1,5 @@
 //! Genuine Zygote worker + exact collector thread admission. No root-setuid
 //! surrogate, caller-supplied birth identity, PID-lookup grant or UID bypass.
-use super::super::native_exchange::NativeExchange;
 use super::*;
 
 pub(super) fn thread_identity(
@@ -92,12 +91,11 @@ impl Coordinator {
         Ok(())
     }
 
-    pub fn native_step(
+    pub fn admit_native_worker(
         &self,
         peer: PeerCred,
-        backend: Option<u32>,
         request: NativeWorkerRequest,
-    ) -> Result<NativeWorkerInstruction, DiagnosticError> {
+    ) -> Result<(), DiagnosticError> {
         let mut inner = self.inner.lock().expect("diagnostic coordinator");
         let worker = worker_identity(
             Path::new("/proc"),
@@ -128,28 +126,11 @@ impl Coordinator {
             return Err(DiagnosticError::StaleSession);
         }
         let identity = thread_identity(Path::new("/proc"), worker, request.tid)?;
-        if request.phase == NativeWorkerPhase::Prepared {
-            if active.native.is_some() {
-                return Err(DiagnosticError::StaleSession);
-            }
-            // Reserve the attempt BEFORE IO. A lost/failed arm cannot trigger a
-            // new nonce on repeated Prepared requests in this session.
-            active.native = Some(NativeExchange::failed(identity, NativeRawStage::Arm));
-            let (exchange, instruction) = NativeExchange::begin(identity, backend)?;
-            active.native = Some(exchange);
-            Ok(instruction)
-        } else {
-            active
-                .native
-                .as_mut()
-                .ok_or(DiagnosticError::StaleSession)?
-                .step(
-                    identity,
-                    request.phase,
-                    task.routes.as_ref(),
-                    active.deadline,
-                )
+        if active.native.is_some() {
+            return Err(DiagnosticError::StaleSession);
         }
+        active.native = Some(identity);
+        Ok(())
     }
 }
 

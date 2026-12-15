@@ -22,7 +22,7 @@ Versions here identify the baseline, not a compatibility rule for future release
 
 The current [Core state](docs/rfcs/0006-core-state.md) cutover is closed.
 Keep reading journal schemas 1–23. Reopen state work for concrete failures.
-RPC50 accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
+RPC51 accepts field edits only through [Save](crates/core-daemon/src/server/save.rs).
 The unpublished snapshot `e864b395` lacks `SaveResult.settings_changed` and
 cannot be mixed with this pair despite the same number. Follow the
 [development policy](docs/development.md#rpc-during-local-development)
@@ -128,9 +128,9 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [x] Coverage matrix and per-check outcomes for 22 groups. [Android KVM](docs/archive/2026-11-26-diagnostic-coverage-matrix.md) verified the framework-only scenario and missing expected hooks.
 - [x] Kernel reads owned by Core. Root plus TUN twin in normal kmod/Builtin code. [Linux comparison](docs/archive/2026-11-29-native-twin-qualification.md), [Android kmod comparison](docs/archive/2026-11-29-kmod-vfs-qualification.md) and [non-target regression](docs/archive/2026-11-28-qemu-non-target-and-route-twin.md) cover specific images.
 - [x] [Integrated Android ARM64 kmod](docs/archive/2026-11-29-core-tun-twin.md) confirmed 13 native groups with optional paths. Java and Ports timed out in those TCG sessions.
-- [ ] Qualify the TUN twin for KPM. On the Pixel with KPatch-Next, 9 checks passed and 13 native checks returned `ProbeUnavailable`. KPM status lacked RAW v3. Successful delivery alone cannot confirm filtering.
-- [ ] Prioritize kmod, KPM and Zygisk. Qualify new controls with enabled and deliberately disabled filtering, cleanup and supported reader scope. Complete integrated Builtin qualification separately.
-- [ ] Retire native RAW only with qualified replacements and all consumers. Retain framework stimulus phases.
+- [x] KPM twin on Linux 6.1 and 6.6 with enabled and disabled filters. The control exposed an IPv6 RTM_GETADDR leak. Corrected the GKI layout and verified 22/22 across five Pixel runs on KPatch-Next.
+- [x] Removed Native RAW from the three kernel backends, Core, the worker protocol and debug exports. Java stimulus phases remain.
+- [ ] Qualify Zygisk. Qualify new controls with enabled and deliberately disabled filtering, cleanup and supported reader scope. Complete integrated Builtin qualification separately.
 - [ ] Compare 1.3.1 Java coverage including NOT_VPN, transport info, type lookup, LinkProperties routes and network-view consistency ([368](https://github.com/okhsunrog/vpnhide/issues/368)). Verify equivalents before adding or dropping rows.
 - [ ] Narrow invalidation, retain last complete results, expose specific admission failures and check fixture address conflicts. Test Android restriction, controls missing, real leaks, late timeout and ordinary user edits on every consumer.
 

@@ -1,5 +1,4 @@
-//! Require both root controls and a positively observed same-worker RAW sample.
-//! Missing RAW withholds proof; it cannot erase an independently qualified leak.
+//! Evaluate fixture observations and retain independently qualified leaks.
 use crate::*;
 
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
@@ -12,7 +11,7 @@ pub struct PairedNativeResult {
     pub proc_interfaces: ScopedProcInterfaceResult,
 }
 
-pub(super) fn evaluate_root_native_fixture(
+pub fn evaluate_root_native_fixture(
     spec: &NativeFixtureSpec,
     samples: [&NativeMeasurement; 5],
     app_raw: Option<&NativeMeasurement>,
@@ -59,14 +58,14 @@ fn leaks(value: &ScopedNativeResult) -> &[NativeCheck] {
         ScopedNativeResult::Unverified { observed_leaks, .. } => observed_leaks,
     }
 }
-fn qualify_native_raw(
+fn qualify_native_control(
     mut result: ScopedNativeResult,
     spec: &NativeFixtureSpec,
     raw: &NativeMeasurement,
 ) -> ScopedNativeResult {
     if let ScopedNativeResult::Proven { checks } = &mut result {
         let bounded = raw.bounded();
-        checks.retain(|check| bounded && crate::native_raw_positive(spec, raw, *check));
+        checks.retain(|check| bounded && crate::native_control_visible(spec, raw, *check));
         if checks.is_empty() {
             return ScopedNativeResult::Unverified {
                 reason: ControlFailure::MissingPositiveControl,
@@ -76,8 +75,8 @@ fn qualify_native_raw(
     }
     result
 }
-/// `app_raw` is supplied only after Core correlates the active interval and
-/// confirms revocation. The app cannot label its own observation protected/RAW.
+/// `app_raw` is an additional control when
+/// comparing two measurements in differential fixture tests.
 pub fn evaluate_paired_native_fixture(
     spec: &NativeFixtureSpec,
     samples: [&NativeMeasurement; 5],
@@ -95,7 +94,7 @@ pub fn evaluate_paired_native_fixture(
         mut filesystem,
         mut binding,
     } = evaluate_root_native_fixture(spec, samples, app_raw);
-    let native = qualify_native_raw(native, spec, raw);
+    let native = qualify_native_control(native, spec, raw);
     let app_addresses = evaluate_native_address_fixture(spec, app_samples);
     merge(
         &mut addresses.proven,

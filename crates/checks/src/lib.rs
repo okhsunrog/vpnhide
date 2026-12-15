@@ -2,7 +2,6 @@
 //! The diagnostic model owns controls and assessment; collectors do not emit verdicts.
 pub mod address;
 pub mod binding;
-pub mod diagnostic_raw;
 pub mod filesystem;
 pub mod fixture;
 mod generated;

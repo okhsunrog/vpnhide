@@ -34,7 +34,7 @@ pub fn evaluate_twin_native_fixture(
     let missing = ControlFailure::OrdinaryObjectsChanged;
 
     if let ScopedNativeResult::Proven { checks } = &mut result.native {
-        checks.retain(|&check| kept(&|sample| native_raw_positive(twin_spec, sample, check)));
+        checks.retain(|&check| kept(&|sample| native_control_visible(twin_spec, sample, check)));
         if checks.is_empty() {
             result.native = ScopedNativeResult::Unverified {
                 reason: missing,

@@ -1,6 +1,6 @@
 # Autonomous diagnostics
 
-**Implementation reference** for [diagnostic contract 13](../crates/diagnostic-model/src/run.rs).
+**Implementation reference** for [diagnostic contract 14](../crates/diagnostic-model/src/run.rs).
 The [Core publication](core-architecture.md#current-delivery-and-remaining-dependencies)
 supplies current Native and Ports states independently of retained commands.
 The [product decision](rfcs/0008-self-test-and-dashboard.md) also describes changes
@@ -37,8 +37,8 @@ framework-only subset does not establish full product readiness.
 |---|---|
 | kmod and Builtin | Root establishes the owned fixtures. A [Core child](../crates/core-daemon/src/autonomous/kernel_worker.rs) uses the VPN Hide UID with no Linux capabilities and checks both the VPN fixture and the ordinary twin. It can run in a different SELinux domain from an ordinary app. No duplicate Android native collection. |
 | KPM | Core uses the same TUN twin and kernel collector as kmod and Builtin. |
-| Zygisk | The real Android worker performs native reads. Direct syscalls are outside its libc coverage. The current [positive control requirement](../crates/diagnostic-model/src/assessment.rs) and [RAW backend selection](../crates/core-daemon/src/autonomous/mod.rs) leave the replacement incomplete. A synthetic unit-test receipt does not qualify a normal run. |
-| Java / Apps | A dedicated Android process observes bounded framework stimuli including network queries, callbacks, PendingIntent and package visibility. Keep Prepared, Raw, Protected and Revoked phases independent from native RAW retirement. |
+| Zygisk | The real Android worker performs native reads. Direct syscalls are outside its libc coverage. The [assessment](../crates/diagnostic-model/src/assessment.rs) withholds positive verdicts until this backend has an independent positive control. |
+| Java / Apps | A dedicated Android process observes bounded framework stimuli including network queries, callbacks, PendingIntent and package visibility. Keep Prepared, Raw, Protected and Revoked phases independent of the kernel collector. |
 | Ports | Core and the Android worker use controlled local endpoints and temporary rules even without user-selected Ports targets. See [scoped Ports evidence](#scoped-ports-evidence). |
 
 Android access denial can currently be recorded alongside independent kernel
@@ -47,9 +47,10 @@ evidence. With insufficient evidence it can still yield
 restriction in [0008](rfcs/0008-self-test-and-dashboard.md#per-check-decisions)
 is a product change. Do not equate any failed read with that restriction.
 
-[Native RAW v3](protocol.md#diagnostic-raw-control-v3) still exists as a
-reference and in remaining paths. Its removal requires positive and deliberate
-negative tests for replacements. Non-target UID checks belong in QEMU only.
+Core never disables native filtering for the diagnostic thread. It reads a
+VPN TUN and a neutral TUN in the same child. The two KPM QEMU boots use
+different policies to test exposure and concealment independently.
+Non-target UID checks belong in QEMU only.
 See [kernel comparison](archive/2026-11-29-native-twin-qualification.md),
 [kmod follow-up](archive/2026-11-29-kmod-vfs-qualification.md) and
 [Android integration](archive/2026-11-29-core-tun-twin.md).

@@ -32,7 +32,6 @@
 #include "vpnhide_internal.h"
 #include "generated/iface_lists.h"
 #include "shared/vpnhide_logic.h"
-#include "shared/vpnhide_diag_proc.h"
 
 #define is_vpn_ifname(name) vpnhide_iface_is_vpn(name)
 
@@ -141,19 +140,13 @@ static u32 target_mask(void)
 	return mask;
 }
 
-void vpnhide_diagnostic_register(const char *input_name)
-{
-	vpnhide_diag_register_name(&vpnhide_diag_state, &vpnhide_diag_callbacks,
-				   (const unsigned char *)input_name);
-}
-
 /* True if `hook_id` is enabled for the calling UID (per-hook gate, §4.3).
  * Fast path: if no target enables this hook, skip the per-uid lock+search. */
 bool vpnhide_hook_active(enum vpnhide_hook_id hook_id)
 {
 	u32 bit = vpnhide_hook_bit(hook_id);
 
-	if (!(READ_ONCE(active_hook_mask) & bit) || vpnhide_diag_raw_current())
+	if (!(READ_ONCE(active_hook_mask) & bit))
 		return false;
 	return (target_mask() & bit) != 0;
 }
@@ -278,14 +271,6 @@ static ssize_t ctl_write(struct file *file, const char __user *ubuf,
 		return -EFAULT;
 	}
 	buf[count] = '\0';
-	if (count >= sizeof(VPNHIDE_DIAG_RAW_PREFIX) - 1 &&
-	    !memcmp(buf, VPNHIDE_DIAG_RAW_PREFIX,
-		    sizeof(VPNHIDE_DIAG_RAW_PREFIX) - 1)) {
-		ssize_t result = vpnhide_diag_raw_write(buf, count);
-
-		kfree(buf);
-		return result;
-	}
 	newt = kcalloc(MAX_TARGET_UIDS, sizeof(*newt), GFP_KERNEL);
 	if (!newt) {
 		kfree(buf);
@@ -336,7 +321,7 @@ static ssize_t ctl_write(struct file *file, const char __user *ubuf,
  * streams without a whole-snapshot allocation or byte ceiling. */
 static void *ctl_seq_start(struct seq_file *m, loff_t *pos)
 {
-	if (*pos >= 4 + MAX_TARGET_UIDS)
+	if (*pos >= 3 + MAX_TARGET_UIDS)
 		return NULL;
 	return (void *)(unsigned long)(*pos + 1);
 }
@@ -368,13 +353,11 @@ static int ctl_seq_show(struct seq_file *m, void *v)
 			   VPNHIDE_TELEMETRY_VERSION, VPNHIDE_BACKEND_BUILTIN,
 			   LINUX_VERSION_CODE, hooks, VPNHIDE_ERR_OK);
 	} else if (item == 2) {
-		return vpnhide_diag_raw_show(m);
-	} else if (item == 3) {
 		seq_printf(m, "vpnhide %u stats\n", VPNHIDE_TELEMETRY_VERSION);
 	} else {
 		struct stats_row row;
 		unsigned long flags;
-		int hook, index = (int)item - 4;
+		int hook, index = (int)item - 3;
 
 		spin_lock_irqsave(&stats_lock, flags);
 		if (index >= nr_stats_rows) {
@@ -526,14 +509,6 @@ static const struct file_operations vpnhide_diag_fops = {
 
 static int __init vpnhide_init(void)
 {
-	int error;
-
-	error = vpnhide_diag_raw_init(VPNHIDE_BACKEND_BUILTIN, get_task_pid,
-				      put_pid, pid_vnr, ktime_get_with_offset);
-	if (error)
-		pr_warn(MODNAME ": diagnostic RAW capability unavailable: %d\n",
-			error);
-
 	/* 0600: root-only. The config snapshot is written here by service.sh
 	 * and the VPN Hide app (both root). Apps must not see the control
 	 * channel. Until a config is written, active_hook_mask stays 0 and

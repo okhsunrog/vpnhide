@@ -365,7 +365,7 @@ fn preflight(plan: &Plan, report: &mut Report) -> io::Result<()> {
         [
             "/proc/vpnhide_ctl",
             "/proc/vpnhide_diag",
-            vpnhide_protocol::diagnostic_raw::LEGACY_NODE,
+            "/proc/vpnhide_diag_raw",
             "/sys/module/vpnhide_kmod",
         ]
         .iter()

@@ -465,13 +465,7 @@ impl DiagnosticRun {
                 }
             }
         }
-        // Core records the verified kernel child alongside evaluated twin
-        // evidence. The RAW collector always records its receipt with that
-        // child, so an unsuccessful RAW exchange cannot count as twin evidence.
-        let positive_control = match &self.native_raw {
-            Some(receipt) => receipt.qualified_sample().is_some(),
-            None => context.native.uses_tun_twin() && self.kernel_filters.is_some(),
-        };
+        let positive_control = context.native.uses_tun_twin() && self.kernel_filters.is_some();
         if !positive_control {
             for check in std::mem::take(&mut proven) {
                 add_controls(
@@ -701,7 +695,11 @@ pub(crate) mod tests {
             assert_eq!(
                 row.outcome,
                 if backend == DiagnosticNativeBackend::Zygisk {
-                    CheckOutcome::Proven
+                    CheckOutcome::Unverified {
+                        reason: UnverifiedReason::NativeControls {
+                            controls: vec![ControlFailure::MissingPositiveControl],
+                        },
+                    }
                 } else {
                     CheckOutcome::Leaked
                 }
@@ -760,17 +758,20 @@ pub(crate) mod tests {
             DiagnosticVerdict::Leaked
         );
     }
-    pub(crate) fn paired_receipt() -> crate::NativeRawReceipt {
-        crate::NativeRawReceipt::Paired {
-            identity: crate::DiagnosticThreadIdentity {
-                uid: 10000,
-                pid: 42,
-                process_start_ticks: 100,
-                tid: 43,
-                thread_start_ticks: 101,
-            },
-            sample: crate::native_pair::tests::fixture().2,
+    pub(crate) fn twin_evidence() -> crate::KernelFilterResult {
+        use crate::KernelFilterStatus::Unverified;
+        crate::KernelFilterResult {
+            identity: thread_identity(),
+            selinux_context: "u:r:ksu:s0".into(),
+            netlink_links: Unverified,
+            proc_interfaces: Unverified,
+            proc_routes: Unverified,
         }
+    }
+    pub(crate) fn kernel_plan(filesystem: bool) -> crate::DiagnosticPlan {
+        let mut context = crate::DiagnosticPlan::supported(filesystem).context;
+        context.native = crate::NativeCoverage::Backend(crate::DiagnosticNativeBackend::Kpm);
+        crate::DiagnosticPlan::for_context(context)
     }
     #[test]
     fn kernel_link_coverage_retains_android_denial_and_prioritizes_a_leak() {
@@ -809,10 +810,9 @@ pub(crate) mod tests {
 
     fn run(native: ScopedNativeResult) -> DiagnosticRun {
         DiagnosticRun {
-            kernel_filters: None,
+            kernel_filters: Some(twin_evidence()),
             link_request_denial: None,
             ports: None,
-            native_raw: Some(paired_receipt()),
             routes: None,
             filesystem: None,
             sys_interfaces: None,
@@ -829,7 +829,7 @@ pub(crate) mod tests {
                 loaded_generations_sha256: None,
                 loaded_generations_complete: false,
             },
-            plan: DiagnosticPlan::supported(false),
+            plan: kernel_plan(false),
             stale: false,
             framework: None,
             outcome: DiagnosticOutcome::Finished {
@@ -838,7 +838,7 @@ pub(crate) mod tests {
         }
     }
     #[test]
-    fn routes_require_each_actor_and_family_and_keep_leaks_without_a_raw_pair() {
+    fn routes_require_each_actor_and_family_and_keep_leaks_without_a_kernel_child() {
         let checks = crate::RouteCheck::required();
         let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
         let netlink: Vec<_> = checks
@@ -887,7 +887,7 @@ pub(crate) mod tests {
                 .proven_ids()
                 .contains(&RequiredCheck::NetlinkRules)
         );
-        run.native_raw = None;
+        run.kernel_filters = None;
         assert!(
             run.assessment()
                 .unverified_ids()
@@ -912,7 +912,7 @@ pub(crate) mod tests {
                 .proven_ids()
                 .contains(&RequiredCheck::SysInterfaces)
         );
-        run.plan = DiagnosticPlan::supported(true);
+        run.plan = kernel_plan(true);
         assert!(
             run.assessment()
                 .proven_ids()
@@ -923,7 +923,7 @@ pub(crate) mod tests {
                 .unverified_ids()
                 .contains(&RequiredCheck::Filesystem)
         );
-        run.native_raw = None;
+        run.kernel_filters = None;
         assert!(
             !run.assessment()
                 .proven_ids()
@@ -947,7 +947,8 @@ pub(crate) mod tests {
         );
     }
     #[test]
-    fn lookup_proof_is_optional_requires_raw_and_cannot_substitute_for_directory_coverage() {
+    fn lookup_proof_is_optional_requires_a_kernel_child_and_cannot_substitute_for_directory_coverage()
+     {
         let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
         run.filesystem = Some(crate::ScopedFilesystemResult {
             proven: crate::FilesystemCheck::required(),
@@ -958,7 +959,7 @@ pub(crate) mod tests {
                 .proven_ids()
                 .contains(&RequiredCheck::Filesystem)
         );
-        run.plan = DiagnosticPlan::supported(true);
+        run.plan = kernel_plan(true);
         assert!(
             run.assessment()
                 .proven_ids()
@@ -969,7 +970,7 @@ pub(crate) mod tests {
                 .unverified_ids()
                 .contains(&RequiredCheck::SysInterfaces)
         );
-        run.native_raw = None;
+        run.kernel_filters = None;
         assert!(
             !run.assessment()
                 .proven_ids()
@@ -998,7 +999,7 @@ pub(crate) mod tests {
         let mut run = run(ScopedNativeResult::Proven {
             checks: vec![NativeCheck::IoctlFlags],
         });
-        run.native_raw = None;
+        run.kernel_filters = None;
         run.plan.context.native = NativeCoverage::Backend(Kmod);
         assert!(run.assessment().proven_ids().is_empty());
 
@@ -1019,49 +1020,31 @@ pub(crate) mod tests {
         }
         run.plan.context.native = NativeCoverage::Backend(Zygisk);
         assert!(run.assessment().proven_ids().is_empty());
-
-        run.plan.context.native = NativeCoverage::Backend(Builtin);
-        run.native_raw = Some(crate::NativeRawReceipt::UnsupportedBackend {
-            identity: thread_identity(),
-        });
-        assert!(run.assessment().proven_ids().is_empty());
     }
 
     #[test]
-    fn root_only_or_failed_raw_receipts_withhold_native_proof_without_erasing_leaks() {
-        for receipt in [
-            None,
-            Some(crate::NativeRawReceipt::UnsupportedBackend {
-                identity: thread_identity(),
-            }),
-            Some(crate::NativeRawReceipt::Failed {
-                identity: thread_identity(),
-                stage: crate::NativeRawStage::Revocation,
-                sample: Some(crate::native_pair::tests::fixture().2),
-            }),
-        ] {
-            let mut r = run(ScopedNativeResult::Proven {
+    fn missing_kernel_child_withholds_native_proof_without_erasing_leaks() {
+        let mut r = run(ScopedNativeResult::Proven {
+            checks: vec![NativeCheck::IoctlFlags],
+        });
+        r.kernel_filters = None;
+        assert!(r.assessment().proven_ids().is_empty());
+        assert!(
+            r.assessment()
+                .unverified_ids()
+                .contains(&RequiredCheck::IoctlFlags)
+        );
+        r.outcome = DiagnosticOutcome::Finished {
+            native: Some(ScopedNativeResult::Leaked {
                 checks: vec![NativeCheck::IoctlFlags],
-            });
-            r.native_raw = receipt;
-            assert!(r.assessment().proven_ids().is_empty());
-            assert!(
-                r.assessment()
-                    .unverified_ids()
-                    .contains(&RequiredCheck::IoctlFlags)
-            );
-            r.outcome = DiagnosticOutcome::Finished {
-                native: Some(ScopedNativeResult::Leaked {
-                    checks: vec![NativeCheck::IoctlFlags],
-                    incomplete: vec![],
-                }),
-            };
-            assert!(
-                r.assessment()
-                    .leaked_ids()
-                    .contains(&RequiredCheck::IoctlFlags)
-            );
-        }
+                incomplete: vec![],
+            }),
+        };
+        assert!(
+            r.assessment()
+                .leaked_ids()
+                .contains(&RequiredCheck::IoctlFlags)
+        );
     }
     #[test]
     fn previous_or_truncated_plan_cannot_be_reused_as_current_proof() {

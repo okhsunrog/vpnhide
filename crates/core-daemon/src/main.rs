@@ -26,13 +26,8 @@ const DEFAULT_CTL: &str = "/proc/vpnhide_ctl";
 fn main() {
     let all: Vec<String> = std::env::args().skip(1).collect();
     use vpnhide_core_daemon::autonomous::kernel_worker;
-    let worker: Option<fn() -> std::io::Result<()>> = match all.as_slice() {
-        [mode] if mode == kernel_worker::MODE => Some(kernel_worker::worker),
-        [mode] if mode == kernel_worker::TWIN_MODE => Some(kernel_worker::twin_worker),
-        _ => None,
-    };
-    if let Some(worker) = worker {
-        if let Err(error) = worker() {
+    if all.as_slice() == [kernel_worker::TWIN_MODE] {
+        if let Err(error) = kernel_worker::twin_worker() {
             eprintln!("kernel diagnostic worker: {error}");
             std::process::exit(1);
         }

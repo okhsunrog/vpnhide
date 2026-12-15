@@ -12,8 +12,6 @@ macro_rules! enum_map {
     }
 }
 enum_map!(CoreNativeReadActor, NativeReadActor, Libc, Syscall);
-mod native_raw;
-pub use native_raw::*;
 mod address;
 pub use address::*;
 mod proc_interfaces;
@@ -662,7 +660,6 @@ pub struct CoreDiagnosticRun {
     pub routes: Option<CoreScopedRouteResult>,
     pub filesystem: Option<CoreScopedFilesystemResult>,
     pub sys_interfaces: Option<CoreScopedSysInterfaceResult>,
-    pub native_raw: Option<CoreNativeRawReceipt>,
     pub session: u64,
     pub core_epoch: u64,
     pub boot_id: String,
@@ -698,7 +695,6 @@ impl From<model::DiagnosticRun> for CoreDiagnosticRun {
             },
         };
         Self {
-            native_raw: v.native_raw.map(Into::into),
             routes: v.routes.map(Into::into),
             filesystem: v.filesystem.map(Into::into),
             sys_interfaces: v.sys_interfaces.map(Into::into),
@@ -791,8 +787,7 @@ pub fn observe_diagnostic_fixture(
 fn bound_route_worker_report(
     mut observation: model::NativeMeasurement,
 ) -> model::NativeMeasurement {
-    // The largest report travels in either the protected-worker RPC or its
-    // RAW phase envelope. Leave room for tarpc framing and RPC metadata.
+    // Leave room for tarpc framing and RPC metadata around the worker report.
     const BUDGET: usize = vpnhide_core_rpc::MAX_FRAME_BYTES - 4096;
     if observation.routes.is_some()
         && serde_json::to_vec(&observation).is_ok_and(|bytes| bytes.len() > BUDGET)
@@ -949,5 +944,33 @@ mod tests {
                 .is_err()
             );
         }
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl CoreSession {
+    pub async fn finish_diagnostic_worker(
+        &self,
+        task: CoreDiagnosticWorkerTask,
+    ) -> Result<(), CoreDiagnosticError> {
+        self.client
+            .finish_diagnostic_worker(task.session, task.core_epoch)
+            .await?
+            .map_err(Into::into)
+    }
+
+    pub async fn admit_native_worker(
+        &self,
+        task: CoreDiagnosticWorkerTask,
+        tid: u32,
+    ) -> Result<(), CoreDiagnosticError> {
+        self.client
+            .admit_native_worker(model::NativeWorkerRequest {
+                session: task.session,
+                core_epoch: task.core_epoch,
+                tid,
+            })
+            .await?
+            .map_err(Into::into)
     }
 }

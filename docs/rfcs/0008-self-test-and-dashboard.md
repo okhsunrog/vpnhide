@@ -5,6 +5,10 @@ lifetime. It carries forward the November 26 and 28 controls in
 [0002](0002-autonomous-diagnostics.md#уточнение-от-26-ноября-2026).
 See [current evaluation](../diagnostics.md) for what the code can do today.
 
+**16 December 2026.** The maintainer approved retiring Native RAW after
+qualifying KPM against both visible and filtered fixtures. Kernel backends
+now use the TUN twin. The framework Raw phase remains independent.
+
 ## Scope
 
 The self-test asks whether supported observations hide a controlled local VPN

@@ -304,15 +304,11 @@ impl TunFixture {
         })
     }
 
-    /// Production path: a root-only positive control cannot substitute for the
-    /// admitted collector's positively observed RAW visibility.
-    pub fn finish_paired(
-        &mut self,
-        worker: &NativeMeasurement,
-        app_raw: Option<&NativeMeasurement>,
-    ) -> NativeCompletion {
-        self.finish_with(worker, app_raw, |spec, samples| {
-            vpnhide_diagnostic_model::evaluate_paired_native_fixture(spec, samples, app_raw)
+    /// Android-only readings can expose a leak. Assessment requires independent
+    /// control evidence before publishing any positive Native verdict.
+    pub fn finish_observation(&mut self, worker: &NativeMeasurement) -> NativeCompletion {
+        self.finish_with(worker, |spec, samples| {
+            vpnhide_diagnostic_model::evaluate_root_native_fixture(spec, samples, None)
         })
     }
 
@@ -323,7 +319,7 @@ impl TunFixture {
         twin_sample: &NativeMeasurement,
     ) -> (NativeCompletion, bool) {
         let mut twin_clean = false;
-        let completion = self.finish_with(worker, None, |spec, samples| {
+        let completion = self.finish_with(worker, |spec, samples| {
             // Keep the twin present through the VPN fixture's closing samples.
             let (root_end, cleanup) = twin.measure_cleanup();
             twin_clean = cleanup_confirmed(&twin.spec, &cleanup);
@@ -345,7 +341,6 @@ impl TunFixture {
     fn finish_with(
         &mut self,
         worker: &NativeMeasurement,
-        app_raw: Option<&NativeMeasurement>,
         evaluate: impl FnOnce(&NativeFixtureSpec, [&NativeMeasurement; 5]) -> PairedNativeResult,
     ) -> NativeCompletion {
         let (root_end, cleanup) = self.measure_cleanup();
@@ -358,7 +353,7 @@ impl TunFixture {
         ];
         let result = evaluate(&self.spec, samples);
         let link_request_denial =
-            vpnhide_diagnostic_model::evaluate_link_request_denial(&self.spec, samples, app_raw);
+            vpnhide_diagnostic_model::evaluate_link_request_denial(&self.spec, samples, None);
         NativeCompletion {
             link_request_denial,
             filesystem: result.filesystem,

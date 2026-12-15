@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{NativeFixtureSpec, NativeMeasurement, ScopedNativeResult};
 
-pub const DIAGNOSTIC_CONTRACT: u32 = 13;
+pub const DIAGNOSTIC_CONTRACT: u32 = 14;
 pub const DIAGNOSTIC_MTU: u32 = 1543;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -222,8 +222,6 @@ pub struct DiagnosticRun {
     #[serde(default)]
     pub sys_interfaces: Option<crate::ScopedSysInterfaceResult>,
     #[serde(default)]
-    pub native_raw: Option<crate::NativeRawReceipt>,
-    #[serde(default)]
     pub proc_interfaces: Option<crate::ScopedProcInterfaceResult>,
     #[serde(default)]
     pub addresses: Option<crate::ScopedAddressResult>,
@@ -303,10 +301,9 @@ mod tests {
     #[test]
     fn four_native_successes_never_replace_the_supported_contract() {
         let mut run = DiagnosticRun {
-            kernel_filters: None,
+            kernel_filters: Some(crate::assessment::tests::twin_evidence()),
             link_request_denial: None,
             ports: None,
-            native_raw: Some(crate::assessment::tests::paired_receipt()),
             routes: None,
             filesystem: None,
             sys_interfaces: None,
@@ -324,7 +321,7 @@ mod tests {
                 loaded_generations_sha256: None,
                 loaded_generations_complete: false,
             },
-            plan: DiagnosticPlan::supported(true),
+            plan: crate::assessment::tests::kernel_plan(true),
             outcome: DiagnosticOutcome::Running,
             stale: false,
         };

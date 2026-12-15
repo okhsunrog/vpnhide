@@ -35,9 +35,8 @@ class CoreStateBindingContractTest {
     private val run =
         CoreDiagnosticRun(
             routes = null,
-            null,
-            null,
-            null,
+            filesystem = null,
+            sysInterfaces = null,
             1uL,
             7uL,
             "boot",

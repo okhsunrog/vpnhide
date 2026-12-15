@@ -25,7 +25,6 @@ import uniffi.vpnhide_core_ffi.CoreNativeCollector
 import uniffi.vpnhide_core_ffi.CoreSession
 import uniffi.vpnhide_core_ffi.CoreWorkerNativeReport
 import uniffi.vpnhide_core_ffi.observeDiagnosticFixture
-import uniffi.vpnhide_core_ffi.registerDiagnosticRaw
 import java.util.concurrent.Executors
 
 /** A genuine Zygote app process. Core observes its specialization independently;
@@ -98,13 +97,8 @@ class LoaderProbeService : Service() {
                     CoreNativeCollector.ANDROID_WORKER -> {
                         workerStage("native-${task.session}") {
                             val tid = Process.myTid().toUInt()
-                            CoreWorkerNativeReport.Measured(
-                                measureNativeFixture(
-                                    step = { phase -> core.nativeWorkerStep(task, tid, phase) },
-                                    register = ::registerDiagnosticRaw,
-                                    observe = { observeDiagnosticFixture(task) },
-                                ),
-                            )
+                            core.admitNativeWorker(task, tid)
+                            CoreWorkerNativeReport.Measured(observeDiagnosticFixture(task))
                         }
                     }
                 }
