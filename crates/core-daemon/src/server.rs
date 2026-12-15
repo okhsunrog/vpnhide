@@ -1592,117 +1592,6 @@ impl CoreState {
         Some(status)
     }
 
-    /// Save-time capacity gate: project `next` for this boot's selected backend before any
-    /// phase runs. A target set the backend cannot hold refuses the whole edit — nothing is
-    /// persisted, applied or recorded, so the previous config stays in effect. Any other
-    /// projection failure is left to the Native phase to report. Returns the projected wire
-    /// so the Native phase can deliver it without resolving packages again.
-    fn admit_native_capacity(
-        &self,
-        next: &CanonicalConfig,
-    ) -> Result<Option<(vpnhide_core_rpc::NativeBackend, String)>, SubmitError> {
-        let desired = self
-            .engine
-            .store
-            .lock()
-            .expect("config mutex")
-            .journal
-            .backend_choice
-            .as_ref()
-            .map(|r| r.request.choice);
-        let fixed = match desired {
-            Some(vpnhide_core_rpc::BackendChoice::Fixed { backend }) => Some(backend),
-            _ => None,
-        };
-        let backend = self
-            .kmod_ctl_path
-            .as_ref()
-            .and_then(|_| self.native_handle())
-            .and_then(|handle| {
-                let boot = handle.lock().expect("native boot");
-                boot.selected().or_else(|| {
-                    boot.pending_authentication()
-                        .then_some(vpnhide_core_rpc::NativeBackend::Kpm)
-                })
-            });
-        let staged = fixed.filter(|staged| Some(*staged) != backend);
-        // Current and staged projections must see one exact UID inventory.
-        let packages = staged
-            .map(|_| vpnhide_activator::PackageUidMap::from_pm())
-            .transpose()
-            .map_err(|_| SubmitError::Rejected {
-                reason: "staged_backend_projection_unavailable".into(),
-            })?;
-        if let Some(staged) = staged {
-            Self::project_capacity_wire(next, staged, true, packages.as_ref())?;
-        }
-        match backend {
-            Some(backend) => Self::project_capacity_wire(
-                next,
-                backend,
-                fixed == Some(backend),
-                packages.as_ref(),
-            ),
-            None => Ok(None),
-        }
-    }
-
-    fn project_capacity_wire(
-        next: &CanonicalConfig,
-        backend: vpnhide_core_rpc::NativeBackend,
-        strict: bool,
-        packages: Option<&vpnhide_activator::PackageUidMap>,
-    ) -> Result<Option<(vpnhide_core_rpc::NativeBackend, String)>, SubmitError> {
-        let projection = match packages {
-            Some(packages) => {
-                crate::activation::project_native_wire_with_resolver(next, backend, packages)
-            }
-            None => crate::activation::project_native_wire(next, backend),
-        };
-        match projection {
-            Ok(wire) => {
-                let capacity = match backend {
-                    vpnhide_core_rpc::NativeBackend::Kpm => {
-                        vpnhide_activator::NativeHookFamily::Kpm
-                    }
-                    vpnhide_core_rpc::NativeBackend::Kmod => {
-                        vpnhide_activator::NativeHookFamily::Kmod
-                    }
-                    vpnhide_core_rpc::NativeBackend::Builtin => {
-                        vpnhide_activator::NativeHookFamily::Builtin
-                    }
-                    vpnhide_core_rpc::NativeBackend::Zygisk => {
-                        vpnhide_activator::NativeHookFamily::Zygisk
-                    }
-                }
-                .limits()
-                .wire_bytes;
-                if wire.len() > capacity {
-                    return Err(SubmitError::Rejected {
-                        reason: format!(
-                            "native control payload needs {} bytes; {backend:?} capacity is {capacity}",
-                            wire.len()
-                        ),
-                    });
-                }
-                Ok(Some((backend, wire)))
-            }
-            Err(crate::activation::ProjectionError::Capacity(report)) => {
-                crate::alog::info(&format!(
-                    "config: refused edit: {} native target uids exceed {backend:?} capacity {}",
-                    report.total, report.capacity
-                ));
-                Err(SubmitError::NativeCapacityExceeded(report))
-            }
-            Err(crate::activation::ProjectionError::Failed(_)) if strict => {
-                Err(SubmitError::Rejected {
-                    reason: "staged_backend_projection_unavailable".into(),
-                })
-            }
-            Err(crate::activation::ProjectionError::Failed(_)) => Ok(None),
-        }
-    }
-
     fn native_handle(&self) -> Option<operation::NativeBootHandle> {
         self.native_boot.read().expect("native boot").clone()
     }
@@ -2090,7 +1979,8 @@ impl CoreState {
             && !matches!(effect, Some((ConfigPhase::Secret, _)))
             && plan.contains(&ConfigPhase::Native)
         {
-            self.admit_native_capacity(&next)?
+            self.plan_native(&next, &crate::runtime::Inventory::default(), true)?
+                .wire()
         } else {
             None
         };

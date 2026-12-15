@@ -2,7 +2,7 @@
 //! previous success to a new recipient just because settings have not changed.
 use sha2::{Digest, Sha256};
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
-use vpnhide_activator::PortsRuleset;
+use vpnhide_activator::{PackageUidMap, PortsRuleset};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, CanonicalConfig, FamilyApplyOutcome, NativeBackend, NativePolicyId,
     PhaseOutcome, PortsFamilyReport, PortsPolicyId, PortsRuntime,
@@ -43,6 +43,26 @@ pub(crate) fn netd_identity() -> Option<(u64, u64)> {
     identity(Path::new("/dev/socket/netd"))
 }
 
+/// One bounded observation per writer pass. A failed or partial inventory
+/// is shared too, so no recipient sees an empty target list during an outage.
+#[derive(Default)]
+pub(crate) struct Inventory {
+    packages: std::cell::OnceCell<Result<PackageUidMap, String>>,
+}
+
+impl Inventory {
+    pub fn packages(&self) -> Result<&PackageUidMap, String> {
+        use std::time::{Duration, Instant};
+        self.packages
+            .get_or_init(|| {
+                PackageUidMap::from_pm_before(Instant::now() + Duration::from_secs(5), || false)
+                    .map_err(|error| error.to_string())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
 pub(crate) struct ProjectionFailure {
     pub reason: ApplyError,
     pub detail: String,
@@ -56,11 +76,18 @@ pub(crate) struct PortsProjection {
 }
 impl PortsProjection {
     pub fn resolve(candidate: &CanonicalConfig) -> Result<Self, ProjectionFailure> {
-        let packages =
-            crate::ports::resolve_uid_map(candidate).map_err(|detail| ProjectionFailure {
+        Self::project(candidate, &Inventory::default())
+    }
+    pub fn project(
+        candidate: &CanonicalConfig,
+        inventory: &Inventory,
+    ) -> Result<Self, ProjectionFailure> {
+        let packages = crate::ports::resolve_uid_map(candidate, inventory).map_err(|detail| {
+            ProjectionFailure {
                 reason: ApplyError::PackageInventory,
                 detail,
-            })?;
+            }
+        })?;
         let rules =
             crate::ports::project(candidate, &packages).map_err(|detail| ProjectionFailure {
                 reason: ApplyError::Projection,
@@ -139,8 +166,16 @@ pub(crate) struct Changes {
 
 impl RuntimeWatch {
     pub fn sample(&mut self, snapshot: &vpnhide_core_rpc::StateSnapshot) -> Changes {
+        self.sample_at(snapshot, Path::new("/data/system/packages.list"))
+    }
+
+    pub(crate) fn sample_at(
+        &mut self,
+        snapshot: &vpnhide_core_rpc::StateSnapshot,
+        path: &Path,
+    ) -> Changes {
         use vpnhide_activator::PortsFamily;
-        let current = fs::metadata("/data/system/packages.list")
+        let current = fs::metadata(path)
             .ok()
             .map(|m| (m.dev(), m.ino(), m.mtime(), m.mtime_nsec()));
         let packages = current.is_some() && self.packages.is_some() && current != self.packages;

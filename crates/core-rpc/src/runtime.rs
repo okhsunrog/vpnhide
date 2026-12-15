@@ -95,6 +95,10 @@ impl PortsRuntime {
         }
     }
 
+    pub fn waiting_for_packages(&self) -> bool {
+        [self.ipv4, self.ipv6].contains(&ApplyState::Unavailable(ApplyError::PackageInventory))
+    }
+
     pub fn applying(&self) -> bool {
         [self.ipv4, self.ipv6].contains(&ApplyState::Applying)
     }

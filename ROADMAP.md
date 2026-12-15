@@ -35,7 +35,9 @@ a lost connection, managed Native hold and independent Ports. Do not clear the
 journal or install over an unknown owner to obtain a passing run.
 
 [Runtime](crates/core-rpc/src/runtime.rs) now owns Native policy and each Ports
-family. Qualify observed recipient changes, UID replacement and rule loss on a
+family. A host regression covers a missed UID change when PackageManager fails
+and returns a partial profile before it recovers. No second filesystem event,
+Save or journal update is needed. Qualify observed recipient changes, UID replacement and rule loss on a
 real Android setup. Measure the two bounded filter listings per observation
 with Ports targets and the cost of resolving UIDs at Save. Check whether
 device events can replace those reads. Finish retiring retained candidate
@@ -59,6 +61,21 @@ or E is settled. Keep the 32-bit device experiment deferred.
 | [Versions and updates](docs/rfcs/0009-release-and-compatibility.md) | Lockstep release scripts, exact RPC equality, APK WorkManager checks latest tag. | Split component updates under one numeric release sequence. Keep both files available, verify signed reuse and either manual upgrade order. |
 | [Setup and UI](docs/product.md) | APK, one public Core ZIP, integrated Ports and offline help. | Test primary setup without reading the forum. Give one action for each actionable problem. Align RU/EN/ZH with delivered behavior. |
 
+## Temporary adapters still to remove
+
+This is the live removal list for [0006](docs/rfcs/0006-core-state.md) and
+[0007](docs/rfcs/0007-native-lifecycle.md). Keep completed retirements in
+[the cutover table](#core-state-cutover-and-deletions). A durable action in
+today's code does not establish a permanent durability requirement.
+
+| Adapter | Exit condition |
+|---|---|
+| Journaled Native delivery in the boot path | Reconcile an already running kernel recipient directly. Preserve unfinished loads, credentials, grant publication and ownership fences. |
+| Ordinary Repair and managed self-target command receipts | Route ordinary work through the writer's direct reconciliation path. Keep migration, ambiguous recovery and revocation evidence until their specific replacements pass. |
+| Full candidate copies in settled commands | Identify every restart, authority, deduplication and migration reader. Retain only the facts required for those readers. |
+| Separate backend fields, Native view and delivery evidence | Move runtime ownership into a single typed Native model. Derive wire and UI views from that model, including failures and restart scope. |
+| Transitional phase maps and terminal lookup | Limit legacy phase feedback to specialized operations. Keep missing responses distinct from confirmed failure. |
+
 ## Core state cutover and deletions
 
 [0006](docs/rfcs/0006-core-state.md) remains the target. RPC50 is an intermediate
@@ -69,7 +86,7 @@ step. For each slice retire the old producers and their consumers together.
 | Worker-local delivery | Removed reconstruction of current delivery by walking retained commands. Keep durable startup ownership. | Restart before new delivery, failed reapply, receipt pruning. |
 | Direct field Save | Removed APK field Save ID allocation, terminal receipt queries, retained Save candidates and phase syncs on this path. Keep specialized grant and maintenance records. | Fault before/after rename, disconnect, stale editor, storage failure, independent IPv4/IPv6, unchanged journal. |
 | Recovery actions | Removed unconditional Apply again from failure notices and unconditional retry advice from translations. | Denied Repair with editable or paused settings, grant withdrawn while the notice is visible, allowed Repair. |
-| Runtime and reconciliation | Removed `PolicyChanges::between`, revision forwarding, `ApplyEvidence`, `CoreApplyIdentity`, revision joins in `CoreDashboardData` and receipt-based diagnostic joins. Retire the remaining raw Native delivery view after moving statistics and debug consumers. | Change resolved UID with identical JSON, lose one receiver, restart a worker, replace external rules, preserve an unrelated applied policy. |
+| Runtime and reconciliation | Removed `PolicyChanges::between`, revision forwarding, `ApplyEvidence`, `CoreApplyIdentity`, revision joins in `CoreDashboardData` and receipt-based diagnostic joins. Retire the remaining raw Native delivery view after moving statistics and debug consumers. | Change resolved UID with identical JSON, recover from unavailable PackageManager without another event, lose one receiver, restart a worker, replace external rules, preserve an unrelated applied policy. |
 | Typed results through the APK | Removed `ApplyResult::phase`, delivery phase translation in `CoreSaveReply` and Kotlin phase inference for direct delivery. Retire generic feedback as localized recovery actions replace it. | Carry typed reasons, restart scope and family outcomes through Rust, RPC, UniFFI, UI, bridge and export. |
 | Field command retirement | Removed `CoreCommand::Edit`, client and FFI `submit_edit`, arbitrary boot edits, the Kotlin command wrapper and mock Save receipts. Keep the preview-only `CoreEdit` and the old disk reader. | Reject old Edit messages, exercise Save over a real socket, check explicit Import and Repair recovery. |
 | Editor conflicts | Removed the journal's field revision map and conflict floor, receipt pruning as an editor boundary, startup reconstruction of the field map and the unused operation map adapter. Keep a single bounded guard for the current epoch. | Merge disjoint edits, reject stale overlap, compact the index, read an old journal with outstanding work. |

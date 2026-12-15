@@ -119,7 +119,7 @@ pub fn deliver_with_authorization(
 }
 
 /// The activator's hook-mask family for a backend (projection depends on it).
-fn family_of(backend: NativeBackend) -> NativeHookFamily {
+pub(crate) fn family_of(backend: NativeBackend) -> NativeHookFamily {
     match backend {
         NativeBackend::Kmod => NativeHookFamily::Kmod,
         NativeBackend::Builtin => NativeHookFamily::Builtin,

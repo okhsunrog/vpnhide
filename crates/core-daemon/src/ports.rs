@@ -10,7 +10,7 @@
 //! operation record carries both. An uncertain apply stays Unknown after restart:
 //! chain/jump presence does not prove the intended policy was installed.
 
-use std::path::Path;
+use std::borrow::Cow;
 
 use vpnhide_activator::{
     PackageUidMap, PortsApplyResult, PortsFamilyResult, PortsRuleset, apply_ports_rules_families,
@@ -67,21 +67,19 @@ pub fn to_family_report(r: &PortsApplyResult) -> PortsFamilyReport {
 
 /// Resolve every Android profile before replacing any live rule. An unavailable
 /// PackageManager is an error, never evidence that the target set is empty.
-pub fn resolve_uid_map(candidate: &CanonicalConfig) -> Result<PackageUidMap, String> {
+pub(crate) fn resolve_uid_map<'a>(
+    candidate: &CanonicalConfig,
+    inventory: &'a crate::runtime::Inventory,
+) -> Result<Cow<'a, PackageUidMap>, String> {
     if !has_ports_targets(candidate) {
-        return Ok(PackageUidMap::default());
+        return Ok(Cow::Owned(PackageUidMap::default()));
     }
     if let Ok(path) = std::env::var(PORTS_PM_DUMP_ENV) {
         return std::fs::read_to_string(&path)
-            .map(|text| parse_pm_packages(&text))
+            .map(|text| Cow::Owned(parse_pm_packages(&text)))
             .map_err(|error| format!("ports UID dump unreadable ({path}): {error}"));
     }
-    // Live `cmd package` waits up to a minute for PackageManager. Host/dev sandboxes
-    // have no Android PM — skip rather than hang. Production Android has /system/bin/cmd.
-    if !Path::new("/system/bin/cmd").is_file() {
-        return Err("ports UID resolution unavailable (no Android PackageManager)".into());
-    }
-    PackageUidMap::from_pm().map_err(|error| format!("ports UID resolution failed: {error}"))
+    inventory.packages().map(Cow::Borrowed)
 }
 
 pub fn project(
@@ -247,9 +245,9 @@ pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;
+    use std::{fs, path::Path};
 
     // Host iptables stubs are process-global via PATH; serialize tests that mutate it.
     pub(crate) static PATH_LOCK: Mutex<()> = Mutex::new(());
@@ -490,6 +488,204 @@ esac
     }
 
     #[test]
+    fn package_change_survives_pm_outage_without_a_second_file_event() {
+        use crate::{
+            CoreState, Publisher,
+            native_boot::{NativeBoot, NativeEnv, Selection},
+            runtime::RuntimeWatch,
+        };
+        use vpnhide_core_rpc::{
+            AppConfig, ApplyError, ApplyState, NativeBackend, NativeBootOutcome, NativeRole,
+            ObservationFreshness, PortsRuntime, SelectionMode,
+        };
+        const STATUS: &str =
+            "vpnhide 1 status\nbackend 0x4\nkver 0x60100\nhooks 0x3ff\nerror 0x0\n";
+        // Keep the fake package service out of unrelated tests in this process.
+        let Some(root) = std::env::var_os("VPNHIDE_UID_TEST_ROOT") else {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let _guard = test_env_lock();
+            let mut paths = vec![root.to_owned()];
+            paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    std::thread::current().name().unwrap(),
+                    "--nocapture",
+                ])
+                .env("VPNHIDE_UID_TEST_ROOT", root)
+                .env("VPNHIDE_CORE_OWNER_DIR", root.join("native-owner"))
+                .env("VPNHIDE_PORTS_OWNER_MARKER", root.join("owner"))
+                .env(PORTS_ENV, "1")
+                .env_remove(PORTS_PM_DUMP_ENV)
+                .env("PATH", std::env::join_paths(paths).unwrap())
+                .status()
+                .unwrap();
+            drop(_guard);
+            assert!(status.success());
+            return;
+        };
+        let root = Path::new(&root);
+        dual_ok_stubs(root);
+        for (bin, family) in [("iptables-restore", "v4"), ("ip6tables-restore", "v6")] {
+            write_stub_bin(
+                root,
+                bin,
+                &format!("#!/bin/sh\ncat >> '{}'\n", root.join(family).display()),
+            );
+        }
+        let signal = root.join("packages.list");
+        let dump = root.join("uids");
+        let reads = root.join("reads");
+        let ctl = root.join("ctl");
+        let file = root.join("config.json");
+        let journal = root.join("operations.json");
+        write_stub_bin(
+            root,
+            "cmd",
+            &format!(
+                r#"#!/bin/sh
+[ "$1 $2" = "package list" ] || exit 64
+if [ "$3" = users ]; then
+    echo 'UserInfo{{0:Owner:13}} running'
+else
+    echo read >> '{}'
+    cat '{}'
+fi
+"#,
+                reads.display(),
+                dump.display()
+            ),
+        );
+        let mut cfg = CanonicalConfig::default();
+        cfg.apps.insert(
+            "org.example.one".into(),
+            AppConfig {
+                ports: true,
+                native: NativeRole {
+                    enabled: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+        config_file::write_atomic(&file, &cfg).unwrap();
+        let install = |uid| {
+            fs::write(
+                &dump,
+                format!(
+                    "package:dev.okhsunrog.vpnhide uid:10123\npackage:org.example.one uid:{uid}\n"
+                ),
+            )
+            .unwrap()
+        };
+        install(10101);
+        fs::write(&signal, "old").unwrap();
+        fs::write(&ctl, STATUS).unwrap();
+        let state = CoreState::load_with_journal(
+            Publisher::new(44, Default::default()),
+            file,
+            Some(journal.clone()),
+            Some(ctl.clone()),
+        )
+        .unwrap();
+        let original_journal = fs::read(&journal).unwrap();
+        let mut boot = NativeBoot::no_backend(NativeEnv::from_env(Some(ctl.clone())).unwrap(), 44);
+        let backend = NativeBackend::Builtin;
+        let mode = SelectionMode::Adopted;
+        boot.selection = Some(Selection {
+            backend,
+            mode,
+            filesystem_hiding: None,
+        });
+        boot.status.outcome = NativeBootOutcome::Selected {
+            backend,
+            mode,
+            filesystem_hiding: None,
+        };
+        boot.status.live = vec![backend];
+        state.install_native_boot(boot);
+        state
+            .publisher
+            .update(|s| s.backend.observed_freshness = ObservationFreshness::Current);
+        let mut watch = RuntimeWatch::default();
+        let mut tick = || {
+            let snapshot = state.snapshot();
+            let changes = watch.sample_at(&snapshot, &signal);
+            state.reconcile_observation(snapshot, changes).unwrap();
+        };
+        let log = || ["v4", "v6"].map(|name| fs::read_to_string(root.join(name)).unwrap());
+        let inventory_reads = || fs::read_to_string(&reads).unwrap().lines().count();
+        tick();
+        state
+            .reconcile_observation(
+                state.snapshot(),
+                crate::runtime::Changes {
+                    packages: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let original = log();
+        assert!(original.iter().all(|rules| rules.contains("10101")));
+        assert!(fs::read_to_string(&ctl).unwrap().contains("2775"));
+        assert_eq!(inventory_reads(), 1);
+        fs::write(&ctl, STATUS).unwrap(); // emulate reading status from the same inode
+        fs::remove_file(&dump).unwrap();
+        fs::write(root.join("new"), "replacement").unwrap();
+        fs::rename(root.join("new"), &signal).unwrap();
+        tick();
+        let missing = state.snapshot().runtime;
+        assert_eq!(
+            missing.native.policy,
+            ApplyState::Unavailable(ApplyError::PackageInventory)
+        );
+        assert_eq!(
+            missing.ports,
+            PortsRuntime::both(ApplyState::Unavailable(ApplyError::PackageInventory))
+        );
+        let revision = state.publisher.current().revision;
+        // An incomplete user profile also cannot replace working rules.
+        fs::write(&dump, "package:org.example.one uid:10222\n").unwrap();
+        tick();
+        assert_eq!(state.publisher.current().revision, revision);
+        assert_eq!(inventory_reads(), 3);
+        assert_eq!(log(), original);
+        assert_eq!(fs::read_to_string(&ctl).unwrap(), STATUS);
+        // Only PM becomes readable. Never touch packages.list or issue another Save.
+        install(10222);
+        tick();
+        let recovered = log();
+        for (before, after) in original.iter().zip(&recovered) {
+            let added = after.strip_prefix(before).unwrap();
+            assert!(
+                added.contains("10222") && !added.contains("10101"),
+                "new UID never installed: {added:?}"
+            );
+        }
+        let wire = fs::read_to_string(&ctl).unwrap();
+        assert!(wire.contains("27ee") && !wire.contains("2775"), "{wire}");
+        tick();
+        let settled = state.snapshot();
+        assert_eq!(log(), recovered);
+        assert_eq!(
+            inventory_reads(),
+            4,
+            "a successful retry must disarm itself"
+        );
+        assert!(matches!(
+            settled.runtime.native.policy,
+            ApplyState::Applied(_)
+        ));
+        assert!(matches!(settled.runtime.ports.ipv4, ApplyState::Applied(_)));
+        assert!(matches!(settled.runtime.ports.ipv6, ApplyState::Applied(_)));
+        assert_eq!(settled.config_revision, 1);
+        assert!(settled.operations.is_empty());
+        assert_eq!(fs::read(&journal).unwrap(), original_journal);
+        state.shutdown();
+    }
+
+    #[test]
     fn partial_ipv6_failure_reports_families_honestly() {
         let dir = tempfile::tempdir().unwrap();
         ipv6_fail_stubs(dir.path());
@@ -594,7 +790,8 @@ esac
                 ..Default::default()
             },
         );
-        let resolver = resolve_uid_map(&cfg).unwrap();
+        let inventory = crate::runtime::Inventory::default();
+        let resolver = resolve_uid_map(&cfg, &inventory).unwrap();
         let rules = project(&cfg, &resolver).unwrap();
         assert_eq!(rules.target_count, 1);
         assert!(rules.ipv4.contains("10123"));

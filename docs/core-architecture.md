@@ -95,11 +95,17 @@ uses its existing 30-second pass. It checks package-list metadata, kernel
 availability and, for applied families with requested Ports targets, samples
 the OUTPUT attachment and the owned rules. A missing attachment or a change
 from an earlier sample can invalidate delivery. A failed observation cannot
-authorize an empty replacement. See [observation inputs](../crates/core-daemon/src/runtime.rs).
+authorize an empty replacement. A single reconciliation shares a bounded
+PackageManager read across the current kernel recipient, any staged capacity
+check and both Ports families. A failed or incomplete read leaves existing
+rules untouched. The affected component reports `PackageInventory`. The
+next observer pass retries that component even if `packages.list` never
+changes again. A repeated outage does not publish an applying/success cycle.
+Successful resolution ends the retry. See [observation inputs](../crates/core-daemon/src/runtime.rs).
 
 ### Remaining limits
 
-- UID reconciliation depends on visible package-list changes or a fresh Save.
+- Initial UID invalidation depends on a visible package-list change or a new projection.
   An unobservable change, or an entire replacement between two observations
   with indistinguishable identity, can be missed. The first firewall sample is
   a baseline. It cannot verify every rule retroactively. The worker does not

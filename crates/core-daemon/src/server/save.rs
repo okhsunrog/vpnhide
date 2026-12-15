@@ -2,11 +2,25 @@
 //! canonical rename is its only commit point. Recovery reads the file afresh.
 use super::*;
 use crate::operation::PhaseRunner;
-use crate::runtime::PortsProjection;
+use crate::runtime::{Inventory, PortsProjection};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, ConfigAppField, ConfigSetField, ConfigToggle, NativeBackend,
     NativePolicyId, PortsRuntime, SaveError, SaveRequest, SaveResult,
 };
+
+pub(super) enum NativePlan {
+    Deliver(NativeBackend, String),
+    Unavailable(ApplyError),
+}
+
+impl NativePlan {
+    pub(super) fn wire(self) -> Option<(NativeBackend, String)> {
+        match self {
+            Self::Deliver(backend, wire) => Some((backend, wire)),
+            Self::Unavailable(_) => None,
+        }
+    }
+}
 
 fn touches_native(edit: &ConfigEdit, current: &CanonicalConfig) -> bool {
     match edit {
@@ -102,8 +116,15 @@ impl CoreState {
                 || observed.runtime_conflict
                 || (observed.observed_freshness == ObservationFreshness::Current && !live);
         }
-        let returned = live && policy == ApplyState::Unavailable(ApplyError::ReceiverChanged);
-        if !returned && changes == crate::runtime::Changes::default() {
+        // Retry only the recipient waiting for a complete inventory. A PM
+        // outage can outlive the one notification from packages.list.
+        let retry_native = live
+            && matches!(
+                policy,
+                ApplyState::Unavailable(ApplyError::ReceiverChanged | ApplyError::PackageInventory)
+            );
+        let retry_ports = before.runtime.ports.waiting_for_packages();
+        if !retry_native && !retry_ports && changes == crate::runtime::Changes::default() {
             return Ok(());
         }
         self.call_writer(move |state| {
@@ -137,7 +158,7 @@ impl CoreState {
             if !vpnhide_core_rpc::recovery::allows_save(&current) {
                 return Err(SaveError::Refused(SubmitError::Busy));
             }
-            if !changes.packages && !returned && !changes.ipv4 && !changes.ipv6 && !live {
+            if !changes.packages && !retry_ports && !changes.ipv4 && !changes.ipv6 && !live {
                 return Ok(());
             }
             let config = current.config.ok_or(SubmitError::Unavailable)?;
@@ -176,6 +197,81 @@ impl CoreState {
         Ok(())
     }
 
+    /// A Save must fit both the current and any staged recipient. A
+    /// background refresh only targets the current one. Never resolve two
+    /// different UID inventories during one admission.
+    pub(super) fn plan_native(
+        &self,
+        next: &CanonicalConfig,
+        inventory: &Inventory,
+        check_staged: bool,
+    ) -> Result<NativePlan, SubmitError> {
+        let fixed = if check_staged {
+            self.engine
+                .store
+                .lock()
+                .expect("config mutex")
+                .journal
+                .backend_choice
+                .as_ref()
+                .and_then(|r| match r.request.choice {
+                    vpnhide_core_rpc::BackendChoice::Fixed { backend } => Some(backend),
+                    _ => None,
+                })
+        } else {
+            None
+        };
+        let current = self.native_handle().and_then(|handle| {
+            let boot = handle.lock().expect("native boot");
+            boot.selected()
+                .or_else(|| boot.pending_authentication().then_some(NativeBackend::Kpm))
+        });
+        if current.is_none() && fixed.is_none() {
+            return Ok(NativePlan::Unavailable(ApplyError::NativeUnavailable));
+        }
+        let unavailable = || SubmitError::Rejected {
+            reason: "staged_backend_projection_unavailable".into(),
+        };
+        let config = vpnhide_activator::parse_canonical(&config_file::to_json_string(next))
+            .map_err(|_| unavailable())?;
+        let project = |backend: NativeBackend| {
+            let family = crate::activation::family_of(backend);
+            let empty = vpnhide_activator::PackageUidMap::default();
+            let packages = if vpnhide_activator::has_native_targets(&config, family) {
+                match inventory.packages() {
+                    Ok(packages) => packages,
+                    Err(_) if fixed == Some(backend) => return Err(unavailable()),
+                    Err(_) => return Ok(NativePlan::Unavailable(ApplyError::PackageInventory)),
+                }
+            } else {
+                &empty
+            };
+            let wire = vpnhide_activator::project_native_with_resolver_for_family(
+                &config, packages, family,
+            )
+            .map_err(|error| {
+                SubmitError::NativeCapacityExceeded(crate::activation::capacity_report(&error))
+            })?;
+            let capacity = family.limits().wire_bytes;
+            if wire.len() > capacity {
+                return Err(SubmitError::Rejected {
+                    reason: format!(
+                        "native control payload needs {} bytes; {backend:?} capacity is {capacity}",
+                        wire.len()
+                    ),
+                });
+            }
+            Ok(NativePlan::Deliver(backend, wire))
+        };
+        if let Some(staged) = fixed.filter(|&backend| Some(backend) != current) {
+            project(staged)?;
+        }
+        match current {
+            Some(backend) => project(backend),
+            None => Ok(NativePlan::Unavailable(ApplyError::NativeUnavailable)),
+        }
+    }
+
     /// Project first, commit intent once, then reconcile against the live recipients.
     fn reconcile(
         &self,
@@ -195,12 +291,17 @@ impl CoreState {
             .and_then(|n| n.lock().expect("native boot").selected());
         // Intent only matters when there is no recipient. A live receiver
         // always compares the actual UID-resolved wire.
+        let inventory = Inventory::default();
         let native_requested = commit.is_some_and(|edit| touches_native(edit, old));
         let refresh_native = refresh.is_none_or(|c| {
             (c.native
                 || c.packages
-                || snapshot.runtime.native.policy
-                    == ApplyState::Unavailable(ApplyError::ReceiverChanged))
+                || matches!(
+                    snapshot.runtime.native.policy,
+                    ApplyState::Unavailable(
+                        ApplyError::ReceiverChanged | ApplyError::PackageInventory
+                    )
+                ))
                 && selected.is_some_and(|b| b != NativeBackend::Zygisk)
                 && selected == snapshot.backend.active
                 && !snapshot.backend.runtime_conflict
@@ -211,36 +312,54 @@ impl CoreState {
             && self.native_enabled()
             && (native_requested || selected.is_some())
         {
-            runner.native_wire = match self.admit_native_capacity(&next) {
-                Ok(projected) => projected,
-                Err(err) if refresh.is_none() && native_requested => return Err(err.into()),
-                Err(_) => None,
+            let plan = match self.plan_native(&next, &inventory, native_requested) {
+                Ok(plan) => plan,
+                Err(err) if native_requested => return Err(err.into()),
+                Err(_) => NativePlan::Unavailable(ApplyError::Projection),
             };
-            match &runner.native_wire {
-                Some((backend, wire)) => {
-                    let id = self.native_identity(*backend, wire);
-                    !snapshot.runtime.native.policy.matches(&id)
+            match &plan {
+                NativePlan::Deliver(backend, wire)
+                    if snapshot
+                        .runtime
+                        .native
+                        .policy
+                        .matches(&self.native_identity(*backend, wire)) =>
+                {
+                    None
                 }
-                None => native_requested || refresh.is_some() || selected.is_some(),
+                NativePlan::Unavailable(reason)
+                    if refresh.is_some()
+                        && snapshot.runtime.native.policy == ApplyState::Unavailable(*reason) =>
+                {
+                    None
+                }
+                _ => Some(plan),
             }
         } else {
-            native_requested
+            native_requested.then_some(NativePlan::Unavailable(ApplyError::NativeUnavailable))
         };
 
         let wants_ports = next.apps.values().any(|a| a.ports);
         let had_ports = old.apps.values().any(|a| a.ports);
         let prior = snapshot.runtime.ports;
-        let refresh_ports = refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6);
+        let refresh_ports =
+            refresh.is_none_or(|c| c.packages || c.ipv4 || c.ipv6 || prior.waiting_for_packages());
         let ports = if snapshot.held_resources.contains(&ConfigPhase::Ports) {
             (wants_ports || had_ports).then_some(Err(ApplyError::Maintenance))
         } else if !self.ports_enabled() {
             (wants_ports != had_ports).then_some(Err(ApplyError::DeliveryDisabled))
         } else if refresh_ports && (wants_ports || had_ports) {
-            match PortsProjection::resolve(&next) {
+            match PortsProjection::project(&next, &inventory) {
                 Ok(projection) if projection.matches(prior) => None,
                 Ok(mut projection) => {
                     projection.previous = prior;
                     Some(Ok(projection))
+                }
+                Err(error)
+                    if refresh.is_some()
+                        && prior == PortsRuntime::both(ApplyState::Unavailable(error.reason)) =>
+                {
+                    None
                 }
                 Err(error) => Some(Err(error.reason)),
             }
@@ -252,7 +371,7 @@ impl CoreState {
                 .checked_add(1)
                 .ok_or(SaveError::StorageUnavailable)?;
         }
-        if commit.is_none() && !native && ports.is_none() {
+        if commit.is_none() && native.is_none() && ports.is_none() {
             return Ok(SaveResult {
                 revision,
                 native: None,
@@ -273,7 +392,7 @@ impl CoreState {
                 s.config = Some(next.clone());
                 s.config_revision = revision;
             }
-            if native {
+            if native.is_some() {
                 s.runtime.native.policy = ApplyState::Applying;
                 s.native_view.delivery = None;
                 s.backend.applied = None;
@@ -312,8 +431,8 @@ impl CoreState {
             self.publisher.update(|s| s.runtime.ports = status);
             status
         });
-        let native = native.then(|| {
-            let status = self.reconcile_native(&runner, &next, ticket, revision);
+        let native = native.map(|plan| {
+            let status = self.reconcile_native(&mut runner, plan, &next, ticket, revision);
             self.publisher.update(|s| s.runtime.native.policy = status);
             self.snapshot().runtime.native.policy
         });
@@ -337,7 +456,8 @@ impl CoreState {
 
     fn reconcile_native(
         &self,
-        runner: &RealPhaseRunner,
+        runner: &mut RealPhaseRunner,
+        plan: NativePlan,
         next: &CanonicalConfig,
         ticket: u64,
         revision: u64,
@@ -366,10 +486,11 @@ impl CoreState {
         else {
             return ApplyState::Unavailable(ApplyError::NativeUnavailable);
         };
-        let Some((owner, wire)) = &runner.native_wire else {
-            return ApplyState::Unavailable(ApplyError::Projection);
+        let (owner, wire) = match plan {
+            NativePlan::Deliver(owner, wire) => (owner, wire),
+            NativePlan::Unavailable(reason) => return ApplyState::Unavailable(reason),
         };
-        if *owner != backend {
+        if owner != backend {
             return ApplyState::Unavailable(ApplyError::ReceiverChanged);
         }
         if backend == NativeBackend::Zygisk {
@@ -391,8 +512,10 @@ impl CoreState {
             }
             return self.snapshot().runtime.native.policy;
         }
+        let (_, wire) = runner.native_wire.insert((backend, wire));
         let policy = self.native_identity(backend, wire);
         let outcome = runner.run(ConfigPhase::Native, next);
+        let (_, wire) = runner.native_wire.as_ref().expect("projected wire");
         if self.native_identity(backend, wire) != policy {
             return ApplyState::Uncertain(ApplyError::ReceiverChanged);
         }

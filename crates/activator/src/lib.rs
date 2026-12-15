@@ -355,7 +355,7 @@ fn parse_kernel_family(release: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 
-fn has_native_targets(cfg: &CanonicalConfig, family: NativeHookFamily) -> bool {
+pub fn has_native_targets(cfg: &CanonicalConfig, family: NativeHookFamily) -> bool {
     cfg.apps
         .values()
         .any(|app| app.native.hooks(family).is_some())
