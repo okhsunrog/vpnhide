@@ -1,5 +1,7 @@
 package dev.okhsunrog.vpnhide
 
+import uniffi.vpnhide_core_ffi.CoreSaveReply
+
 /** Evidence reported by core; the app never dispatches these phases. */
 internal enum class ConfigPhase { Persist, Secret, Cleanup, Native, Ports, Maintenance }
 
@@ -20,6 +22,7 @@ internal data class ConfigOperationResult(
     val failure: TransitionFailure? = null,
     val conflicts: Set<ConfigField> = emptySet(),
     val draftPending: Boolean = false,
+    val save: CoreSaveReply.Saved? = null,
 )
 
 /** App intent lifecycle for diagnostics, independent of core's execution/recovery machine. */

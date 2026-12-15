@@ -82,10 +82,8 @@ impl CoreSession {
         Ok(match self.client.save(request).await? {
             Ok(result) => CoreSaveReply::Saved {
                 revision: result.revision,
-                native: result.native.phase().map(Into::into),
-                ports: result.ports.overall().phase().map(Into::into),
-                ipv4: result.ports.ipv4.phase().map(Into::into),
-                ipv6: result.ports.ipv6.phase().map(Into::into),
+                native: result.native.map(Into::into),
+                ports: result.ports.map(Into::into),
             },
             Err(rpc::SaveError::Refused(error)) => CoreSaveReply::Refused {
                 reason: error.into(),

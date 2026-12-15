@@ -778,12 +778,9 @@ async fn revocation_crash_windows_recover_exact_grant_without_config_or_backend_
         assert!(publication.snapshot.config.is_none());
         assert_eq!(publication.snapshot.config_revision, 9);
         assert_eq!(publication.snapshot.backend.applied, None);
-        assert!(
-            !publication
-                .snapshot
-                .apply_evidence
-                .iter()
-                .any(|e| e.phase == ConfigPhase::Native)
+        assert_eq!(
+            publication.snapshot.runtime.native.policy,
+            vpnhide_core_rpc::ApplyState::Unknown
         );
         assert!(
             publication
@@ -892,14 +889,9 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
     })
     .await
     .unwrap();
-    assert!(
-        running
-            .snapshot
-            .apply_evidence
-            .iter()
-            .any(|e| e.phase == ConfigPhase::Native
-                && e.outcome == PhaseOutcome::Running
-                && e.op.is_none())
+    assert_eq!(
+        running.snapshot.runtime.native.policy,
+        vpnhide_core_rpc::ApplyState::Applying
     );
     waiter.abort();
     drop(reader);
@@ -908,11 +900,9 @@ async fn lost_save_waiter_rereads_behind_the_writer_without_a_receipt() {
     let settled = fresh.current().await.unwrap().snapshot;
     assert_eq!(settled.config_revision, 2);
     assert!(settled.operations.is_empty());
-    assert!(
-        settled
-            .apply_evidence
-            .iter()
-            .any(|e| e.phase == ConfigPhase::Native && e.outcome == PhaseOutcome::NotAttempted)
+    assert_eq!(
+        settled.runtime.native.policy,
+        vpnhide_core_rpc::ApplyState::Unavailable(vpnhide_core_rpc::ApplyError::NativeUnavailable)
     );
     assert_eq!(
         fresh.allocate_operation_id().await.unwrap().unwrap(),

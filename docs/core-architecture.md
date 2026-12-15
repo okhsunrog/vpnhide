@@ -20,7 +20,7 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC48, journal21 with older readers. New releases will follow
+  RPC49, journal21 with older readers. New releases will follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica
@@ -51,7 +51,7 @@ Transport and command size limits are documented in [limits](limits.md).
    sync. Otherwise the worker freezes writes. The file is authoritative at
    restart. A configuration revision is meaningful within its worker epoch.
 3. The writer publishes the committed settings and invalidates affected
-   delivery. Changes to Java alone leave Native and Ports untouched. A changed
+   delivery. Matching delivered policies survive unrelated Java edits. A changed
    Ports policy has independent IPv4 and IPv6 results. A Native change on an
    active Zygisk recipient still uses a specialized durable grant operation.
 4. The RPC returns a typed result directly. No ordinary operation ID or history
@@ -71,14 +71,42 @@ degraded read-only state. Do not delete the journal as a recovery procedure.
 
 ## Current delivery and remaining dependencies
 
-- [Native delivery](../crates/core-daemon/src/native_status.rs) and Ports evidence
-  now come from live phase progress and completion within one worker epoch.
-  Restart retains command lookup and ownership but starts without delivery
-  evidence. Pruning command history does not revoke a current apply.
-  [Ports UI](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreDashboardData.kt)
-  still matches current evidence to a config revision. Ordinary Save compares
-  policy inputs, carrying forward only unaffected current evidence. Full
-  recipient identity and UID-driven reconciliation are pending.
+The public [Runtime](../crates/core-rpc/src/runtime.rs) owns Native policy
+status and two Ports family states within the worker epoch. Direct Save returns
+the same types, omitting a component if it had no transition. A new worker starts
+with unknown delivery. Active work, unavailability, known failure, uncertain
+outcome, successful delivery and restart scope are distinct. The identity
+payload stays in Rust. UniFFI carries the corresponding state, typed error or
+restart scope. The [Dashboard](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/CoreDashboardData.kt)
+reads both families directly. An operation ID, a configuration revision or the
+existence of a chain cannot establish delivery.
+
+[Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
+policy and receiver on the writer. Native uses a digest of the projected wire,
+the selected family and, for kernel control nodes, the observed device/inode.
+Ports uses separate digests of the projected IPv4 and IPv6 rules and the netd
+socket identity when observable. An unchanged confirmed family can be skipped
+when the other needs repair. The [observer](../crates/core-daemon/src/observer.rs)
+uses its existing 30-second pass. It checks package-list metadata, kernel
+availability and, for applied families with requested Ports targets, samples
+the OUTPUT attachment and the owned rules. A missing attachment or a change
+from an earlier sample can invalidate delivery. A failed observation cannot
+authorize an empty replacement. See [observation inputs](../crates/core-daemon/src/runtime.rs).
+
+### Remaining limits
+
+- UID reconciliation depends on visible package-list changes or a fresh Save.
+  An unobservable change, or an entire replacement between two observations
+  with indistinguishable identity, can be missed. The first firewall sample is
+  a baseline. It cannot verify every rule retroactively. The worker does not
+  assert kernel instance identity from a backend name alone.
+- KPM lacks an independent generation token. Absence and return must be
+  observed. Automatic environment reconciliation does not issue Zygisk
+  authorizations. Zygisk grant recovery and provider trials are separate work.
+- The existing Native delivery view is retained for debugging and statistics.
+  Its config revision records the original attempt and never advances on a
+  Java-only Save. The remaining boot and maintenance executors still produce
+  legacy phase records alongside live runtime updates.
 - Core and the app use the same [maintenance guard](../crates/core-rpc/src/recovery.rs)
   for recovery commands. An unverified managed install or withdrawal blocks
   Repair, credential changes, Cleanup and FullReset. A retained confirmed

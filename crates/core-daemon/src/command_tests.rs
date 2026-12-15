@@ -2013,12 +2013,9 @@ fn missing_config_repair_revokes_only_exact_pending_grant_and_preserves_other_ho
     assert!(stored.native_startup.is_none());
     assert_eq!(stored.zygisk_authority, Some(authority));
     assert!(stored.get(op).unwrap().is_revocation_only_repair());
-    assert!(
-        !state
-            .snapshot()
-            .apply_evidence
-            .iter()
-            .any(|e| e.op == Some(op))
+    assert_eq!(
+        state.snapshot().runtime.native.policy,
+        vpnhide_core_rpc::ApplyState::Unknown
     );
     for old in [10, 11] {
         assert!(
@@ -2184,11 +2181,9 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
     let snapshot = state.snapshot();
     assert!(snapshot.config.is_none());
     assert_eq!(snapshot.backend.applied, None);
-    assert!(
-        !snapshot
-            .apply_evidence
-            .iter()
-            .any(|e| e.phase == ConfigPhase::Native)
+    assert_eq!(
+        snapshot.runtime.native.policy,
+        vpnhide_core_rpc::ApplyState::Unknown
     );
     assert_eq!(
         snapshot.backend.boot.unwrap().zygisk_targets,
@@ -2261,12 +2256,9 @@ fn narrow_repair_first_write_and_completion_faults_leave_no_orphan_hold_even_at_
         assert!(stored.expired_holds.is_empty());
         assert!(stored.native_startup.is_none());
         assert!(recovered.snapshot().config.is_none());
-        assert!(
-            !recovered
-                .snapshot()
-                .apply_evidence
-                .iter()
-                .any(|e| e.phase == ConfigPhase::Native)
+        assert_eq!(
+            recovered.snapshot().runtime.native.policy,
+            vpnhide_core_rpc::ApplyState::Unknown
         );
         if fail == 2 {
             assert_eq!(
@@ -2326,17 +2318,16 @@ fn old_revoked_zygisk_grant_does_not_withdraw_current_builtin_delivery() {
     state.publish_native_boot(Some(NativeBackend::Builtin));
     let store = state.engine.store.lock().unwrap().clone();
     state.publish_store_with(&store, |snapshot| {
-        CoreState::publish_delivery(snapshot, &applied.record, applied.native_intent.as_ref());
+        state.publish_delivery(snapshot, &applied.record, applied.native_intent.as_ref());
     });
     let snapshot = state.snapshot();
     assert_eq!(snapshot.backend.applied, Some(NativeBackend::Builtin));
     assert!(
-        snapshot
-            .apply_evidence
-            .iter()
-            .any(|e| e.op == Some(OperationId(50))
-                && e.phase == ConfigPhase::Native
-                && e.outcome == PhaseOutcome::Confirmed)
+        matches!(snapshot.runtime.native.policy,vpnhide_core_rpc::ApplyState::Applied(id) if id.backend==NativeBackend::Builtin)
+    );
+    assert_eq!(
+        snapshot.native_view.delivery.unwrap().operation,
+        Some(OperationId(50))
     );
 }
 
@@ -2424,18 +2415,14 @@ fn recovery_does_not_publish_a_previous_workers_delivery_as_current() {
     let snapshot = state.snapshot();
     assert_eq!(snapshot.config_revision, 3);
     assert_eq!(snapshot.operations.len(), 2);
-    assert!(
-        snapshot.apply_evidence.is_empty(),
-        "{:?}",
-        snapshot.apply_evidence
-    );
+    assert_eq!(snapshot.runtime, vpnhide_core_rpc::Runtime::default());
     assert!(snapshot.native_view.delivery.is_none());
     state.shutdown();
 }
 
 #[test]
 fn ordinary_saves_merge_fields_without_allocating_or_retaining_receipts() {
-    use vpnhide_core_rpc::{ApplyResult, SaveError, SaveRequest};
+    use vpnhide_core_rpc::{SaveError, SaveRequest};
     let root = tempfile::tempdir().unwrap();
     let state = load(root.path(), 1);
     bootstrap(&state);
@@ -2452,8 +2439,8 @@ fn ordinary_saves_merge_fields_without_allocating_or_retaining_receipts() {
         .save(toggle(ConfigToggle::AutoHideName, true, base))
         .unwrap();
     assert_eq!(result.revision, base + 1);
-    assert_eq!(result.native, ApplyResult::Unchanged);
-    assert_eq!(result.ports.overall(), ApplyResult::Unchanged);
+    assert_eq!(result.native, None);
+    assert_eq!(result.ports, None);
     state
         .save(toggle(ConfigToggle::AutoHideServices, false, base))
         .unwrap();
@@ -2488,7 +2475,7 @@ fn ordinary_saves_merge_fields_without_allocating_or_retaining_receipts() {
 
 #[test]
 fn save_distinguishes_unavailable_delivery_from_a_failed_write() {
-    use vpnhide_core_rpc::{ApplyResult, SaveError, SaveRequest};
+    use vpnhide_core_rpc::{SaveError, SaveRequest};
     let root = tempfile::tempdir().unwrap();
     let state = load(root.path(), 1);
     bootstrap(&state);
@@ -2503,8 +2490,13 @@ fn save_distinguishes_unavailable_delivery_from_a_failed_write() {
         },
     };
     let result = state.save(request(true)).unwrap();
-    assert_eq!(result.native, ApplyResult::Unavailable);
-    assert_eq!(result.ports.overall(), ApplyResult::Unchanged);
+    assert_eq!(
+        result.native,
+        Some(vpnhide_core_rpc::ApplyState::Unavailable(
+            vpnhide_core_rpc::ApplyError::NativeUnavailable
+        ))
+    );
+    assert_eq!(result.ports, None);
     let saved = state.snapshot();
     fs::create_dir(root.path().join("config.json.tmp")).unwrap();
     assert_eq!(

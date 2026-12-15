@@ -1,5 +1,7 @@
 package dev.okhsunrog.vpnhide
 
+import uniffi.vpnhide_core_ffi.CoreApplyState
+import uniffi.vpnhide_core_ffi.CorePortsRuntime
 import uniffi.vpnhide_core_ffi.CoreRecoveryAccess
 import java.security.SecureRandom
 
@@ -27,7 +29,8 @@ internal data class CoreStateView(
     val revision: Long = 0,
     val nativeBoot: NativeBootStatus? = null,
     val activeCaptures: Int = 0,
-    val applyEvidence: List<CoreApplyIdentity> = emptyList(),
+    val nativePolicy: CoreApplyState = CoreApplyState.Unknown,
+    val portsRuntime: CorePortsRuntime = CorePortsRuntime(CoreApplyState.Unknown, CoreApplyState.Unknown),
     val recovery: CoreRecoveryAccess? = null,
     val startupError: String? = null,
     val storageFault: String? = null,
@@ -107,14 +110,6 @@ internal fun corePublishedDebug(update: CoreSessionUpdate): Boolean? =
             else -> null
         }
     }
-
-/** Delivery evidence is distinct from the canonical revision and actual measurements. */
-internal data class CoreApplyIdentity(
-    val phase: ConfigPhase,
-    val desiredRevision: Long,
-    val operationId: Long?,
-    val outcome: PhaseOutcome,
-)
 
 internal data class CoreBackendView(
     val current: Boolean,

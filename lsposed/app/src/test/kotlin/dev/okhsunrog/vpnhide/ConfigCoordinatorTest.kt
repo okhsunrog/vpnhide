@@ -566,7 +566,7 @@ class ConfigCoordinatorTest {
         ): CoreSaveReply {
             val reply = submit(0, CoreCommand.Edit(state.configRevision.toULong(), CoreEdit.Batch(edits)))
             return when (reply) {
-                is CoreReply.Accepted -> CoreSaveReply.Saved(this.state.configRevision.toULong(), null, null, null, null)
+                is CoreReply.Accepted -> CoreSaveReply.Saved(this.state.configRevision.toULong(), null, null)
                 is CoreReply.Refused -> CoreSaveReply.Refused(reply.reason)
                 CoreReply.Uncertain -> CoreSaveReply.PersistenceUncertain
                 else -> error("unexpected reply")

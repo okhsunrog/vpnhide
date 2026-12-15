@@ -1,5 +1,5 @@
 //! Ordinary field edits return the current result directly. No receipt lookup.
-use crate::{BaseRef, ConfigEdit, FamilyApplyOutcome, PhaseOutcome, SubmitError};
+use crate::{ApplyState, BaseRef, ConfigEdit, NativePolicyId, PortsRuntime, SubmitError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,66 +26,9 @@ impl From<SubmitError> for SaveError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveResult {
     pub revision: u64,
-    pub native: ApplyResult,
-    pub ports: PortsResult,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ApplyResult {
-    Unchanged,
-    Applied,
-    Unavailable,
-    Failed,
-    Unknown,
-}
-
-impl ApplyResult {
-    pub fn phase(self) -> Option<PhaseOutcome> {
-        Some(match self {
-            Self::Unchanged => return None,
-            Self::Applied => PhaseOutcome::Confirmed,
-            Self::Unavailable => PhaseOutcome::NotAttempted,
-            Self::Failed => PhaseOutcome::FailedKnown,
-            Self::Unknown => PhaseOutcome::Unknown,
-        })
-    }
-}
-
-impl From<FamilyApplyOutcome> for ApplyResult {
-    fn from(value: FamilyApplyOutcome) -> Self {
-        match value {
-            FamilyApplyOutcome::Confirmed => Self::Applied,
-            FamilyApplyOutcome::FailedKnown => Self::Failed,
-            FamilyApplyOutcome::Unknown => Self::Unknown,
-            FamilyApplyOutcome::NotAttempted => Self::Unavailable,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PortsResult {
-    pub ipv4: ApplyResult,
-    pub ipv6: ApplyResult,
-}
-
-impl PortsResult {
-    pub fn both(result: ApplyResult) -> Self {
-        Self {
-            ipv4: result,
-            ipv6: result,
-        }
-    }
-
-    pub fn overall(self) -> ApplyResult {
-        use ApplyResult::*;
-        match (self.ipv4, self.ipv6) {
-            (Unknown, _) | (_, Unknown) => Unknown,
-            (Failed, _) | (_, Failed) => Failed,
-            (Unavailable, _) | (_, Unavailable) => Unavailable,
-            (Applied, _) | (_, Applied) => Applied,
-            (Unchanged, Unchanged) => Unchanged,
-        }
-    }
+    /// None means the policy was unaffected.
+    pub native: Option<ApplyState<NativePolicyId>>,
+    pub ports: Option<PortsRuntime>,
 }
 
 #[cfg(test)]
@@ -108,15 +51,18 @@ mod tests {
             serde_json::from_slice::<SaveRequest>(&bytes).unwrap(),
             request
         );
-        let ports = PortsResult {
-            ipv4: ApplyResult::Applied,
-            ipv6: ApplyResult::Failed,
-        };
-        assert_eq!(ports.overall(), ApplyResult::Failed);
+        use crate::{ApplyError, PortsPolicyId};
+        let ports = Some(PortsRuntime {
+            ipv4: ApplyState::Applied(PortsPolicyId {
+                rules: [7; 32],
+                netd: Some((1, 2)),
+            }),
+            ipv6: ApplyState::Failed(ApplyError::FirewallRejected),
+        });
         for reply in [
             Ok(SaveResult {
                 revision: 8,
-                native: ApplyResult::Unchanged,
+                native: None,
                 ports,
             }),
             Err(SaveError::StorageUnavailable),

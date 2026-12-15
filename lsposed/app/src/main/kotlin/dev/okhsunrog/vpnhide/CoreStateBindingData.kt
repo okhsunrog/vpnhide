@@ -36,10 +36,8 @@ internal fun CorePublication.toState(): CoreStateView =
         recovery = recovery,
         startupError = startupError,
         storageFault = storageFault,
-        applyEvidence =
-            applyEvidence.map {
-                CoreApplyIdentity(it.phase.toPhase(), it.desiredRevision.toLong(), it.op?.toLong(), it.outcome.toOutcome())
-            },
+        nativePolicy = nativePolicy,
+        portsRuntime = portsRuntime.copy(),
         heldResources = heldResources.mapTo(linkedSetOf()) { it.toPhase() },
         backend =
             CoreBackendView(

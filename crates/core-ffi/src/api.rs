@@ -57,7 +57,8 @@ pub struct CorePublication {
     pub debug_lease: bool,
     pub debug_leases: Vec<CoreDebugLease>,
     pub operations: Vec<CoreOperationRecord>,
-    pub apply_evidence: Vec<CoreApplyEvidence>,
+    pub native_policy: crate::CoreApplyState,
+    pub ports_runtime: crate::CorePortsRuntime,
     pub held_resources: Vec<CoreConfigPhase>,
 }
 impl From<ClientReply<rpc::Published>> for StateReply {
@@ -89,7 +90,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
             debug_lease,
             debug_leases,
             operations,
-            apply_evidence,
+            runtime,
             held_resources,
             maintenance_guard: _, // Projected through CoreRecoveryAccess above.
         } = snapshot;
@@ -118,7 +119,8 @@ impl From<ClientReply<rpc::Published>> for StateReply {
                 debug_lease,
                 debug_leases: debug_leases.into_iter().map(Into::into).collect(),
                 operations: operations.into_iter().map(Into::into).collect(),
-                apply_evidence: apply_evidence.into_iter().map(Into::into).collect(),
+                native_policy: runtime.native.policy.into(),
+                ports_runtime: runtime.ports.into(),
                 held_resources: held_resources.into_iter().map(Into::into).collect(),
             },
         }
@@ -474,10 +476,8 @@ impl From<rpc::LogcatRecordingError> for CoreLogcatError {
 pub enum CoreSaveReply {
     Saved {
         revision: u64,
-        native: Option<CorePhaseOutcome>,
-        ports: Option<CorePhaseOutcome>,
-        ipv4: Option<CorePhaseOutcome>,
-        ipv6: Option<CorePhaseOutcome>,
+        native: Option<crate::CoreApplyState>,
+        ports: Option<crate::CorePortsRuntime>,
     },
     Refused {
         reason: CoreSubmitRefusal,

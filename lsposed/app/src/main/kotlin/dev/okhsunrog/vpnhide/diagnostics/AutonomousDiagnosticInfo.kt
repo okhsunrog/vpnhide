@@ -1,5 +1,7 @@
 package dev.okhsunrog.vpnhide.diagnostics
 
+import dev.okhsunrog.vpnhide.PolicyDeliveryInfo
+import dev.okhsunrog.vpnhide.policyDeliveryInfo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -47,6 +49,7 @@ internal data class AutonomousDiagnosticInfo(
     val provenance: String = "retained_core_publication",
     val run: AutonomousRunInfo?,
     val assessment: AutonomousAssessmentInfo?,
+    val delivery: Map<String, PolicyDeliveryInfo> = emptyMap(),
 )
 
 @Serializable
@@ -379,4 +382,8 @@ internal fun AutonomousDiagnosticSnapshot.toDiagnosticInfo(): AutonomousDiagnost
             .orEmpty(),
         run = run,
         assessment = assessment?.toDiagnosticInfo(),
+        delivery =
+            sources.core.state
+                ?.let { policyDeliveryInfo(it.nativePolicy, it.portsRuntime) }
+                .orEmpty(),
     )

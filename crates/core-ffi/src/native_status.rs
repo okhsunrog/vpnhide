@@ -184,3 +184,70 @@ impl From<rpc::NativeReadModel> for CoreNativeReadModel {
         }
     }
 }
+
+status_enum!(
+    CoreApplyError,
+    ApplyError,
+    PackageInventory,
+    Projection,
+    Maintenance,
+    DispatchCancelled,
+    FirewallRejected,
+    FirewallOutcomeUnknown,
+    ReceiverChanged,
+    RulesLost,
+    NativeUnavailable,
+    NativeConflict,
+    NativeRejected,
+    NativeOutcomeUnknown,
+    DeliveryDisabled
+);
+status_enum!(CoreRestartScope, RestartScope, Device, TargetApplications);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreApplyState {
+    Unknown,
+    Applying,
+    Applied,
+    RestartRequired { scope: CoreRestartScope },
+    Unavailable { reason: CoreApplyError },
+    Failed { reason: CoreApplyError },
+    Uncertain { reason: CoreApplyError },
+}
+
+impl<P> From<rpc::ApplyState<P>> for CoreApplyState {
+    fn from(state: rpc::ApplyState<P>) -> Self {
+        use rpc::ApplyState::*;
+        match state {
+            Unknown => Self::Unknown,
+            Applying => Self::Applying,
+            Applied(_) => Self::Applied,
+            RestartRequired { scope, .. } => Self::RestartRequired {
+                scope: scope.into(),
+            },
+            Failed(reason) => Self::Failed {
+                reason: reason.into(),
+            },
+            Unavailable(reason) => Self::Unavailable {
+                reason: reason.into(),
+            },
+            Uncertain(reason) => Self::Uncertain {
+                reason: reason.into(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct CorePortsRuntime {
+    pub ipv4: CoreApplyState,
+    pub ipv6: CoreApplyState,
+}
+impl From<rpc::PortsRuntime> for CorePortsRuntime {
+    fn from(state: rpc::PortsRuntime) -> Self {
+        Self {
+            ipv4: state.ipv4.into(),
+            ipv6: state.ipv6.into(),
+        }
+    }
+}

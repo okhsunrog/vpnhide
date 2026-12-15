@@ -218,6 +218,13 @@ private fun sampleBeforeCapture(): BeforeCaptureInfo =
         operationRechecking = true,
     )
 
+private fun sampleDelivery() =
+    mapOf(
+        "native" to PolicyDeliveryInfo("restart_required", restart = "device"),
+        "ports_ipv4" to PolicyDeliveryInfo("applied"),
+        "ports_ipv6" to PolicyDeliveryInfo("failed", reason = "firewall_rejected"),
+    )
+
 internal fun sampleAutonomousDiagnosticInfo(): dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticInfo {
     val required = sampleRequiredChecks()
     val proven = listOf("ioctl_flags", "ioctl_mtu", "getifaddrs", "netlink_links", "framework_capabilities")
@@ -241,6 +248,7 @@ internal fun sampleAutonomousDiagnosticInfo(): dev.okhsunrog.vpnhide.diagnostics
         appliedBackend = "kmod",
         mutationHeld = false,
         heldResources = emptyList(),
+        delivery = sampleDelivery(),
         run = sampleAutonomousRun(),
         assessment =
             dev.okhsunrog.vpnhide.diagnostics.AutonomousAssessmentInfo(

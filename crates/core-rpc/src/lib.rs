@@ -52,6 +52,8 @@ mod logcat;
 mod maintenance;
 pub mod probe_frames;
 pub use maintenance::*;
+mod runtime;
+pub use runtime::*;
 mod save;
 pub use save::*;
 mod native_status;
@@ -198,15 +200,6 @@ pub struct DebugLease {
     pub expires_at_ms: u64,
 }
 
-/// A resource's latest confirmed delivery is separate from desired canonical state.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ApplyEvidence {
-    pub phase: ConfigPhase,
-    pub desired_revision: u64,
-    pub op: Option<OperationId>,
-    pub outcome: PhaseOutcome,
-}
-
 /// The client's identity in the handshake.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClientHello {
@@ -248,6 +241,8 @@ pub struct Published {
 /// and are joined with these facts at its observation boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct StateSnapshot {
+    #[serde(default)]
+    pub runtime: Runtime,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_choice: Option<BackendChoiceStatus>,
     #[serde(default)]
@@ -294,8 +289,6 @@ pub struct StateSnapshot {
     /// Bounded recent receipts, including in-flight phase progress.
     #[serde(default)]
     pub operations: Vec<OperationRecord>,
-    #[serde(default)]
-    pub apply_evidence: Vec<ApplyEvidence>,
     #[serde(default)]
     pub held_resources: Vec<ConfigPhase>,
 }
@@ -1022,6 +1015,7 @@ mod tests {
                     epoch: u64::MAX,
                     revision: 7,
                     snapshot: StateSnapshot {
+                        runtime: Default::default(),
                         backend_choice: None,
                         maintenance: None,
                         maintenance_guard: crate::recovery::MaintenanceGuard::NativeUncertain,
@@ -1055,12 +1049,6 @@ mod tests {
                             expires_at_ms: u64::MAX,
                         }],
                         operations: Vec::new(),
-                        apply_evidence: vec![ApplyEvidence {
-                            phase: ConfigPhase::Native,
-                            desired_revision: 5,
-                            op: Some(OperationId(1)),
-                            outcome: PhaseOutcome::Unknown,
-                        }],
                         held_resources: vec![ConfigPhase::Native],
                     },
                 };

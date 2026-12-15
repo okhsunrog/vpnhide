@@ -118,7 +118,8 @@ class CoreStateBindingContractTest {
             debugLease = true,
             debugLeases = emptyList(),
             operations = emptyList(),
-            applyEvidence = listOf(CoreApplyEvidence(CoreConfigPhase.NATIVE, 4uL, 8uL, CorePhaseOutcome.UNKNOWN)),
+            nativePolicy = CoreApplyState.RestartRequired(CoreRestartScope.TARGET_APPLICATIONS),
+            portsRuntime = CorePortsRuntime(CoreApplyState.Applied, CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED)),
             heldResources = listOf(CoreConfigPhase.NATIVE),
         )
 
@@ -128,7 +129,9 @@ class CoreStateBindingContractTest {
         assertEquals(listOf(8L), bound.operationsInFlight)
         assertTrue(bound.mutationHeld)
         assertEquals(setOf(ConfigPhase.Native), bound.heldResources)
-        assertEquals(listOf(CoreApplyIdentity(ConfigPhase.Native, 4, 8, PhaseOutcome.Unknown)), bound.applyEvidence)
+        assertEquals(CoreApplyState.RestartRequired(CoreRestartScope.TARGET_APPLICATIONS), bound.nativePolicy)
+        publication.portsRuntime.ipv6 = CoreApplyState.Unknown
+        assertEquals(CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED), bound.portsRuntime.ipv6)
         assertEquals(publication.backendChoice, bound.backendChoice)
         requireNotNull(publication.backendChoice).desired = uniffi.vpnhide_core_ffi.CoreBackendChoice.Auto
         assertEquals(uniffi.vpnhide_core_ffi.CoreBackendChoice.Fixed(CoreNativeBackend.KPM), bound.backendChoice?.desired)

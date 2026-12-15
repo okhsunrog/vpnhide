@@ -4,8 +4,36 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreApplyError
+import uniffi.vpnhide_core_ffi.CoreApplyState
+import uniffi.vpnhide_core_ffi.CorePortsRuntime
+import uniffi.vpnhide_core_ffi.CoreRestartScope
+import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 class AgentMutationDataTest {
+    @Test
+    fun `direct save keeps a device restart separate from partial Ports failure`() {
+        val save =
+            CoreSaveReply.Saved(
+                2uL,
+                CoreApplyState.RestartRequired(CoreRestartScope.DEVICE),
+                CorePortsRuntime(CoreApplyState.Applied, CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED)),
+            )
+        val operation =
+            ConfigOperationResult(
+                7,
+                mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed),
+                TransitionFailure.ApplicationFailed,
+                save = save,
+            )
+        val result = CanonicalWriteResult(-1, "", operation).toAgentMutationResult(restartTargets = true)
+        assertTrue(result.changed)
+        assertFalse(result.targetRestartRecommended)
+        assertEquals("device", result.delivery["native"]?.restart)
+        assertEquals("applied", result.delivery["ports_ipv4"]?.state)
+        assertEquals("firewall_rejected", result.delivery["ports_ipv6"]?.reason)
+    }
+
     @Test
     fun `activation failure reports already saved change and target restart advice`() {
         val result =

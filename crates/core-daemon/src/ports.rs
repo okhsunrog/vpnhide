@@ -103,7 +103,10 @@ pub fn apply(rules: &PortsRuleset) -> (PhaseOutcome, PortsFamilyReport) {
 /// Like [`apply`], also returning a one-line detail (families plus the apply log tail)
 /// for the published Ports status.
 pub fn apply_detailed(rules: &PortsRuleset) -> (PhaseOutcome, PortsFamilyReport, String) {
-    let result = apply_ports_rules_families(rules);
+    summarize(apply_ports_rules_families(rules))
+}
+
+fn summarize(result: PortsApplyResult) -> (PhaseOutcome, PortsFamilyReport, String) {
     // Claim ownership even on partial success so legacy uninstall cannot wipe
     // remnants core is responsible for.
     if (result.ipv4 == PortsFamilyResult::Confirmed
@@ -140,8 +143,25 @@ pub fn run_ports_phase(candidate: &CanonicalConfig) -> (PhaseOutcome, PortsFamil
 pub fn run_ports_phase_detailed(
     candidate: &CanonicalConfig,
 ) -> (PhaseOutcome, PortsFamilyReport, String) {
-    match resolve_uid_map(candidate).and_then(|resolver| project(candidate, &resolver)) {
-        Ok(rules) => apply_detailed(&rules),
+    let projection = crate::runtime::PortsProjection::resolve(candidate);
+    let (outcome, report, detail, _) = apply_projection(projection.as_ref());
+    (outcome, report, detail)
+}
+
+pub(crate) fn apply_projection(
+    projection: Result<&crate::runtime::PortsProjection, &crate::runtime::ProjectionFailure>,
+) -> (
+    PhaseOutcome,
+    PortsFamilyReport,
+    String,
+    vpnhide_core_rpc::PortsRuntime,
+) {
+    match projection {
+        Ok(prepared) => {
+            let (outcome, report, detail) = summarize(prepared.apply());
+            let runtime = prepared.delivery(&report);
+            (outcome, report, detail, runtime)
+        }
         Err(error) => (
             PhaseOutcome::FailedKnown,
             PortsFamilyReport {
@@ -149,7 +169,10 @@ pub fn run_ports_phase_detailed(
                 ipv6: FamilyApplyOutcome::NotAttempted,
                 target_count: 0,
             },
-            error,
+            error.detail.clone(),
+            vpnhide_core_rpc::PortsRuntime::both(vpnhide_core_rpc::ApplyState::Unavailable(
+                error.reason,
+            )),
         ),
     }
 }
@@ -251,6 +274,90 @@ esac
             None => unsafe { std::env::remove_var("PATH") },
         }
         out
+    }
+
+    #[test]
+    fn uid_replacement_and_single_family_loss_reconcile_without_a_save() {
+        use crate::{CoreState, Publisher, config_file, runtime::Changes};
+        use vpnhide_core_rpc::{AppConfig, ApplyError, ApplyState};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        dual_ok_stubs(root);
+        for (bin, family) in [("iptables-restore", "v4"), ("ip6tables-restore", "v6")] {
+            write_stub_bin(
+                root,
+                bin,
+                &format!("#!/bin/sh\ncat >> '{}'\n", root.join(family).display()),
+            );
+        }
+        let mut cfg = CanonicalConfig::default();
+        cfg.apps.insert(
+            "org.example.one".into(),
+            AppConfig {
+                ports: true,
+                ..Default::default()
+            },
+        );
+        let file = root.join("config.json");
+        config_file::write_atomic(&file, &cfg).unwrap();
+        let dump = root.join("uids");
+        fs::write(&dump, "package:org.example.one uid:10101\n").unwrap();
+        with_path(root, || {
+            // SAFETY: with_path serializes the environment for this fixture.
+            unsafe {
+                std::env::set_var(PORTS_ENV, "1");
+                std::env::set_var(PORTS_PM_DUMP_ENV, &dump);
+                std::env::set_var("VPNHIDE_PORTS_OWNER_MARKER", root.join("owner"));
+            }
+            let state = CoreState::load(Publisher::new(44, Default::default()), file.clone(), None)
+                .unwrap();
+            let refresh = |changes| {
+                state
+                    .reconcile_observation(state.snapshot(), changes)
+                    .unwrap()
+            };
+            let packages = || Changes {
+                packages: true,
+                ..Default::default()
+            };
+            refresh(packages());
+            let first = state.snapshot();
+            let content = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+            let v4 = content("v4");
+            let v6 = content("v6");
+            assert!(v4.contains("10101"));
+            refresh(packages());
+            assert_eq!(content("v4"), v4);
+            refresh(Changes {
+                ipv6: true,
+                ..Default::default()
+            });
+            assert_eq!(content("v4"), v4);
+            assert_eq!(content("v6"), v6.repeat(2));
+            fs::write(&dump, "package:org.example.one uid:10222\n").unwrap();
+            refresh(packages());
+            assert!(content("v4").contains("10222"));
+            assert!(content("v6").contains("10222"));
+            assert_ne!(first.runtime.ports, state.snapshot().runtime.ports);
+            assert!(state.reconcile_observation(first, packages()).is_err());
+            let installed = content("v4");
+            fs::remove_file(&dump).unwrap();
+            refresh(packages());
+            assert_eq!(content("v4"), installed);
+            assert_eq!(
+                state.snapshot().runtime.ports.ipv4,
+                ApplyState::Unavailable(ApplyError::PackageInventory)
+            );
+            assert_eq!(state.config_revision(), 1);
+            assert_eq!(state.snapshot().config, Some(cfg));
+            assert!(state.snapshot().operations.is_empty());
+            state.shutdown();
+            unsafe {
+                std::env::remove_var(PORTS_ENV);
+                std::env::remove_var(PORTS_PM_DUMP_ENV);
+                std::env::remove_var("VPNHIDE_PORTS_OWNER_MARKER");
+            }
+        });
     }
 
     #[test]

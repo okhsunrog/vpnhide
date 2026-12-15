@@ -17,7 +17,6 @@ internal data class ConfigCoordinatorView(
     val desiredRevision: Long? = null,
     val nativeObservationCurrent: Boolean = false,
     val coreOperations: Set<Long> = emptySet(),
-    val applyEvidence: List<CoreApplyIdentity> = emptyList(),
     val recovery: CoreRecoveryAccess? = null,
     val startupError: String? = null,
     val storageFault: String? = null,

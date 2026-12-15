@@ -185,24 +185,12 @@ fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth 
     {
         return H::RuntimeConflict;
     }
-    let Some(delivery) = &view.delivery else {
-        return H::DeliveryUnknown;
-    };
-    if delivery.config_revision != snapshot.config_revision {
-        return if snapshot.operations_in_flight.is_empty() {
-            H::DeliveryUnknown
-        } else {
-            H::DeliveryPending
-        };
-    }
-    match delivery.outcome {
-        PhaseOutcome::NotAttempted | PhaseOutcome::Running => return H::DeliveryPending,
-        PhaseOutcome::FailedKnown => return H::DeliveryFailed,
-        PhaseOutcome::Unknown => return H::DeliveryUnknown,
-        PhaseOutcome::Confirmed => {}
-    }
-    if delivery.backend != Some(selected) {
-        return H::DeliveryUnknown;
+    match snapshot.runtime.native.policy {
+        ApplyState::Applying => return H::DeliveryPending,
+        ApplyState::Failed(_) => return H::DeliveryFailed,
+        ApplyState::Applied(id) | ApplyState::RestartRequired { policy: id, .. }
+            if id.backend == selected => {}
+        _ => return H::DeliveryUnknown,
     }
     if snapshot.mutation_held && snapshot.held_resources.contains(&ConfigPhase::Native) {
         return H::DeliveryUnknown;
@@ -242,11 +230,7 @@ fn delivery_current(
     backend: NativeBackend,
 ) -> bool {
     view.applied == Some(backend)
-        && view.delivery.as_ref().is_some_and(|delivery| {
-            delivery.backend == Some(backend)
-                && delivery.config_revision == snapshot.config_revision
-                && delivery.outcome == PhaseOutcome::Confirmed
-        })
+        && matches!(snapshot.runtime.native.policy, ApplyState::Applied(id) | ApplyState::RestartRequired{policy:id,..} if id.backend==backend)
         && !(snapshot.mutation_held && snapshot.held_resources.contains(&ConfigPhase::Native))
 }
 fn filesystem(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeFilesystemSetup {
@@ -359,6 +343,23 @@ pub(crate) fn refresh(snapshot: &mut StateSnapshot) {
     view.process_coverage_complete = false;
     view.setup = setup(snapshot, &view);
     view.filesystem = filesystem(snapshot, &view);
+    if let ApplyState::Applied(policy) | ApplyState::RestartRequired { policy, .. } =
+        snapshot.runtime.native.policy
+    {
+        snapshot.runtime.native.policy = match (policy.backend, view.filesystem) {
+            (NativeBackend::Zygisk, _) => ApplyState::RestartRequired {
+                policy,
+                scope: RestartScope::TargetApplications,
+            },
+            (_, NativeFilesystemSetup::PendingEnable | NativeFilesystemSetup::PendingDisable) => {
+                ApplyState::RestartRequired {
+                    policy,
+                    scope: RestartScope::Device,
+                }
+            }
+            _ => ApplyState::Applied(policy),
+        };
+    }
     snapshot.native_view = view;
     if let Some(choice) = &mut snapshot.backend_choice {
         use vpnhide_core_rpc::{BackendChoice, BackendChoiceStage};
@@ -425,6 +426,12 @@ mod tests {
         );
         let required = desired_hooks(&config, backend);
         StateSnapshot {
+            runtime: Runtime {
+                native: NativeRuntime {
+                    policy: ApplyState::Applied(crate::runtime::native_id(backend, "wire", None)),
+                },
+                ..Default::default()
+            },
             config: Some(config),
             config_revision: 7,
             backend: NativeBackendStatus {
@@ -487,16 +494,16 @@ mod tests {
         for change in 0..6 {
             let mut snapshot = initial.clone();
             match change {
-                0 => snapshot.config_revision += 1,
+                0 => snapshot.runtime.native.policy = ApplyState::Applying,
                 1 => {
-                    snapshot.native_view.delivery.as_mut().unwrap().outcome = PhaseOutcome::Unknown
+                    snapshot.runtime.native.policy =
+                        ApplyState::Uncertain(ApplyError::NativeOutcomeUnknown)
                 }
                 2 => {
-                    snapshot.native_view.delivery.as_mut().unwrap().outcome =
-                        PhaseOutcome::FailedKnown
+                    snapshot.runtime.native.policy = ApplyState::Failed(ApplyError::NativeRejected)
                 }
                 3 => snapshot.backend.observed_freshness = ObservationFreshness::Unknown,
-                4 => snapshot.native_view.delivery = None,
+                4 => snapshot.runtime.native.policy = ApplyState::Unknown,
                 _ => {
                     snapshot.mutation_held = true;
                     snapshot.held_resources = vec![ConfigPhase::Native];
@@ -579,6 +586,7 @@ mod tests {
             PhaseOutcome::Running,
         ] {
             let mut snapshot = state(NativeBackend::Builtin);
+            snapshot.runtime.native.policy = crate::runtime::native_outcome(outcome, None);
             publish_delivery(
                 &mut snapshot.native_view,
                 Some(OperationId(2)),

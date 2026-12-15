@@ -657,7 +657,7 @@ impl CoreState {
         }
         self.publish_store_with(&store, |snapshot| {
             if let Some(entry) = active.filter(|e| !e.is_revocation_only_repair()) {
-                Self::publish_delivery(snapshot, &entry.record, entry.native_intent.as_ref());
+                self.publish_delivery(snapshot, &entry.record, entry.native_intent.as_ref());
             }
         });
     }
@@ -709,50 +709,43 @@ impl CoreState {
         });
     }
     fn publish_delivery(
+        &self,
         snapshot: &mut vpnhide_core_rpc::StateSnapshot,
         record: &OperationRecord,
         intent: Option<&journal::NativeIntent>,
     ) {
+        use vpnhide_core_rpc::{ApplyState, PortsRuntime};
         for phase in &record.phases {
-            if phase.outcome == PhaseOutcome::NotAttempted
-                || !matches!(
-                    phase.phase,
-                    ConfigPhase::Native | ConfigPhase::Ports | ConfigPhase::Secret
-                )
-            {
+            if phase.outcome == PhaseOutcome::NotAttempted {
                 continue;
             }
-            if phase.phase == ConfigPhase::Native {
-                crate::native_status::publish_delivery(
-                    &mut snapshot.native_view,
-                    Some(record.op),
-                    snapshot.config_revision,
-                    phase.outcome,
-                    intent.map(|i| (i.backend, i.wire.as_str())),
-                );
-                if phase.outcome != PhaseOutcome::Confirmed {
-                    snapshot.backend.applied = None;
+            match phase.phase {
+                ConfigPhase::Native => {
+                    let id = intent.map(|i| self.native_identity(i.backend, &i.wire));
+                    snapshot.runtime.native.policy =
+                        crate::runtime::native_outcome(phase.outcome, id);
+                    crate::native_status::publish_delivery(
+                        &mut snapshot.native_view,
+                        Some(record.op),
+                        snapshot.config_revision,
+                        phase.outcome,
+                        intent.map(|i| (i.backend, i.wire.as_str())),
+                    );
+                    if phase.outcome != PhaseOutcome::Confirmed {
+                        snapshot.backend.applied = None;
+                    }
                 }
+                ConfigPhase::Ports => {
+                    snapshot.runtime.ports =
+                        PortsRuntime::both(if phase.outcome == PhaseOutcome::Running {
+                            ApplyState::Applying
+                        } else {
+                            ApplyState::Unknown
+                        })
+                }
+                _ => {}
             }
-            Self::publish_phase(snapshot, Some(record.op), phase.phase, phase.outcome);
         }
-    }
-
-    fn publish_phase(
-        snapshot: &mut vpnhide_core_rpc::StateSnapshot,
-        op: Option<OperationId>,
-        phase: ConfigPhase,
-        outcome: PhaseOutcome,
-    ) {
-        snapshot.apply_evidence.retain(|e| e.phase != phase);
-        snapshot
-            .apply_evidence
-            .push(vpnhide_core_rpc::ApplyEvidence {
-                phase,
-                desired_revision: snapshot.config_revision,
-                op,
-                outcome,
-            });
     }
 
     fn publish_store(&self, store: &ConfigStore) {
@@ -796,6 +789,12 @@ impl CoreState {
                 // Keep the timestamped old process samples; withdraw the previous
                 // publication observation atomically with the revocation receipt.
                 lifecycle.publication = vpnhide_core_rpc::ZygiskPublication::NotObserved;
+            }
+            if snapshot.config_revision != store.config_revision {
+                // Legacy broad writes cannot attest which projections survived.
+                snapshot.runtime = Default::default();
+                snapshot.native_view.delivery = None;
+                snapshot.backend.applied = None;
             }
             snapshot.config = store.config.clone();
             snapshot.debug_leases = store.journal.debug_leases.clone();
@@ -844,9 +843,7 @@ impl CoreState {
                         || d.backend == Some(vpnhide_core_rpc::NativeBackend::Zygisk)
                 }) {
                     snapshot.native_view.delivery = None;
-                    snapshot
-                        .apply_evidence
-                        .retain(|e| e.phase != ConfigPhase::Native);
+                    snapshot.runtime.native.policy = Default::default();
                 }
                 if snapshot.backend.applied == Some(vpnhide_core_rpc::NativeBackend::Zygisk) {
                     snapshot.backend.applied = None;
@@ -2556,7 +2553,10 @@ impl CoreState {
 
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store_with(&store, |snapshot| {
-            Self::publish_delivery(snapshot, &record, intent.as_ref());
+            self.publish_delivery(snapshot, &record, intent.as_ref());
+            if let Some(ports) = runner.ports_runtime.get() {
+                snapshot.runtime.ports = ports;
+            }
         });
         let native_ok = outcome
             .phases
@@ -4242,9 +4242,14 @@ esac
             )
             .await
             .unwrap();
-        assert_eq!(result.ports.ipv4, vpnhide_core_rpc::ApplyResult::Applied);
-        assert_eq!(result.ports.ipv6, vpnhide_core_rpc::ApplyResult::Failed);
-        assert_eq!(result.native, vpnhide_core_rpc::ApplyResult::Unchanged);
+        use vpnhide_core_rpc::{ApplyError, ApplyState};
+        let runtime = result.ports.unwrap();
+        assert!(matches!(runtime.ipv4, ApplyState::Applied(_)));
+        assert_eq!(
+            runtime.ipv6,
+            ApplyState::Failed(ApplyError::FirewallRejected)
+        );
+        assert_eq!(result.native, None);
         std::fs::remove_file(&marker).unwrap();
         let result = server
             .clone()
@@ -4260,22 +4265,9 @@ esac
             )
             .await
             .unwrap();
-        assert_eq!(
-            result.ports.overall(),
-            vpnhide_core_rpc::ApplyResult::Unchanged
-        );
+        assert_eq!(result.ports, None);
         assert!(!marker.exists(), "unrelated edit must not rewrite Ports");
-        assert!(
-            server
-                .state
-                .snapshot()
-                .apply_evidence
-                .iter()
-                .any(|e| e.phase == ConfigPhase::Ports
-                    && e.op.is_none()
-                    && e.desired_revision == result.revision
-                    && e.outcome == PhaseOutcome::FailedKnown)
-        );
+        assert_eq!(server.state.snapshot().runtime.ports, runtime);
 
         unsafe {
             std::env::remove_var("VPNHIDE_PORTS");

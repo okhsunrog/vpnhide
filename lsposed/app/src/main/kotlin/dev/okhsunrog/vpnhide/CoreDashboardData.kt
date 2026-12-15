@@ -1,6 +1,7 @@
 package dev.okhsunrog.vpnhide
 
 import kotlinx.serialization.Serializable
+import uniffi.vpnhide_core_ffi.CoreApplyState
 
 @Serializable
 internal enum class CoreHealth {
@@ -36,14 +37,14 @@ internal fun coreDashboardData(
     val state = update.state.takeIf { update.current }
     val config = (state?.canonical as? RootCanonicalRead.Available)?.config
     val targets = config?.apps?.values?.count { it.ports }
-    val evidence = state?.applyEvidence?.lastOrNull { it.phase == ConfigPhase.Ports && it.desiredRevision == state.configRevision }
+    val families = state?.portsRuntime?.let { listOf(it.ipv4, it.ipv6) }.orEmpty()
     val ports =
         when {
             targets == null -> CorePortsHealth.Unknown
             ConfigPhase.Ports in state.heldResources -> CorePortsHealth.Held
-            evidence?.outcome == PhaseOutcome.FailedKnown -> CorePortsHealth.Failed
-            evidence?.outcome == PhaseOutcome.Confirmed -> if (targets == 0) CorePortsHealth.Disabled else CorePortsHealth.Applied
-            evidence?.outcome == PhaseOutcome.Running -> CorePortsHealth.Pending
+            families.any { it is CoreApplyState.Failed } -> CorePortsHealth.Failed
+            families.any { it is CoreApplyState.Applying } -> CorePortsHealth.Pending
+            families.all { it is CoreApplyState.Applied } -> if (targets == 0) CorePortsHealth.Disabled else CorePortsHealth.Applied
             else -> CorePortsHealth.Unknown
         }
     return CoreDashboardData(

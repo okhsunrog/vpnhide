@@ -2,6 +2,9 @@ package dev.okhsunrog.vpnhide
 
 import org.junit.Assert.*
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreApplyError
+import uniffi.vpnhide_core_ffi.CoreApplyState
+import uniffi.vpnhide_core_ffi.CorePortsRuntime
 
 class CoreDashboardTest {
     private fun state(ports: Boolean = false) =
@@ -45,16 +48,18 @@ class CoreDashboardTest {
         )
     }
 
-    @Test fun `ports delivery must match desired revision including removal`() {
-        val delivery = CoreApplyIdentity(ConfigPhase.Ports, 2, 9, PhaseOutcome.Confirmed)
-        val enabled = state(true).copy(applyEvidence = listOf(delivery))
+    @Test fun `ports delivery belongs to the current families independent of config revision`() {
+        val delivery = CorePortsRuntime(CoreApplyState.Applied, CoreApplyState.Applied)
+        val enabled = state(true).copy(portsRuntime = delivery)
         assertEquals(CorePortsHealth.Applied, coreDashboardData(observed(enabled)).ports)
         assertEquals(CorePortsHealth.Disabled, coreDashboardData(observed(enabled.copy(canonical = state().canonical))).ports)
-        assertEquals(CorePortsHealth.Unknown, coreDashboardData(observed(enabled.copy(configRevision = 3))).ports)
+        assertEquals(CorePortsHealth.Applied, coreDashboardData(observed(enabled.copy(configRevision = 3))).ports)
         assertEquals(CorePortsHealth.Held, coreDashboardData(observed(enabled.copy(heldResources = setOf(ConfigPhase.Ports)))).ports)
         assertEquals(
             CorePortsHealth.Failed,
-            coreDashboardData(observed(enabled.copy(applyEvidence = listOf(delivery.copy(outcome = PhaseOutcome.FailedKnown))))).ports,
+            coreDashboardData(
+                observed(enabled.copy(portsRuntime = delivery.copy(ipv6 = CoreApplyState.Failed(CoreApplyError.FIREWALL_REJECTED)))),
+            ).ports,
         )
     }
 

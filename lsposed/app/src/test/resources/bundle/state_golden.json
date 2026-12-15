@@ -1,5 +1,5 @@
 {
-    "schema": 16,
+    "schema": 17,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -331,6 +331,23 @@
             ],
             "failure": null,
             "cleanupConfirmed": null
+        },
+        "delivery": {
+            "native": {
+                "state": "restart_required",
+                "reason": null,
+                "restart": "device"
+            },
+            "ports_ipv4": {
+                "state": "applied",
+                "reason": null,
+                "restart": null
+            },
+            "ports_ipv6": {
+                "state": "failed",
+                "reason": "firewall_rejected",
+                "restart": null
+            }
         }
     },
     "nativeVerdict": null,
@@ -659,6 +676,23 @@
                     ],
                     "failure": null,
                     "cleanupConfirmed": null
+                },
+                "delivery": {
+                    "native": {
+                        "state": "restart_required",
+                        "reason": null,
+                        "restart": "device"
+                    },
+                    "ports_ipv4": {
+                        "state": "applied",
+                        "reason": null,
+                        "restart": null
+                    },
+                    "ports_ipv6": {
+                        "state": "failed",
+                        "reason": "firewall_rejected",
+                        "restart": null
+                    }
                 }
             }
         },
@@ -911,6 +945,23 @@
                 ],
                 "failure": null,
                 "cleanupConfirmed": null
+            },
+            "delivery": {
+                "native": {
+                    "state": "restart_required",
+                    "reason": null,
+                    "restart": "device"
+                },
+                "ports_ipv4": {
+                    "state": "applied",
+                    "reason": null,
+                    "restart": null
+                },
+                "ports_ipv6": {
+                    "state": "failed",
+                    "reason": "firewall_rejected",
+                    "restart": null
+                }
             }
         },
         "protection": null,

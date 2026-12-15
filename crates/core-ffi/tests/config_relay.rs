@@ -425,8 +425,6 @@ fn ordinary_save_returns_settled_state_without_a_journal_identity() {
                 revision: 2,
                 native: None,
                 ports: None,
-                ipv4: None,
-                ipv6: None
             }
         );
         let snapshot = session.read_settled_state().await.unwrap().state;

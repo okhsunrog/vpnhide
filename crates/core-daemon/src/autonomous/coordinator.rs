@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
-use vpnhide_core_rpc::{ObservationFreshness, PhaseOutcome};
+use vpnhide_core_rpc::ObservationFreshness;
 use vpnhide_diagnostic_model::*;
 use vpnhide_loader_ipc::image::{self, ProcessIdentity};
 
@@ -173,17 +173,7 @@ fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, Strin
     );
     // An equivalent successful reapply can have new receipt IDs and run dates.
     // Preserve failure and uncertainty so a failed reapply withdraws old proof.
-    let apply_failures: Vec<_> = snapshot
-        .apply_evidence
-        .iter()
-        .filter(|phase| {
-            matches!(
-                phase.outcome,
-                PhaseOutcome::FailedKnown | PhaseOutcome::Unknown
-            )
-        })
-        .map(|phase| (phase.phase, phase.outcome))
-        .collect();
+    let apply_failures = snapshot.runtime.errors();
     (
         policy_digest(snapshot),
         hash(
@@ -437,10 +427,7 @@ impl Coordinator {
             || snapshot.mutation_held
             || snapshot.backend.runtime_conflict
             || !snapshot.operations_in_flight.is_empty()
-            || snapshot
-                .apply_evidence
-                .iter()
-                .any(|e| e.outcome == PhaseOutcome::Running)
+            || snapshot.runtime.applying()
             || snapshot.config.is_none()
             || (snapshot.backend.applied.is_none() && snapshot.backend.boot.is_none())
             || snapshot.config.as_ref().is_some_and(|config| {
@@ -2238,19 +2225,18 @@ mod tests {
 
     #[test]
     fn new_successful_receipts_preserve_context_but_failed_delivery_does_not() {
-        use vpnhide_core_rpc::{ApplyEvidence, ConfigPhase, OperationId};
+        use vpnhide_core_rpc::{ApplyError, ApplyState};
         let mut snapshot = state().snapshot();
         let before = context_digests(&snapshot);
-        snapshot.apply_evidence = vec![ApplyEvidence {
-            phase: ConfigPhase::Native,
-            desired_revision: 2,
-            op: Some(OperationId(3)),
-            outcome: PhaseOutcome::Running,
-        }];
+        snapshot.runtime.native.policy = ApplyState::Applying;
         assert_eq!(context_digests(&snapshot), before);
-        snapshot.apply_evidence[0].outcome = PhaseOutcome::Confirmed;
+        snapshot.runtime.native.policy = ApplyState::Applied(crate::runtime::native_id(
+            vpnhide_core_rpc::NativeBackend::Builtin,
+            "wire",
+            None,
+        ));
         assert_eq!(context_digests(&snapshot), before);
-        snapshot.apply_evidence[0].outcome = PhaseOutcome::FailedKnown;
+        snapshot.runtime.native.policy = ApplyState::Failed(ApplyError::NativeRejected);
         assert_ne!(context_digests(&snapshot), before);
     }
 

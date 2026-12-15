@@ -35,7 +35,7 @@ async fn refresh_backend(state: &Arc<CoreState>) {
             || snapshot.backend.selected != before.backend.selected
             || snapshot.backend.applied != before.backend.applied
             || snapshot.config_revision != before.config_revision
-            || snapshot.apply_evidence != before.apply_evidence
+            || snapshot.runtime != before.runtime
         {
             return false;
         }
@@ -75,8 +75,23 @@ fn merge_backend_observation(
 
 /// Refresh current backend evidence independently of foreign network state.
 pub async fn supervise(state: Arc<CoreState>) {
+    let mut watch = crate::runtime::RuntimeWatch::default();
     loop {
         refresh_backend(&state).await;
+        let worker = state.clone();
+        watch = tokio::task::spawn_blocking(move || {
+            let before = worker.snapshot();
+            if !before.runtime.applying() && before.operations_in_flight.is_empty() {
+                let mut next = watch.clone();
+                let changes = next.sample(&before);
+                if worker.reconcile_observation(before, changes).is_ok() {
+                    return next;
+                }
+            }
+            watch
+        })
+        .await
+        .unwrap_or_default();
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
 }

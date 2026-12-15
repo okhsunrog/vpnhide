@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import uniffi.vpnhide_core_ffi.CoreApplyState
 import uniffi.vpnhide_core_ffi.CoreCommand
 import uniffi.vpnhide_core_ffi.CoreEdit
 import uniffi.vpnhide_core_ffi.CoreException
@@ -26,6 +27,7 @@ private data class ConfigIntentOutcome(
     val nativeCapacity: NativeCapacityRefusal? = null,
     /** Only a core config operation can be queried; uncertain fixed effects are never replayed. */
     val uncertainOperation: Long? = null,
+    val save: CoreSaveReply.Saved? = null,
 )
 
 private sealed interface ConfigIntentMessage {
@@ -313,20 +315,28 @@ internal class ConfigCoordinator(
             }
         return when (reply) {
             is CoreSaveReply.Saved -> {
-                val phases =
-                    buildMap {
-                        put(ConfigPhase.Persist, PhaseOutcome.Confirmed)
-                        reply.native?.let { put(ConfigPhase.Native, it.toOutcome()) }
-                        reply.ports?.let { put(ConfigPhase.Ports, it.toOutcome()) }
-                    }
+                val delivery = listOfNotNull(reply.native, reply.ports?.ipv4, reply.ports?.ipv6)
                 val failure =
                     when {
-                        PhaseOutcome.Unknown in phases.values -> TransitionFailure.ContextUnknown
-                        PhaseOutcome.FailedKnown in phases.values -> TransitionFailure.ApplicationFailed
-                        PhaseOutcome.NotAttempted in phases.values -> TransitionFailure.ResourceUnavailable
-                        else -> null
+                        delivery.any { it is CoreApplyState.Failed } -> {
+                            TransitionFailure.ApplicationFailed
+                        }
+
+                        delivery.any { it is CoreApplyState.Unavailable } -> {
+                            TransitionFailure.ResourceUnavailable
+                        }
+
+                        delivery.any {
+                            it is CoreApplyState.Uncertain || it is CoreApplyState.Unknown || it is CoreApplyState.Applying
+                        } -> {
+                            TransitionFailure.ContextUnknown
+                        }
+
+                        else -> {
+                            null
+                        }
                     }
-                ConfigIntentOutcome(phases, failure)
+                ConfigIntentOutcome(mapOf(ConfigPhase.Persist to PhaseOutcome.Confirmed), failure, save = reply)
             }
 
             is CoreSaveReply.Refused -> {
@@ -458,6 +468,7 @@ internal class ConfigCoordinator(
                 },
                 request.conflicts,
                 conflicts(request).isNotEmpty(),
+                message.outcome.save,
             )
         if (message.outcome.failure == TransitionFailure.ApplicationUnknown) {
             held = request to message.outcome.uncertainOperation
@@ -598,7 +609,6 @@ internal class ConfigCoordinator(
                 desiredRevision = state?.configRevision,
                 nativeObservationCurrent = publication.current && state?.backend?.current == true,
                 coreOperations = state?.operationsInFlight.orEmpty().toSet(),
-                applyEvidence = state?.applyEvidence.orEmpty(),
                 heldResources = state?.heldResources.orEmpty(),
                 recovery = state?.recovery.takeIf { publication.current },
                 startupError = state?.startupError,

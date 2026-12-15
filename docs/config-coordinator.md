@@ -1,6 +1,6 @@
 # App configuration intents
 
-> RPC48 splits direct field Saves from the durable commands described in [0006](rfcs/0006-core-state.md).
+> RPC49 splits direct field Saves from the durable commands described in [0006](rfcs/0006-core-state.md).
 
 Current 2.0 contract. [Core architecture](core-architecture.md) describes the
 privileged owner; this document covers app-local intent, drafts and feedback.
@@ -68,8 +68,11 @@ permission replaces the notice and each click checks the latest state.
 The writer independently rechecks admission before execution.
 
 A direct Save reply distinguishes storage errors from successful persistence
-with incomplete delivery. Unchanged policies need no phase. The adapter reports
-Native and Ports outcomes and preserves the family split in the typed reply.
+with incomplete delivery. Unchanged policies need no phase. The adapter
+retains typed Native, IPv4 and IPv6 delivery states in
+`ConfigOperationResult.save`, including the error or restart scope. A direct
+Save uses the old phase map only for Persist feedback. The bridge and export
+serialize component states at their JSON boundaries.
 After losing a Save response, wait for the writer and read the latest state.
 Release the local hold after that read without clearing newer drafts or marking
 the lost result successful.

@@ -50,34 +50,6 @@ impl From<CoreDebugLease> for rpc::DebugLease {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CoreApplyEvidence {
-    pub phase: CoreConfigPhase,
-    pub desired_revision: u64,
-    pub op: Option<u64>,
-    pub outcome: CorePhaseOutcome,
-}
-impl From<rpc::ApplyEvidence> for CoreApplyEvidence {
-    fn from(value: rpc::ApplyEvidence) -> Self {
-        Self {
-            phase: value.phase.into(),
-            desired_revision: value.desired_revision,
-            op: value.op.map(|o| o.0),
-            outcome: value.outcome.into(),
-        }
-    }
-}
-impl From<CoreApplyEvidence> for rpc::ApplyEvidence {
-    fn from(value: CoreApplyEvidence) -> Self {
-        Self {
-            phase: value.phase.into(),
-            desired_revision: value.desired_revision,
-            op: value.op.map(rpc::OperationId),
-            outcome: value.outcome.into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreCanonicalConfig {
     pub version: u32,
     pub debug: bool,

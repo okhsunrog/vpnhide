@@ -5,6 +5,13 @@ general receipt-history requirement for ordinary settings, including any such
 requirement in earlier RFCs. Implementation is incremental. See [running code](../core-architecture.md)
 and [work index](../../ROADMAP.md). Rust names below illustrate the model.
 
+**Implementation note.** RPC49 replaces the intermediate RPC48 phase adapters
+for direct delivery with [typed policy states](../../crates/core-rpc/src/runtime.rs).
+A Save omits an unchanged component and otherwise returns its actual delivery
+state. The [remaining boundaries](../core-architecture.md#remaining-limits)
+include specialized commands and incomplete receiver identity on some platforms.
+The sketches below illustrate ownership. Reuse the wire types where practical.
+
 ## Why this boundary
 
 [1.3.1](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/docs/root-mutation-transport.md)

@@ -200,6 +200,8 @@ pub struct RealPhaseRunner {
         Option<Result<crate::journal::NativeIntent, crate::activation::ProjectionError>>,
     >,
     selected: std::cell::Cell<Option<vpnhide_core_rpc::NativeBackend>>,
+    pub(crate) ports_projection: Option<crate::runtime::PortsProjection>,
+    pub(crate) ports_runtime: std::cell::Cell<Option<vpnhide_core_rpc::PortsRuntime>>,
     ports_report: std::cell::RefCell<Option<vpnhide_core_rpc::PortsFamilyReport>>,
 }
 
@@ -240,6 +242,8 @@ impl RealPhaseRunner {
             native_wire: None,
             prepared_native: std::cell::RefCell::new(None),
             selected: std::cell::Cell::new(None),
+            ports_projection: None,
+            ports_runtime: Default::default(),
             ports_report: std::cell::RefCell::new(None),
         }
     }
@@ -599,7 +603,15 @@ impl PhaseRunner for RealPhaseRunner {
                 if !self.ports_enabled {
                     return PhaseOutcome::NotAttempted;
                 }
-                let (outcome, report, detail) = crate::ports::run_ports_phase_detailed(candidate);
+                let projection;
+                let prepared = if let Some(ports) = &self.ports_projection {
+                    Ok(ports)
+                } else {
+                    projection = crate::runtime::PortsProjection::resolve(candidate);
+                    projection.as_ref()
+                };
+                let (outcome, report, detail, runtime) = crate::ports::apply_projection(prepared);
+                self.ports_runtime.set(Some(runtime));
                 crate::alog::info(&format!(
                     "ports: {:?} pass ipv4={:?} ipv6={:?} targets={}",
                     self.ports_source, report.ipv4, report.ipv6, report.target_count

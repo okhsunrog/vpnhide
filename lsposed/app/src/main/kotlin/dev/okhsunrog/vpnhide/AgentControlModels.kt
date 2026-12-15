@@ -21,6 +21,7 @@ data class AgentMutationResult(
     val conflicts: List<List<String>> = emptyList(),
     /** The overlapping user draft remains unsaved. */
     val draftPending: Boolean = false,
+    val delivery: Map<String, PolicyDeliveryInfo> = emptyMap(),
 )
 
 /** Debug ZIP export metadata for agent-controlled diagnostics capture. */
