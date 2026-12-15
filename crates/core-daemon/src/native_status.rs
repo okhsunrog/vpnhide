@@ -19,10 +19,7 @@ pub(crate) fn publish_selection_evidence(boot: &mut NativeBootStatus, journal: &
 
 fn implementation(attempt: &NativeStartup) -> Option<NativeImplementation> {
     let intent = attempt.intent.as_ref()?;
-    let backend = match intent.action {
-        TransitionAction::Observe => return None,
-        TransitionAction::Adopt(backend) | TransitionAction::Load(backend) => backend,
-    };
+    let backend = intent.action.backend()?;
     let source = if backend == NativeBackend::Builtin {
         NativeImplementationSource::Builtin
     } else if intent.bundle.is_some() {
@@ -535,7 +532,7 @@ mod tests {
                 selection_evidence: None,
                 boot_id: "boot".into(),
                 filesystem_hiding: false,
-                action: TransitionAction::Load(NativeBackend::Kmod),
+                action: TransitionAction::Load(crate::native_boot::LoadableKernelBackend::Kmod),
                 payload: Some(PayloadIdentity {
                     source: "/payload".into(),
                     sha256: "c".repeat(64),

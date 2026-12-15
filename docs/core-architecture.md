@@ -20,7 +20,7 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC50, journal21 with older readers. New releases will follow
+  RPC50 and journal schema 22. Core reads schemas 1 through 22. New releases follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica
@@ -281,6 +281,11 @@ for restoration in the same boot, including Builtin. Old development records
 pinning Builtin map to Auto for future choices. Their original receipt is
 unchanged. The effective recipient, options and restart status are derived from
 the current binding when producing the app view.
+
+[LoadableKernelBackend](../crates/core-daemon/src/native_boot.rs) restricts
+the loader, prepared intents, same-boot attempt budget and quarantine to kmod
+and KPM. Both can also be adopted as compatible residents. Builtin and Zygisk
+have no kernel payload to load. Valid older records keep their encoding.
 
 ## Managed lifecycle writer
 

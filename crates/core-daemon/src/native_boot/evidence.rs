@@ -1,6 +1,7 @@
 //! Typed rejection evidence is independent of human-readable loader diagnostics.
 //! Only this exact prepared load and a fresh clear-ownership observation may
 //! discharge its uncertainty; they never authorize a neighboring KMI.
+use super::LoadableKernelBackend;
 use super::prepared::{PayloadIdentity, TransitionAction, TransitionIntent};
 use serde::{Deserialize, Serialize};
 use vpnhide_activator::KmodLoadOrigin;
@@ -56,7 +57,7 @@ impl RejectionProof {
         }
         match (intent.action, &result.status.outcome, self.cause) {
             (
-                TransitionAction::Load(NativeBackend::Kmod),
+                TransitionAction::Load(LoadableKernelBackend::Kmod),
                 NativeBootOutcome::LoadFailed {
                     backend: NativeBackend::Kmod,
                     exit: Some(code),
@@ -65,7 +66,7 @@ impl RejectionProof {
                 RejectionCause::KmodBeforeDispatch { code: expected },
             ) => *code == expected,
             (
-                TransitionAction::Load(NativeBackend::Kpm),
+                TransitionAction::Load(LoadableKernelBackend::Kpm),
                 NativeBootOutcome::LoadFailed {
                     backend: NativeBackend::Kpm,
                     ..
@@ -73,7 +74,7 @@ impl RejectionProof {
                 RejectionCause::KpmBeforeDispatch,
             ) => true,
             (
-                TransitionAction::Load(NativeBackend::Kmod),
+                TransitionAction::Load(LoadableKernelBackend::Kmod),
                 NativeBootOutcome::LoadFailed {
                     backend: NativeBackend::Kmod,
                     exit: Some(code),
@@ -91,7 +92,7 @@ impl RejectionProof {
                     backend: observed, ..
                 },
                 RejectionCause::ArtifactAbsent,
-            ) => backend == *observed,
+            ) => NativeBackend::from(backend) == *observed,
             _ => false,
         }
     }
@@ -260,7 +261,7 @@ mod tests {
                 selection_evidence: None,
                 boot_id: "boot".into(),
                 filesystem_hiding: false,
-                action: TransitionAction::Load(NativeBackend::Kmod),
+                action: TransitionAction::Load(LoadableKernelBackend::Kmod),
                 payload: Some(payload),
                 bundle: Some(BundleIdentity {
                     zygisk_recipient: None,

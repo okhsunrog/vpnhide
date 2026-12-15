@@ -397,8 +397,8 @@ impl Prepared {
             .iter()
             .find(|c| c.backend == backend)
             .ok_or("selected candidate missing")?;
-        let load = !resident && matches!(backend, NativeBackend::Kmod | NativeBackend::Kpm);
-        let expected = if load {
+        let plan = Plan::for_candidate(backend, resident);
+        let expected = if matches!(plan, Plan::Load(_)) {
             let index = *candidate
                 .payload_indices
                 .first()
@@ -431,11 +431,6 @@ impl Prepared {
             recipient
         } else {
             None
-        };
-        let plan = if load {
-            Plan::Load(backend)
-        } else {
-            Plan::Adopt(backend)
         };
         let mut prepared = Self::from_plan(env, filesystem_hiding, facts, client, plan)?;
         if let Some(expected) = expected {
@@ -974,6 +969,51 @@ mod tests {
     }
 
     #[test]
+    fn resident_builtin_wins_without_rewriting_a_manual_kernel_preference() {
+        use vpnhide_core_rpc::BackendChoice;
+        for backend in [NativeBackend::Kmod, NativeBackend::Kpm] {
+            let (_temp, mut env, root, config, packages, mut caps) = fixture();
+            let saved = BackendChoice::Fixed { backend };
+            env.backend_choice = saved;
+            caps.ownership = Ownership::Resident(NativeBackend::Builtin);
+            caps.builtin = Runtime::Ready;
+            let mut facts = facts();
+            facts.kernel = KernelFact::Builtin;
+            let bind = |support: &[(NativeBackend, Support)]| {
+                Prepared::bind_bundle(
+                    env.clone(),
+                    false,
+                    facts.clone(),
+                    None,
+                    root.clone(),
+                    verified_catalog(&root).unwrap(),
+                    &config,
+                    &packages,
+                    &caps,
+                    support,
+                )
+            };
+            let prepared = bind(&[(
+                NativeBackend::Builtin,
+                compiled(KERNEL_HOOK_MASK, 1023, true),
+            )])
+            .unwrap();
+            assert_eq!(
+                prepared.intent.action,
+                TransitionAction::Adopt(NativeBackend::Builtin)
+            );
+            assert!(prepared.intent.payload.is_none());
+            assert_eq!(prepared.env.backend_choice, saved);
+
+            // The matching kmod payload must not be loaded alongside unverified Builtin.
+            let error = bind(&support())
+                .err()
+                .expect("unverified Builtin cannot be replaced");
+            assert!(error.reason.contains("CoverageUnknown"), "{}", error.reason);
+        }
+    }
+
+    #[test]
     fn partial_resident_retains_observed_hooks_without_relaxing_required_coverage() {
         for backend in [
             NativeBackend::Builtin,
@@ -1491,15 +1531,15 @@ mod tests {
                 assert!(
                     writer
                         .journal
-                        .backend_rejected("boot-a", NativeBackend::Kmod)
+                        .backend_rejected("boot-a", LoadableKernelBackend::Kmod)
                 );
                 assert!(
                     !writer
                         .journal
-                        .backend_rejected("boot-a", NativeBackend::Kpm)
+                        .backend_rejected("boot-a", LoadableKernelBackend::Kpm)
                 );
                 let restored = crate::journal::read(&writer.path).unwrap();
-                assert!(restored.backend_rejected("boot-a", NativeBackend::Kmod));
+                assert!(restored.backend_rejected("boot-a", LoadableKernelBackend::Kmod));
             }
         }
     }
@@ -1645,7 +1685,7 @@ mod tests {
                 p.intent.filesystem_hiding,
                 p.facts.clone(),
                 None,
-                Plan::Load(p.selected().unwrap()),
+                p.plan.clone(),
             )
             .unwrap();
             copy.intent = p.intent.clone();
@@ -1704,7 +1744,7 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .attempted,
-            [NativeBackend::Kmod]
+            [LoadableKernelBackend::Kmod]
         );
     }
     #[test]

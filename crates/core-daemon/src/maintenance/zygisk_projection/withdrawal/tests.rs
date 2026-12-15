@@ -217,38 +217,38 @@ fn durable_withdrawal_preserves_published_history_and_active_grant() {
     );
     assert!(saved.get(work.operation).is_some());
     prepared.verify_staged().unwrap();
-    for backend in [
-        vpnhide_core_rpc::NativeBackend::Builtin,
-        vpnhide_core_rpc::NativeBackend::Kmod,
-        vpnhide_core_rpc::NativeBackend::Kpm,
+    use crate::native_boot::{LoadableKernelBackend, prepared::TransitionAction};
+    use vpnhide_core_rpc::NativeBackend;
+    for action in [
+        TransitionAction::Adopt(NativeBackend::Builtin),
+        TransitionAction::Adopt(NativeBackend::Kmod),
+        TransitionAction::Adopt(NativeBackend::Kpm),
+        TransitionAction::Load(LoadableKernelBackend::Kmod),
+        TransitionAction::Load(LoadableKernelBackend::Kpm),
     ] {
-        for action in [
-            crate::native_boot::prepared::TransitionAction::Load(backend),
-            crate::native_boot::prepared::TransitionAction::Adopt(backend),
+        for boot in [
+            prepared.boot.clone(),
+            "22222222-2222-2222-2222-222222222222".into(),
         ] {
-            for boot in [
-                prepared.boot.clone(),
-                "22222222-2222-2222-2222-222222222222".into(),
-            ] {
-                let intent = crate::native_boot::prepared::TransitionIntent {
-                    selection_evidence: None,
-                    boot_id: boot,
-                    filesystem_hiding: false,
-                    action,
-                    payload: None,
-                    bundle: None,
-                    retire_zygisk: None,
-                    retire_directory_identity: None,
-                };
-                assert!(
-                    saved
-                        .check_native_safety(&intent)
-                        .unwrap_err()
-                        .contains("negative verification")
-                );
-            }
+            let intent = crate::native_boot::prepared::TransitionIntent {
+                selection_evidence: None,
+                boot_id: boot,
+                filesystem_hiding: false,
+                action,
+                payload: None,
+                bundle: None,
+                retire_zygisk: None,
+                retire_directory_identity: None,
+            };
+            assert!(
+                saved
+                    .check_native_safety(&intent)
+                    .unwrap_err()
+                    .contains("negative verification")
+            );
         }
     }
+
     assert!(
         prepared
             .dispatch(work.clone(), |_| panic!("no replay"))

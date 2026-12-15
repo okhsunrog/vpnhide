@@ -5,8 +5,9 @@ general receipt-history requirement for ordinary settings, including any such
 requirement in earlier RFCs. Implementation is incremental. See [running code](../core-architecture.md)
 and [work index](../../ROADMAP.md). Rust names below illustrate the model.
 
-**Implementation note.** RPC49 replaces the intermediate RPC48 phase adapters
-for direct delivery with [typed policy states](../../crates/core-rpc/src/runtime.rs).
+**Implementation note.** Current direct delivery uses [typed policy states](../../crates/core-rpc/src/runtime.rs).
+The verified Native binding owns policy and attempt details. Ports owns
+delivery per family and the latest firewall attempt.
 A Save omits an unchanged component and otherwise returns its actual delivery
 state. The [remaining boundaries](../core-architecture.md#remaining-limits)
 include specialized commands and incomplete receiver identity on some platforms.
@@ -75,9 +76,9 @@ Repeating old candidates on every write is avoidable regardless of storage engin
 A disconnected client reconnects and reads current state. If work might still
 be pending it waits for fresh settled state. Never blindly resend a command,
 clear a newer draft, or manufacture a definitive past result. A transport timeout
-does not establish rejection. RPC48 uses a read queued behind admitted work and rejects earlier worker
-epochs. Within an epoch the writer merges unrelated edits and rejects overlapping
-stale changes. Its bounded in-memory field guards can advance the conflict floor,
+does not establish rejection. Core queues a read behind admitted work and
+rejects earlier worker epochs. Within an epoch the writer merges unrelated
+edits and rejects overlapping stale changes. Its bounded in-memory field guards can advance the conflict floor,
 forcing an older editor to re-read.
 
 ## Rust model from the review

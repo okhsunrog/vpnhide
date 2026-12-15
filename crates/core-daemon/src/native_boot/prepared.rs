@@ -62,11 +62,8 @@ impl TransitionIntent {
         })
     }
     pub fn possible_zygisk_exposure(&self) -> bool {
-        matches!(
-            self.action,
-            TransitionAction::Adopt(NativeBackend::Zygisk)
-                | TransitionAction::Load(NativeBackend::Zygisk)
-        ) || self.retire_zygisk.is_some()
+        matches!(self.action, TransitionAction::Adopt(NativeBackend::Zygisk))
+            || self.retire_zygisk.is_some()
     }
 }
 
@@ -74,7 +71,21 @@ impl TransitionIntent {
 pub enum TransitionAction {
     Observe,
     Adopt(NativeBackend),
-    Load(NativeBackend),
+    Load(LoadableKernelBackend),
+}
+
+impl TransitionAction {
+    pub fn backend(self) -> Option<NativeBackend> {
+        match self {
+            Self::Observe => None,
+            Self::Adopt(backend) => Some(backend),
+            Self::Load(backend) => Some(backend.into()),
+        }
+    }
+
+    pub fn targets_kernel(self) -> bool {
+        self.backend().is_some_and(|b| b != NativeBackend::Zygisk)
+    }
 }
 
 pub struct PreparedExecution {
@@ -306,10 +317,8 @@ impl Prepared {
                 .recheck(&self.env)
                 .map_err(|e| format!("withdrawal evidence changed: {e}"))?;
         }
-        if matches!(
-            self.intent.action,
-            TransitionAction::Load(NativeBackend::Kmod | NativeBackend::Kpm)
-        ) && super::managed_projection_may_exist(&self.env)
+        if matches!(self.intent.action, TransitionAction::Load(_))
+            && super::managed_projection_may_exist(&self.env)
         {
             return Err(
                 "kernel load refused while managed discovery may retain process hooks".into(),
@@ -327,7 +336,7 @@ impl Prepared {
                 TransitionAction::Load(_) => return Err("startup load outcome is unknown in this boot; reboot, then use RepairActivation".into()),
                 TransitionAction::Observe => return Err("startup effects cannot be reconciled in this boot; reboot, then use RepairActivation".into()),
                 TransitionAction::Adopt(backend) => {
-                    if previous.intent.as_ref().is_some_and(|i| matches!(i.action, TransitionAction::Load(old) | TransitionAction::Adopt(old) if old != backend)) {
+                    if previous.intent.as_ref().is_some_and(|i| i.action.backend().is_some_and(|old| old != backend)) {
                         return Err("live backend differs from interrupted intent; resolve ownership and reboot".into());
                     }
                 }
@@ -357,10 +366,7 @@ impl Prepared {
     }
 
     pub fn selected(&self) -> Option<NativeBackend> {
-        match self.intent.action {
-            TransitionAction::Load(b) | TransitionAction::Adopt(b) => Some(b),
-            _ => None,
-        }
+        self.intent.action.backend()
     }
 
     /// No re-scan or best-effort persisted selection can redirect this prepared intent.

@@ -48,8 +48,14 @@ fn backend_of(s: Source) -> NativeBackend {
 
 #[test]
 fn a_single_candidate_is_loaded_or_adopted() {
-    assert_eq!(decide(&apply(&[Source::KmodModule])), Plan::Load(Kmod));
-    assert_eq!(decide(&apply(&[Source::KpmModule])), Plan::Load(Kpm));
+    assert_eq!(
+        decide(&apply(&[Source::KmodModule])),
+        Plan::Load(LoadableKernelBackend::Kmod)
+    );
+    assert_eq!(
+        decide(&apply(&[Source::KpmModule])),
+        Plan::Load(LoadableKernelBackend::Kpm)
+    );
     assert_eq!(decide(&apply(&[Source::ZygiskModule])), Plan::Adopt(Zygisk));
     assert_eq!(
         decide(&apply(&[Source::BuiltinKernel])),
@@ -62,6 +68,31 @@ fn a_single_candidate_is_loaded_or_adopted() {
         decide(&facts(&[], KernelFact::Kmod, KpmFact::Absent)),
         Plan::Adopt(Kmod)
     );
+}
+
+#[test]
+fn old_kernel_load_records_round_trip_and_impossible_loads_are_rejected() {
+    use crate::journal::NativeLoadBudget;
+    use prepared::TransitionAction;
+    for (json, family) in [
+        (r#"{"Load":"Kmod"}"#, LoadableKernelBackend::Kmod),
+        (r#"{"Load":"Kpm"}"#, LoadableKernelBackend::Kpm),
+    ] {
+        let action: TransitionAction = serde_json::from_str(json).unwrap();
+        assert_eq!(action, TransitionAction::Load(family));
+        assert_eq!(serde_json::to_string(&action).unwrap(), json);
+    }
+    let old = r#"{"boot_id":"boot","attempted":["Kmod","Kpm"]}"#;
+    let budget: NativeLoadBudget = serde_json::from_str(old).unwrap();
+    assert_eq!(serde_json::to_string(&budget).unwrap(), old);
+    for backend in ["Builtin", "Zygisk"] {
+        let load = format!(r#"{{"Load":"{backend}"}}"#);
+        assert!(serde_json::from_str::<TransitionAction>(&load).is_err());
+        let adopt = format!(r#"{{"Adopt":"{backend}"}}"#);
+        let action: TransitionAction = serde_json::from_str(&adopt).unwrap();
+        assert!(matches!(action, TransitionAction::Adopt(Builtin | Zygisk)));
+        assert!(serde_json::from_str::<NativeLoadBudget>(&old.replace("Kmod", backend)).is_err());
+    }
 }
 
 #[test]
@@ -142,7 +173,7 @@ fn a_module_and_its_own_live_runtime_is_one_backend() {
 fn staged_modules_are_reported_but_never_candidates() {
     let mut f = facts(&[Kmod], KernelFact::Absent, KpmFact::Absent);
     f.staged = vec![Kpm, Zygisk];
-    assert_eq!(decide(&f), Plan::Load(Kmod));
+    assert_eq!(decide(&f), Plan::Load(LoadableKernelBackend::Kmod));
     let mut f = facts(&[], KernelFact::Absent, KpmFact::Absent);
     f.staged = vec![Kpm];
     assert_eq!(decide(&f), Plan::Stop(NativeBootOutcome::NoBackend));
@@ -189,7 +220,7 @@ fn kpm_auth_failure_blocks_only_a_kpm_candidate_or_a_possibly_live_kpm() {
     // Without a KPM candidate and without evidence: kmod / builtin / Zygisk proceed.
     assert_eq!(
         decide(&facts(&[Kmod], KernelFact::Absent, auth())),
-        Plan::Load(Kmod)
+        Plan::Load(LoadableKernelBackend::Kmod)
     );
     assert_eq!(
         decide(&facts(&[], KernelFact::Builtin, auth())),

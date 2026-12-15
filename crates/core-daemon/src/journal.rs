@@ -27,6 +27,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use crate::native_boot::LoadableKernelBackend;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use vpnhide_core_rpc::PhaseRecord;
@@ -347,25 +348,20 @@ impl NativeStartup {
             return false;
         }
         if let Some(payload) = &intent.payload
-            && (!matches!(
-                intent.action,
-                TransitionAction::Load(NativeBackend::Kmod | NativeBackend::Kpm)
-            ) || payload.bytes == 0
+            && (!matches!(intent.action, TransitionAction::Load(_))
+                || payload.bytes == 0
                 || payload.bytes > crate::payloads::MAX_PAYLOAD_BYTES
                 || !valid_sha256(&payload.sha256)
                 || payload.init_contract.is_some_and(|contract| {
                     contract != 1
                         || intent.bundle.is_none()
-                        || intent.action != TransitionAction::Load(NativeBackend::Kmod)
+                        || intent.action != TransitionAction::Load(LoadableKernelBackend::Kmod)
                 })
                 || payload.source.as_os_str().is_empty())
         {
             return false;
         }
-        !matches!(
-            intent.action,
-            TransitionAction::Load(NativeBackend::Builtin | NativeBackend::Zygisk)
-        )
+        true
     }
 
     pub fn uncertain(&self) -> bool {
@@ -410,11 +406,11 @@ const MAX_ZYGISK_EXPOSURE_BOOTS: usize = 32;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeLoadBudget {
     pub boot_id: String,
-    pub attempted: Vec<vpnhide_core_rpc::NativeBackend>,
+    pub attempted: Vec<LoadableKernelBackend>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeQuarantine {
-    pub backend: vpnhide_core_rpc::NativeBackend,
+    pub backend: LoadableKernelBackend,
     pub sha256: String,
 }
 
@@ -757,7 +753,7 @@ impl Journal {
         if !intent.valid_selection_evidence() {
             return Err("invalid selection evidence binding".into());
         }
-        if intent.action == TransitionAction::Load(NativeBackend::Kmod)
+        if intent.action == TransitionAction::Load(LoadableKernelBackend::Kmod)
             && self
                 .native_selection_conflict
                 .as_ref()
@@ -780,7 +776,7 @@ impl Journal {
                         || proof.boot_id != intent.boot_id
                         || self.zygisk_exposed_in(&intent.boot_id)
                 })
-        }) && matches!(intent.action, TransitionAction::Load(backend) | TransitionAction::Adopt(backend) if backend != NativeBackend::Zygisk)
+        }) && intent.action.targets_kernel()
         {
             return Err("managed withdrawal requires new-boot negative verification before kernel admission".into());
         }
@@ -795,8 +791,10 @@ impl Journal {
                 "loader preflight outcome is unknown; native activation remains held".into(),
             );
         }
-        if matches!(intent.action, TransitionAction::Load(NativeBackend::Kmod))
-            && let Some(ledger) = &self.kmod_preflights
+        if matches!(
+            intent.action,
+            TransitionAction::Load(LoadableKernelBackend::Kmod)
+        ) && let Some(ledger) = &self.kmod_preflights
             && ledger.plan.boot_id == intent.boot_id
         {
             match ledger.evidence() {
@@ -808,7 +806,7 @@ impl Journal {
                 ),
             }
         }
-        if matches!(intent.action, TransitionAction::Load(b) | TransitionAction::Adopt(b) if b != NativeBackend::Zygisk)
+        if intent.action.targets_kernel()
             && (self.zygisk_exposed_in(&intent.boot_id) || intent.retire_zygisk.is_some())
         {
             return Err("Zygisk authorization may have been consumed in this boot; reboot before kernel backend activation".into());
@@ -860,7 +858,7 @@ impl Journal {
 
     /// A consumed budget is never refunded. Its candidate can only be skipped
     /// when every retained matching attempt proves no effect in this same boot.
-    pub(crate) fn backend_rejected(&self, boot: &str, backend: NativeBackend) -> bool {
+    pub(crate) fn backend_rejected(&self, boot: &str, backend: LoadableKernelBackend) -> bool {
         use crate::native_boot::prepared::TransitionAction;
         if !self
             .native_load_budget
@@ -902,7 +900,7 @@ impl Journal {
                 && let TransitionAction::Load(backend) = intent.action
                 && result
                     .selection
-                    .is_some_and(|selected| selected.backend == backend)
+                    .is_some_and(|selected| selected.backend == NativeBackend::from(backend))
             {
                 self.native_quarantine.retain(|q| q.backend != backend);
             }
@@ -1792,7 +1790,7 @@ mod tests {
             selection_evidence: None,
             boot_id: "boot".into(),
             filesystem_hiding: false,
-            action: TransitionAction::Load(NativeBackend::Kmod),
+            action: TransitionAction::Load(LoadableKernelBackend::Kmod),
             bundle: None,
             payload: Some(PayloadIdentity {
                 source: "/fixture/module.ko".into(),
@@ -1843,8 +1841,8 @@ mod tests {
         let journal = Journal::default();
         for action in [
             TransitionAction::Adopt(NativeBackend::Builtin),
-            TransitionAction::Load(NativeBackend::Kmod),
-            TransitionAction::Load(NativeBackend::Kpm),
+            TransitionAction::Load(LoadableKernelBackend::Kmod),
+            TransitionAction::Load(LoadableKernelBackend::Kpm),
         ] {
             let mut intent = TransitionIntent {
                 selection_evidence: None,

@@ -338,6 +338,7 @@ pub fn run_preflight_with(
 mod tests {
     use super::*;
     use crate::journal::{NativeLoadBudget, NativeQuarantine, NativeStartup};
+    use crate::native_boot::LoadableKernelBackend;
 
     fn plan() -> PreflightPlan {
         let mut candidates: Vec<_> = ["android13-5.15", "android14-5.15"]
@@ -388,10 +389,10 @@ mod tests {
                 }),
                 native_load_budget: Some(NativeLoadBudget {
                     boot_id: "boot".into(),
-                    attempted: vec![vpnhide_core_rpc::NativeBackend::Kmod],
+                    attempted: vec![LoadableKernelBackend::Kmod],
                 }),
                 native_quarantine: vec![NativeQuarantine {
-                    backend: vpnhide_core_rpc::NativeBackend::Kmod,
+                    backend: LoadableKernelBackend::Kmod,
                     sha256: "b".repeat(64),
                 }],
                 zygisk_exposure_boot: Some("boot".into()),
@@ -489,7 +490,7 @@ mod tests {
             selection_evidence: None,
             boot_id: plan.boot_id.clone(),
             filesystem_hiding: false,
-            action: TransitionAction::Load(vpnhide_core_rpc::NativeBackend::Kmod),
+            action: TransitionAction::Load(LoadableKernelBackend::Kmod),
             payload: Some(PayloadIdentity {
                 source: "module.ko".into(),
                 sha256: first.clone(),

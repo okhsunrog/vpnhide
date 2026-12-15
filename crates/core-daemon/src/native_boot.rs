@@ -12,7 +12,7 @@
 //!
 //! CommandEngine journals prepared payload/transition intent before effects. Completed
 //! same-boot selections are revalidated on restart. Interrupted or ambiguous loads
-//! remain held until explicit RepairActivation can safely adopt a compatible live
+//! remain held until explicit recovery can safely adopt a compatible live
 //! backend or prepare a new attempt after reboot. KPM credential recovery uses that
 //! same durable path; native_boot.json is diagnostic output, never activation authority.
 
@@ -129,16 +129,15 @@ impl NativeEnv {
         Some(root.with_file_name("modules_update").join(name))
     }
 
-    fn artifact(&self, backend: NativeBackend) -> Option<PathBuf> {
+    fn artifact(&self, backend: LoadableKernelBackend) -> Option<PathBuf> {
         if let Some(path) = &self.payload_override {
             return Some(path.clone());
         }
         let name = match backend {
-            NativeBackend::Kmod => KMOD_ARTIFACT,
-            NativeBackend::Kpm => KPM_ARTIFACT,
-            _ => return None,
+            LoadableKernelBackend::Kmod => KMOD_ARTIFACT,
+            LoadableKernelBackend::Kpm => KPM_ARTIFACT,
         };
-        self.module_dir(backend).map(|dir| dir.join(name))
+        self.module_dir(backend.into()).map(|dir| dir.join(name))
     }
 }
 
@@ -212,6 +211,22 @@ impl ScanFacts {
     }
 }
 
+/// Only these two families have a kernel payload that Core can load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LoadableKernelBackend {
+    Kmod,
+    Kpm,
+}
+
+impl From<LoadableKernelBackend> for NativeBackend {
+    fn from(backend: LoadableKernelBackend) -> Self {
+        match backend {
+            LoadableKernelBackend::Kmod => Self::Kmod,
+            LoadableKernelBackend::Kpm => Self::Kpm,
+        }
+    }
+}
+
 /// What the boot should do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
@@ -220,7 +235,18 @@ pub enum Plan {
     /// The single candidate is already running (or needs no loader).
     Adopt(NativeBackend),
     /// The single candidate must be loaded by core.
-    Load(NativeBackend),
+    Load(LoadableKernelBackend),
+}
+
+impl Plan {
+    fn for_candidate(backend: NativeBackend, resident: bool) -> Self {
+        match backend {
+            NativeBackend::Builtin | NativeBackend::Zygisk => Self::Adopt(backend),
+            NativeBackend::Kmod | NativeBackend::Kpm if resident => Self::Adopt(backend),
+            NativeBackend::Kmod => Self::Load(LoadableKernelBackend::Kmod),
+            NativeBackend::Kpm => Self::Load(LoadableKernelBackend::Kpm),
+        }
+    }
 }
 
 fn ordered(set: impl IntoIterator<Item = NativeBackend>) -> Vec<NativeBackend> {
@@ -292,11 +318,7 @@ pub fn decide(facts: &ScanFacts) -> Plan {
     }
     match candidates.first() {
         None => Plan::Stop(NativeBootOutcome::NoBackend),
-        Some(&backend) => match backend {
-            NativeBackend::Builtin | NativeBackend::Zygisk => Plan::Adopt(backend),
-            _ if live.contains(&backend) => Plan::Adopt(backend),
-            _ => Plan::Load(backend),
-        },
+        Some(&backend) => Plan::for_candidate(backend, live.contains(&backend)),
     }
 }
 
@@ -827,20 +849,14 @@ impl NativeBoot {
                 };
                 (selected_outcome(selection), Some(selection))
             }
-            Plan::Load(NativeBackend::Kmod) => {
+            Plan::Load(LoadableKernelBackend::Kmod) => {
                 let (outcome, report) = load_kmod(&env, filesystem_hiding, effects);
                 kmod_report = Some(report);
                 outcome
             }
-            Plan::Load(NativeBackend::Kpm) => {
+            Plan::Load(LoadableKernelBackend::Kpm) => {
                 load_kpm(&env, kpm.as_ref(), filesystem_hiding, effects)
             }
-            Plan::Load(other) => (
-                NativeBootOutcome::Unknown {
-                    detail: format!("{other:?} has no loader"),
-                },
-                None,
-            ),
         };
         let now = now_ms();
         let mut boot = NativeBoot {
@@ -995,7 +1011,9 @@ fn load_kmod(
         version: read_prop(&dir, "version"),
         uname: effects.uname(),
     };
-    let artifact = env.artifact(NativeBackend::Kmod).unwrap_or_default();
+    let artifact = env
+        .artifact(LoadableKernelBackend::Kmod)
+        .unwrap_or_default();
     if !artifact.is_file() {
         let outcome = NativeBootOutcome::MissingArtifact {
             backend: NativeBackend::Kmod,
@@ -1045,7 +1063,7 @@ fn load_kpm(
     fs_hiding: bool,
     effects: &dyn Effects,
 ) -> (NativeBootOutcome, Option<Selection>) {
-    let artifact = env.artifact(NativeBackend::Kpm).unwrap_or_default();
+    let artifact = env.artifact(LoadableKernelBackend::Kpm).unwrap_or_default();
     if !artifact.is_file() {
         return (
             NativeBootOutcome::MissingArtifact {

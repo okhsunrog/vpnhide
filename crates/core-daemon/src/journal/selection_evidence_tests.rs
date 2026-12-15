@@ -29,7 +29,7 @@ fn intent(evidence: Option<NativeSelectionEvidence>) -> TransitionIntent {
         selection_evidence: evidence,
         boot_id: "test".into(),
         filesystem_hiding: false,
-        action: TransitionAction::Load(NativeBackend::Kmod),
+        action: TransitionAction::Load(LoadableKernelBackend::Kmod),
         payload: Some(PayloadIdentity {
             source: "/verified/vpnhide.ko".into(),
             sha256: "c".repeat(64),
@@ -60,7 +60,7 @@ fn incomplete_observation_and_receipt_pruning_cannot_erase_current_boot_conflict
         expired_holds: vec![ConfigPhase::Ports],
         native_load_budget: Some(NativeLoadBudget {
             boot_id: "test".into(),
-            attempted: vec![NativeBackend::Kpm],
+            attempted: vec![LoadableKernelBackend::Kpm],
         }),
         ..Default::default()
     };
@@ -89,7 +89,7 @@ fn incomplete_observation_and_receipt_pruning_cannot_erase_current_boot_conflict
     assert_eq!(recovered.expired_holds, vec![ConfigPhase::Ports]);
     assert_eq!(
         recovered.native_load_budget.as_ref().unwrap().attempted,
-        vec![NativeBackend::Kpm]
+        vec![LoadableKernelBackend::Kpm]
     );
     let mut qualified = fixture();
     qualified.conflicting_hints = false;
@@ -134,7 +134,7 @@ fn old_journal_keeps_holds_and_budgets_but_cannot_claim_new_evidence() {
         expired_holds: vec![ConfigPhase::Native],
         native_load_budget: Some(NativeLoadBudget {
             boot_id: "test".into(),
-            attempted: vec![NativeBackend::Kmod],
+            attempted: vec![LoadableKernelBackend::Kmod],
         }),
         ..Default::default()
     };
