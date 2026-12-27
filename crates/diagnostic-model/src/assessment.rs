@@ -173,15 +173,6 @@ pub(crate) fn framework_checks(
         .collect()
 }
 
-fn network_view(check: RequiredCheck) -> bool {
-    matches!(
-        check,
-        RequiredCheck::FrameworkNetworks
-            | RequiredCheck::FrameworkCapabilities
-            | RequiredCheck::FrameworkLinkProperties
-    )
-}
-
 fn framework_failures(
     result: &ScopedFrameworkResult,
     check: RequiredCheck,
@@ -192,11 +183,7 @@ fn framework_failures(
         .copied()
         .filter(|failure| match failure.scope {
             FrameworkFailureScope::Run => true,
-            FrameworkFailureScope::NetworkView => network_view(check),
-            FrameworkFailureScope::Check(source) => {
-                let source = framework_check(source);
-                source == check || (network_view(source) && network_view(check))
-            }
+            FrameworkFailureScope::Check(source) => framework_check(source) == check,
         })
         .collect()
 }
@@ -1189,6 +1176,47 @@ pub(crate) mod tests {
         assert!(a.reuse_blockers.contains(&ReuseBlocker::UnsupportedPlan));
     }
 
+    #[test]
+    fn network_failure_reasons_do_not_cross_rows() {
+        let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
+        let failures =
+            [FrameworkCheck::Capabilities, FrameworkCheck::LinkProperties].map(|check| {
+                FrameworkFailure {
+                    scope: FrameworkFailureScope::Check(check),
+                    phase: Some(crate::framework::FrameworkPhase::Protected),
+                    reason: FrameworkControlFailure::ProbeUnavailable,
+                }
+            });
+        run.framework = Some(ScopedFrameworkResult {
+            proven: vec![FrameworkCheck::Networks],
+            failures: failures.to_vec(),
+            ..Default::default()
+        });
+        let result = run.assessment();
+        assert!(
+            result
+                .proven_ids()
+                .contains(&RequiredCheck::FrameworkNetworks)
+        );
+        for failure in failures {
+            let FrameworkFailureScope::Check(check) = failure.scope else {
+                unreachable!()
+            };
+            let row = result
+                .checks
+                .iter()
+                .find(|r| r.check == framework_check(check))
+                .unwrap();
+            assert_eq!(
+                row.outcome,
+                CheckOutcome::Unverified {
+                    reason: UnverifiedReason::FrameworkControls {
+                        failures: vec![failure]
+                    }
+                }
+            );
+        }
+    }
     #[test]
     fn check_reasons_stay_with_their_own_evidence_and_verdicts_are_derived() {
         use crate::framework::FrameworkPhase;

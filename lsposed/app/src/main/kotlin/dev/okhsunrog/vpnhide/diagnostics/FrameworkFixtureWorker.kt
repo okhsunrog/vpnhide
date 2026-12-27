@@ -2,6 +2,7 @@ package dev.okhsunrog.vpnhide.diagnostics
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
@@ -18,7 +19,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import uniffi.vpnhide_core_ffi.CoreActiveNetworkObservation
-import uniffi.vpnhide_core_ffi.CoreBooleanSample
+import uniffi.vpnhide_core_ffi.CoreCapabilityFields
+import uniffi.vpnhide_core_ffi.CoreCapabilitySample
 import uniffi.vpnhide_core_ffi.CoreDiagnosticWorkerTask
 import uniffi.vpnhide_core_ffi.CoreFrameworkObservation
 import uniffi.vpnhide_core_ffi.CoreFrameworkPhase
@@ -30,8 +32,9 @@ import uniffi.vpnhide_core_ffi.CoreLegacyInfosSample
 import uniffi.vpnhide_core_ffi.CoreLegacyNetworkInfo
 import uniffi.vpnhide_core_ffi.CoreLegacyOrdinary
 import uniffi.vpnhide_core_ffi.CoreLegacyOrdinarySample
+import uniffi.vpnhide_core_ffi.CoreLinkFields
+import uniffi.vpnhide_core_ffi.CoreLinkSample
 import uniffi.vpnhide_core_ffi.CoreOptionalHandleSample
-import uniffi.vpnhide_core_ffi.CoreOptionalTextSample
 import uniffi.vpnhide_core_ffi.CoreProbeError
 import uniffi.vpnhide_core_ffi.CoreSession
 import uniffi.vpnhide_core_ffi.CoreTextSample
@@ -102,19 +105,17 @@ private fun observeFramework(
     val networks = runCatching { manager.allNetworks.map { it.networkHandle.toULong() }.also { require(it.size <= 256) } }
     val capabilities = runCatching { manager.getNetworkCapabilities(vpn) }
     val properties = runCatching { manager.getLinkProperties(vpn) }
-    val ordinaryCapabilities = runCatching { requireNotNull(manager.getNetworkCapabilities(ordinary)).frameworkHash() }
-    val ordinaryProperties = runCatching { requireNotNull(manager.getLinkProperties(ordinary)).frameworkHash() }
+    val ordinaryCapabilities = runCatching { manager.getNetworkCapabilities(ordinary) }
+    val ordinaryProperties = runCatching { manager.getLinkProperties(ordinary) }
     val legacy = observeLegacyFramework(manager, task)
     return CoreFrameworkObservation(
         networks.fold({ CoreHandlesSample.Value(it) }, { CoreHandlesSample.Error(CoreProbeError.Unsupported) }),
-        capabilities.fold({ CoreBooleanSample.Value(it != null) }, { CoreBooleanSample.Error(CoreProbeError.Unsupported) }),
-        capabilities.fold({
-            CoreBooleanSample.Value(it?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true)
-        }, { CoreBooleanSample.Error(CoreProbeError.Unsupported) }),
-        properties.fold({ CoreBooleanSample.Value(it != null) }, { CoreBooleanSample.Error(CoreProbeError.Unsupported) }),
-        properties.fold({ CoreOptionalTextSample.Value(it?.interfaceName) }, { CoreOptionalTextSample.Error(CoreProbeError.Unsupported) }),
-        ordinaryCapabilities.fold({ CoreTextSample.Value(it) }, { CoreTextSample.Error(CoreProbeError.Unsupported) }),
-        ordinaryProperties.fold({ CoreTextSample.Value(it) }, { CoreTextSample.Error(CoreProbeError.Unsupported) }),
+        capabilities.capabilitySample(),
+        properties.linkSample(task),
+        ordinaryCapabilities.capabilitySample(),
+        ordinaryProperties.linkSample(task),
+        ordinaryCapabilities.hashSample(),
+        ordinaryProperties.hashSample(),
         observeActiveNetwork(manager),
         legacy.typeWindow,
         legacy.enumerationWindow,
@@ -127,21 +128,53 @@ private fun observeFramework(
     )
 }
 
+// Keep the same small projection for synchronous replies and pushed objects.
+// Only the issued route markers cross the process boundary, never the route table.
+internal fun NetworkCapabilities.fixtureFields() =
+    CoreCapabilityFields(
+        hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+        hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),
+    )
+
+internal fun LinkProperties.fixtureFields(task: CoreFrameworkTask): CoreLinkFields {
+    val paths = routes
+    return CoreLinkFields(
+        interfaceName,
+        paths.any { it.`interface` == task.vpnMarker },
+        paths.any { it.`interface` == task.ordinaryMarker },
+    )
+}
+
+private fun Result<NetworkCapabilities?>.capabilitySample(): CoreCapabilitySample =
+    mapCatching { it?.fixtureFields() }.fold(
+        { CoreCapabilitySample.Value(it) },
+        { CoreCapabilitySample.Error(CoreProbeError.Unsupported) },
+    )
+
+private fun Result<LinkProperties?>.linkSample(task: CoreFrameworkTask): CoreLinkSample =
+    mapCatching { it?.fixtureFields(task) }.fold(
+        { CoreLinkSample.Value(it) },
+        { CoreLinkSample.Error(CoreProbeError.Unsupported) },
+    )
+
+private fun Result<Parcelable?>.hashSample(): CoreTextSample =
+    mapCatching { requireNotNull(it).frameworkHash() }.fold(
+        { CoreTextSample.Value(it) },
+        { CoreTextSample.Error(CoreProbeError.Unsupported) },
+    )
+
 private fun observeActiveNetwork(manager: ConnectivityManager): CoreActiveNetworkObservation {
     val start = SystemClock.elapsedRealtimeNanos()
     val active = runCatching { manager.activeNetwork }
     val finish = SystemClock.elapsedRealtimeNanos()
-    val vpnTransport =
-        active.mapCatching {
-            val capabilities = requireNotNull(manager.getNetworkCapabilities(requireNotNull(it)))
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        }
+    val capabilities = active.mapCatching { manager.getNetworkCapabilities(requireNotNull(it)) }
     return CoreActiveNetworkObservation(
         CoreLegacyCallWindow(start.toULong(), finish.toULong()),
         active.fold({ CoreOptionalHandleSample.Value(it?.networkHandle?.toULong()) }, {
             CoreOptionalHandleSample.Error(CoreProbeError.Unsupported)
         }),
-        vpnTransport.fold({ CoreBooleanSample.Value(it) }, { CoreBooleanSample.Error(CoreProbeError.Unsupported) }),
+        capabilities.capabilitySample(),
     )
 }
 

@@ -1,6 +1,6 @@
 # Autonomous diagnostics
 
-**Implementation reference** for [diagnostic contract 14](../crates/diagnostic-model/src/run.rs).
+**Implementation reference** for [diagnostic contract 15](../crates/diagnostic-model/src/run.rs).
 The [Core publication](core-architecture.md#current-delivery-and-remaining-dependencies)
 supplies current Native and Ports states independently of retained commands.
 The [product decision](rfcs/0008-self-test-and-dashboard.md) also describes changes
@@ -74,6 +74,36 @@ Non-target UID checks belong in QEMU only.
 See [kernel comparison](archive/2026-11-29-native-twin-qualification.md),
 [kmod follow-up](archive/2026-11-29-kmod-vfs-qualification.md) and
 [Android integration](archive/2026-11-29-core-tun-twin.md).
+
+### Android network observations
+
+RPC52 carries the network handle and the fields of each callback event.
+Install the corresponding APK and Core together. The old worker discarded
+event identity for capabilities and link properties. Reload the Java module
+at boot after changing the fixture source.
+
+[The worker](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/FrameworkFixtureWorker.kt)
+uses the existing framework calls. In Raw it must see a test VPN network
+without NOT_VPN and a separate ordinary network with NOT_VPN. Each detached
+LinkProperties object contains its own test route. Neither adds a system route.
+The ordinary interface has an ipsec prefix on purpose. Match exact fixture
+interfaces rather than guessing from prefixes. In Protected the ordinary route
+must survive and the test VPN marker must not be visible. Missing observations,
+missing test routes and contradictory callbacks cannot establish success.
+
+[Core](../crates/diagnostic-model/src/framework.rs) evaluates the network
+list, capabilities and link properties independently, including their positive,
+negative and ordinary controls. A missing link reply cannot invalidate the
+list or the capabilities. Session identity, source changes and unconfirmed
+teardown still affect the run. Earlier qualified leaks survive late failures.
+
+[Callbacks](../crates/diagnostic-model/src/framework_callbacks.rs) use the
+same Raw and Protected replies as the reference for each test handle and
+phase. Compare VPN and Wi-Fi transports, NOT_VPN, interface name and route
+markers across listener, default and request registrations. A direct test
+VPN exposure takes precedence over an unrelated mismatch. Prepared and
+Revoked retain the existing quiet controls. There is no additional capture
+window, scan of network IDs or user VPN requirement.
 
 ### Scoped Ports evidence
 

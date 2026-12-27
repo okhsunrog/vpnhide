@@ -229,6 +229,12 @@ private fun frameworkReasonLabel(reason: CoreFrameworkControlFailure): Int =
 
         CoreFrameworkControlFailure.PRODUCTION_PATH_NOT_OBSERVED -> R.string.autonomous_reason_hook_not_observed
 
+        CoreFrameworkControlFailure.MISSING_ROUTE_CONTROL -> R.string.autonomous_reason_route_control
+
+        CoreFrameworkControlFailure.MISSING_CAPABILITY_CONTROL -> R.string.autonomous_reason_capability_control
+
+        CoreFrameworkControlFailure.CALLBACK_MISMATCH -> R.string.autonomous_reason_callback_mismatch
+
         CoreFrameworkControlFailure.PROBE_UNAVAILABLE -> R.string.autonomous_reason_probe_unavailable
 
         CoreFrameworkControlFailure.CLEANUP_UNCONFIRMED -> R.string.autonomous_cleanup_unknown

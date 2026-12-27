@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ProbeError, Sample,
-    framework::{FrameworkControlFailure as Failure, FrameworkPhaseEvidence},
+    framework::{CapabilityFields, FrameworkControlFailure as Failure, FrameworkPhaseEvidence},
     framework_legacy::LegacyCallWindow,
 };
 
@@ -28,7 +28,7 @@ impl ActiveNetworkSource {
 pub struct ActiveNetworkObservation {
     pub window: Option<LegacyCallWindow>,
     pub handle: Sample<Option<u64>>,
-    pub transport_vpn: Sample<bool>,
+    pub capabilities: Sample<Option<CapabilityFields>>,
 }
 
 impl ActiveNetworkObservation {
@@ -41,7 +41,7 @@ impl ActiveNetworkObservation {
         Self {
             window: None,
             handle: Sample::Error(ProbeError::Unsupported),
-            transport_vpn: Sample::Error(ProbeError::Unsupported),
+            capabilities: Sample::Error(ProbeError::Unsupported),
         }
     }
 }
@@ -72,21 +72,19 @@ fn handle(phase: &FrameworkPhaseEvidence) -> Option<u64> {
         .flatten()
 }
 
-fn is_vpn(phase: &FrameworkPhaseEvidence) -> Option<bool> {
-    phase
-        .observation
-        .active_network
-        .transport_vpn
-        .value()
-        .copied()
+fn caps(phase: &FrameworkPhaseEvidence) -> Option<&CapabilityFields> {
+    phase.observation.active_network.capabilities.object()
 }
 
 pub(crate) fn leaked(raw: &FrameworkPhaseEvidence, protected: &FrameworkPhaseEvidence) -> bool {
-    let issued = Some(raw.acknowledgement.sources.vpn_handle);
+    let source = &raw.acknowledgement.sources;
     source_handle(raw).is_some()
         && source_handle(protected).is_some()
-        && handle(raw) == issued
-        && handle(protected) == issued
+        && handle(raw) == Some(source.vpn_handle)
+        && (handle(protected) == Some(source.vpn_handle)
+            || (handle(protected) == Some(source.ordinary_handle)
+                && caps(raw).is_some_and(|c| c.vpn_transport && !c.not_vpn)
+                && caps(protected).is_some_and(|c| c.vpn_transport || !c.not_vpn)))
 }
 
 pub(crate) fn evaluate(phases: [&FrameworkPhaseEvidence; 4]) -> Result<(), Failure> {
@@ -98,7 +96,7 @@ pub(crate) fn evaluate(phases: [&FrameworkPhaseEvidence; 4]) -> Result<(), Failu
             && same_call(phase)
             && source.original_handle.is_none()
             && !source.replaced
-            && is_vpn(phase) == Some(false)
+            && caps(phase).is_some_and(|c| !c.vpn_transport && c.not_vpn)
     };
     if !quiet(prepared) || !quiet(revoked) {
         return Err(Failure::MissingNegativeControl);
@@ -109,7 +107,7 @@ pub(crate) fn evaluate(phases: [&FrameworkPhaseEvidence; 4]) -> Result<(), Failu
         .any(|phase| phase.acknowledgement.active_network.calls != 1)
         || raw.acknowledgement.active_network.replaced
         || handle(raw) != Some(issued)
-        || is_vpn(raw) != Some(true)
+        || !caps(raw).is_some_and(|c| c.vpn_transport && !c.not_vpn)
         || source_handle(protected).is_none()
     {
         return Err(Failure::MissingPositiveControl);
@@ -128,7 +126,9 @@ pub(crate) fn evaluate(phases: [&FrameworkPhaseEvidence; 4]) -> Result<(), Failu
     if !protected.acknowledgement.active_network.replaced {
         return Err(Failure::ProductionPathNotObserved);
     }
-    if handle(protected) != Some(expected) || is_vpn(protected) != Some(false) {
+    if handle(protected) != Some(expected)
+        || !caps(protected).is_some_and(|c| !c.vpn_transport && c.not_vpn)
+    {
         return Err(Failure::ProbeUnavailable);
     }
     Ok(())

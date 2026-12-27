@@ -72,6 +72,16 @@ implementation inside Core and app selection in Hiding. A passing test with
 no user targets shows readiness for setup. Keep the UI provisional until the
 maintainer reviews the release design.
 
+**Restoring 1.3.1 coverage, 28 December 2026.** Keep the first three
+synchronous network results independent. Restore NOT_VPN, LinkProperties
+routes and per-network callback consistency within the existing rows.
+Compare the [1.3.1 checks](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/JavaChecks.kt#L280-L306)
+and [callback comparison](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/JavaChecks.kt#L518-L542).
+Use Core's controlled pair. Avoid a scan of real network IDs. An inconsistent
+callback without a direct test VPN signal is unverified with a specific reason.
+Keep the remaining device checks in scope for investigation. Missing test data
+cannot count as hidden.
+
 ## Triggers and controls
 
 Run after relevant startup readiness, effective component/feature changes,

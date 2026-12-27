@@ -332,10 +332,6 @@ private fun CoreUnverifiedReason.toDiagnosticInfo(): JsonElement =
                                         put("scope", "run")
                                     }
 
-                                    CoreFrameworkFailureScope.NetworkView -> {
-                                        put("scope", "network_view")
-                                    }
-
                                     is CoreFrameworkFailureScope.Check -> {
                                         put("scope", "check")
                                         put("check", scope.check.name.lowercase(Locale.ROOT))

@@ -36,8 +36,67 @@ macro_rules! sample {
 sample!(CoreBooleanSample, bool);
 sample!(CoreHandlesSample, Vec<u64>);
 sample!(CoreTextSample, String);
-sample!(CoreOptionalTextSample, Option<String>);
 sample!(CoreOptionalHandleSample, Option<u64>);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct CoreCapabilityFields {
+    pub vpn_transport: bool,
+    pub wifi_transport: bool,
+    pub not_vpn: bool,
+}
+impl From<CoreCapabilityFields> for model::CapabilityFields {
+    fn from(v: CoreCapabilityFields) -> Self {
+        Self {
+            vpn_transport: v.vpn_transport,
+            wifi_transport: v.wifi_transport,
+            not_vpn: v.not_vpn,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CoreLinkFields {
+    pub interface_name: Option<String>,
+    pub vpn_route: bool,
+    pub ordinary_route: bool,
+}
+impl From<CoreLinkFields> for model::LinkFields {
+    fn from(v: CoreLinkFields) -> Self {
+        Self {
+            interface_name: v.interface_name,
+            vpn_route: v.vpn_route,
+            ordinary_route: v.ordinary_route,
+        }
+    }
+}
+
+macro_rules! optional_sample {
+    ($name:ident,$fields:ty,$target:ty) => {
+        #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+        pub enum $name {
+            Value { value: Option<$fields> },
+            Error { error: CoreProbeError },
+        }
+        impl From<$name> for Sample<Option<$target>> {
+            fn from(v: $name) -> Self {
+                match v {
+                    $name::Value { value } => Self::Value(value.map(Into::into)),
+                    $name::Error { error } => Self::Error(error.into()),
+                }
+            }
+        }
+    };
+}
+optional_sample!(
+    CoreCapabilitySample,
+    CoreCapabilityFields,
+    model::CapabilityFields
+);
+optional_sample!(CoreLinkSample, CoreLinkFields, model::LinkFields);
+optional_sample!(
+    CoreLegacyInfoSample,
+    CoreLegacyNetworkInfo,
+    vpnhide_diagnostic_model::framework_legacy::LegacyNetworkInfo
+);
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreLegacyCallWindow {
     pub started_boot_ns: u64,
@@ -84,15 +143,6 @@ impl From<CoreLegacyOrdinary> for vpnhide_diagnostic_model::framework_legacy::Le
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum CoreLegacyInfoSample {
-    Value {
-        value: Option<CoreLegacyNetworkInfo>,
-    },
-    Error {
-        error: CoreProbeError,
-    },
-}
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreLegacyInfosSample {
     Value { value: Vec<CoreLegacyNetworkInfo> },
     Error { error: CoreProbeError },
@@ -101,16 +151,6 @@ pub enum CoreLegacyInfosSample {
 pub enum CoreLegacyOrdinarySample {
     Value { value: CoreLegacyOrdinary },
     Error { error: CoreProbeError },
-}
-impl From<CoreLegacyInfoSample>
-    for Sample<Option<vpnhide_diagnostic_model::framework_legacy::LegacyNetworkInfo>>
-{
-    fn from(v: CoreLegacyInfoSample) -> Self {
-        match v {
-            CoreLegacyInfoSample::Value { value } => Self::Value(value.map(Into::into)),
-            CoreLegacyInfoSample::Error { error } => Self::Error(error.into()),
-        }
-    }
 }
 impl From<CoreLegacyInfosSample>
     for Sample<Vec<vpnhide_diagnostic_model::framework_legacy::LegacyNetworkInfo>>
@@ -137,10 +177,10 @@ impl From<CoreLegacyOrdinarySample>
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreFrameworkObservation {
     pub networks: CoreHandlesSample,
-    pub vpn_capabilities_present: CoreBooleanSample,
-    pub vpn_transport: CoreBooleanSample,
-    pub vpn_properties_present: CoreBooleanSample,
-    pub vpn_interface: CoreOptionalTextSample,
+    pub vpn_capabilities: CoreCapabilitySample,
+    pub vpn_properties: CoreLinkSample,
+    pub ordinary_capabilities: CoreCapabilitySample,
+    pub ordinary_properties: CoreLinkSample,
     pub ordinary_capabilities_sha256: CoreTextSample,
     pub ordinary_properties_sha256: CoreTextSample,
     pub active_network: CoreActiveNetworkObservation,
@@ -211,17 +251,43 @@ pub enum CoreCallbackRegistration {
     Default,
     Request,
 }
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CoreCallbackEvent {
-    pub handle: u64,
-    pub lost: bool,
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreCallbackEvent {
+    Available {
+        handle: u64,
+    },
+    Lost {
+        handle: u64,
+    },
+    Capabilities {
+        handle: u64,
+        value: CoreCapabilityFields,
+    },
+    Properties {
+        handle: u64,
+        value: CoreLinkFields,
+    },
+}
+impl From<CoreCallbackEvent> for CallbackEvent {
+    fn from(event: CoreCallbackEvent) -> Self {
+        match event {
+            CoreCallbackEvent::Available { handle } => Self::Available { handle },
+            CoreCallbackEvent::Lost { handle } => Self::Lost { handle },
+            CoreCallbackEvent::Capabilities { handle, value } => Self::Capabilities {
+                handle,
+                value: value.into(),
+            },
+            CoreCallbackEvent::Properties { handle, value } => Self::Properties {
+                handle,
+                value: value.into(),
+            },
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreCallbackObservation {
     pub registration: CoreCallbackRegistration,
     pub events: Vec<CoreCallbackEvent>,
-    pub vpn_transport: bool,
-    pub vpn_properties: bool,
 }
 impl From<CoreCallbackObservation> for CallbackObservation {
     fn from(value: CoreCallbackObservation) -> Self {
@@ -231,16 +297,7 @@ impl From<CoreCallbackObservation> for CallbackObservation {
                 CoreCallbackRegistration::Default => CallbackRegistration::Default,
                 CoreCallbackRegistration::Request => CallbackRegistration::Request,
             },
-            events: value
-                .events
-                .into_iter()
-                .map(|event| CallbackEvent {
-                    handle: event.handle,
-                    lost: event.lost,
-                })
-                .collect(),
-            vpn_transport: value.vpn_transport,
-            vpn_properties: value.vpn_properties,
+            events: value.events.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -248,16 +305,16 @@ impl From<CoreCallbackObservation> for CallbackObservation {
 pub struct CoreActiveNetworkObservation {
     pub window: Option<CoreLegacyCallWindow>,
     pub handle: CoreOptionalHandleSample,
-    pub transport_vpn: CoreBooleanSample,
+    pub capabilities: CoreCapabilitySample,
 }
 impl From<CoreFrameworkObservation> for model::FrameworkObservation {
     fn from(v: CoreFrameworkObservation) -> Self {
         Self {
             networks: v.networks.into(),
-            vpn_capabilities_present: v.vpn_capabilities_present.into(),
-            vpn_transport: v.vpn_transport.into(),
-            vpn_properties_present: v.vpn_properties_present.into(),
-            vpn_interface: v.vpn_interface.into(),
+            vpn_capabilities: v.vpn_capabilities.into(),
+            vpn_properties: v.vpn_properties.into(),
+            ordinary_capabilities: v.ordinary_capabilities.into(),
+            ordinary_properties: v.ordinary_properties.into(),
             ordinary_capabilities_sha256: v.ordinary_capabilities_sha256.into(),
             ordinary_properties_sha256: v.ordinary_properties_sha256.into(),
             callbacks: v.callbacks.into_iter().map(Into::into).collect(),
@@ -266,7 +323,7 @@ impl From<CoreFrameworkObservation> for model::FrameworkObservation {
             active_network: vpnhide_diagnostic_model::framework_default::ActiveNetworkObservation {
                 window: v.active_network.window.map(Into::into),
                 handle: v.active_network.handle.into(),
-                transport_vpn: v.active_network.transport_vpn.into(),
+                capabilities: v.active_network.capabilities.into(),
             },
             legacy: vpnhide_diagnostic_model::framework_legacy::LegacyObservation {
                 type_window: v.legacy_type_window.map(Into::into),
@@ -318,6 +375,9 @@ simple_enum!(
     SourceChanged,
     ProductionPathNotObserved,
     OrdinaryObjectsChanged,
+    MissingRouteControl,
+    MissingCapabilityControl,
+    CallbackMismatch,
     ProbeUnavailable,
     CleanupUnconfirmed
 );
@@ -333,7 +393,6 @@ simple_enum!(
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreFrameworkFailureScope {
     Run,
-    NetworkView,
     Check { check: CoreFrameworkCheck },
 }
 
@@ -349,7 +408,6 @@ impl From<model::FrameworkFailure> for CoreFrameworkFailure {
         Self {
             scope: match v.scope {
                 model::FrameworkFailureScope::Run => CoreFrameworkFailureScope::Run,
-                model::FrameworkFailureScope::NetworkView => CoreFrameworkFailureScope::NetworkView,
                 model::FrameworkFailureScope::Check(check) => CoreFrameworkFailureScope::Check {
                     check: check.into(),
                 },
@@ -459,7 +517,7 @@ mod tests {
             active_network: CoreActiveNetworkObservation {
                 window: None,
                 handle: CoreOptionalHandleSample::Value { value: None },
-                transport_vpn: CoreBooleanSample::Error {
+                capabilities: CoreCapabilitySample::Error {
                     error: CoreProbeError::Unsupported,
                 },
             },
@@ -475,12 +533,24 @@ mod tests {
             networks: CoreHandlesSample::Value {
                 value: (1..=257).collect(),
             },
-            vpn_capabilities_present: CoreBooleanSample::Value { value: false },
-            vpn_transport: CoreBooleanSample::Error {
+            vpn_capabilities: CoreCapabilitySample::Error {
                 error: CoreProbeError::Errno { code: 13 },
             },
-            vpn_properties_present: CoreBooleanSample::Value { value: false },
-            vpn_interface: CoreOptionalTextSample::Value { value: None },
+            vpn_properties: CoreLinkSample::Value { value: None },
+            ordinary_capabilities: CoreCapabilitySample::Value {
+                value: Some(CoreCapabilityFields {
+                    vpn_transport: false,
+                    wifi_transport: true,
+                    not_vpn: true,
+                }),
+            },
+            ordinary_properties: CoreLinkSample::Value {
+                value: Some(CoreLinkFields {
+                    interface_name: Some("ipsec1".into()),
+                    vpn_route: false,
+                    ordinary_route: true,
+                }),
+            },
             ordinary_capabilities_sha256: CoreTextSample::Error {
                 error: CoreProbeError::Unsupported,
             },
@@ -490,9 +560,26 @@ mod tests {
         };
         let mapped: model::FrameworkObservation = value.into();
         assert!(!mapped.bounded());
-        assert_eq!(mapped.vpn_interface, Sample::Value(None));
+        assert_eq!(mapped.vpn_properties, Sample::Value(None));
+        assert!(
+            mapped
+                .ordinary_capabilities
+                .value()
+                .unwrap()
+                .unwrap()
+                .not_vpn
+        );
+        assert!(
+            mapped
+                .ordinary_properties
+                .value()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .ordinary_route
+        );
         assert_eq!(
-            mapped.vpn_transport,
+            mapped.vpn_capabilities,
             Sample::Error(vpnhide_diagnostic_model::ProbeError::Errno(13))
         );
         assert_eq!(

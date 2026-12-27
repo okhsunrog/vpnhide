@@ -724,6 +724,56 @@ mod tests {
         use std::collections::{BTreeMap, BTreeSet};
 
         #[test]
+        fn framework_payloads_keep_handle_identity_null_and_error() {
+            use vpnhide_diagnostic_model::{
+                ProbeError, Sample,
+                framework::{
+                    CapabilityFields, FrameworkObservation, FrameworkWorkerPhase, LinkFields,
+                },
+                framework_callbacks::{CallbackEvent, CallbackObservation, CallbackRegistration},
+            };
+            let caps = CapabilityFields {
+                vpn_transport: false,
+                wifi_transport: true,
+                not_vpn: true,
+            };
+            let links = LinkFields {
+                interface_name: Some("ipsec01".into()),
+                ordinary_route: true,
+                vpn_route: false,
+            };
+            let mut observation = FrameworkObservation::unavailable();
+            observation.vpn_capabilities = Sample::Value(None);
+            observation.vpn_properties = Sample::Error(ProbeError::Timeout);
+            observation.ordinary_capabilities = Sample::Value(Some(caps));
+            observation.ordinary_properties = Sample::Value(Some(links.clone()));
+            observation.active_network.capabilities = Sample::Value(Some(caps));
+            observation.callbacks.push(CallbackObservation {
+                registration: CallbackRegistration::Default,
+                events: vec![
+                    CallbackEvent::Available { handle: 42 },
+                    CallbackEvent::Capabilities {
+                        handle: 42,
+                        value: caps,
+                    },
+                    CallbackEvent::Properties {
+                        handle: 42,
+                        value: links,
+                    },
+                    CallbackEvent::Lost { handle: 42 },
+                ],
+            });
+            let req = FrameworkWorkerRequest {
+                session: 1,
+                core_epoch: 2,
+                hook_sha256: "a".repeat(64),
+                phase: FrameworkWorkerPhase::Revoked,
+                previous: Some(observation),
+            };
+            assert_eq!(survives("framework observation", &req), req);
+        }
+
+        #[test]
         fn autonomous_arguments_results_and_refusals() {
             use vpnhide_diagnostic_model::*;
             let measurement = NativeMeasurement {

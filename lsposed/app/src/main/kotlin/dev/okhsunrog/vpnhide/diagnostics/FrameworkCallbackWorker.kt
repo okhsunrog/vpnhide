@@ -45,7 +45,7 @@ internal suspend fun observeFrameworkCallbacks(
                     val quiet = task.phase == CoreFrameworkPhase.PREPARED || task.phase == CoreFrameworkPhase.REVOKED
                     // In a quiet phase there is no source ACK to consume. Reopen just this
                     // registration if it yielded nothing, while the same phase is still active.
-                    if (quiet && observed != null && observed.events.isEmpty() && !observed.vpnProperties && !observed.vpnTransport) {
+                    if (quiet && observed != null && observed.events.isEmpty()) {
                         if (BuildConfig.DEBUG) Log.i("VpnHideDiagnosticWorker", "callback phase=${task.phase} kind=$kind retry=empty")
                         observeCallback(manager, task, handler, request, kind, queriesFinished)
                     } else {
@@ -106,8 +106,6 @@ private class CallbackObservation(
 ) : ConnectivityManager.NetworkCallback() {
     private val ordinaryProperties = CompletableDeferred<Long>()
     private val events = mutableListOf<CoreCallbackEvent>()
-    private var vpnTransport = false
-    private var vpnProperties = false
     private var firstEventAt: Long? = null
     private var ordinaryPropertiesAt: Long? = null
     private var unavailableAt: Long? = null
@@ -121,11 +119,11 @@ private class CallbackObservation(
         }
 
     @Synchronized override fun onAvailable(network: Network) {
-        record(network, lost = false)
+        record(CoreCallbackEvent.Available(network.networkHandle.toULong()))
     }
 
     @Synchronized override fun onLost(network: Network) {
-        record(network, lost = true)
+        record(CoreCallbackEvent.Lost(network.networkHandle.toULong()))
     }
 
     @Synchronized override fun onUnavailable() {
@@ -136,14 +134,14 @@ private class CallbackObservation(
         network: Network,
         networkCapabilities: NetworkCapabilities,
     ) {
-        vpnTransport = vpnTransport || networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        record(CoreCallbackEvent.Capabilities(network.networkHandle.toULong(), networkCapabilities.fixtureFields()))
     }
 
     @Synchronized override fun onLinkPropertiesChanged(
         network: Network,
         linkProperties: LinkProperties,
     ) {
-        vpnProperties = vpnProperties || linkProperties.interfaceName == task.vpnMarker
+        record(CoreCallbackEvent.Properties(network.networkHandle.toULong(), linkProperties.fixtureFields(task)))
         if (network.networkHandle.toULong() == task.ordinaryHandle && ordinaryPropertiesAt == null) {
             val now = SystemClock.elapsedRealtime()
             ordinaryPropertiesAt = now
@@ -154,13 +152,10 @@ private class CallbackObservation(
         }
     }
 
-    private fun record(
-        network: Network,
-        lost: Boolean,
-    ) {
+    private fun record(event: CoreCallbackEvent) {
         if (firstEventAt == null) firstEventAt = SystemClock.elapsedRealtime()
         // One extra entry signals overflow and prevents an absence claim from a truncated recording.
-        if (events.size <= 32) events.add(CoreCallbackEvent(network.networkHandle.toULong(), lost))
+        if (events.size <= 32) events.add(event)
     }
 
     @Synchronized private fun snapshot(): CoreCallbackObservation? {
@@ -171,9 +166,9 @@ private class CallbackObservation(
             if (ordinaryPropertiesAt != null) {
                 events.toList()
             } else {
-                events.filterNot { it.handle == task.ordinaryHandle && !it.lost }
+                events.filterNot { it is CoreCallbackEvent.Available && it.handle == task.ordinaryHandle }
             }
-        return CoreCallbackObservation(registration, qualified, vpnTransport, vpnProperties)
+        return CoreCallbackObservation(registration, qualified)
     }
 
     @Synchronized fun logTiming(

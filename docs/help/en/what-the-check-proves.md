@@ -18,6 +18,12 @@ The expected checks depend on the backend, Android version and enabled
 features. A run can cover Java and Ports without testing a native backend.
 See [Result meanings](check-result-meanings.md).
 
+The network list, capabilities and link properties have separate results.
+The test checks the NOT_VPN flag and the routes on two test networks.
+For each of these networks it compares callback data with direct responses
+from Android. A mismatch means the answers disagree. The details distinguish
+this from seeing a test VPN signal. Your actual routes stay unchanged.
+
 ## Scope and limits
 
 A successful result applies to the tested process and configuration.

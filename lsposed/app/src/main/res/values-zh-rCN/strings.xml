@@ -579,6 +579,9 @@
     <string name="autonomous_reason_missing_positive">未观测到预期的测试数据</string>
     <string name="autonomous_reason_missing_negative">基线对照结果不符</string>
     <string name="autonomous_reason_changed">测试条件已改变</string>
+    <string name="autonomous_reason_route_control">无法验证测试路由</string>
+    <string name="autonomous_reason_capability_control">测试网络未提供预期的 NOT_VPN 标志</string>
+    <string name="autonomous_reason_callback_mismatch">同一网络的回调与直接查询结果不一致</string>
     <string name="autonomous_reason_probe_unavailable">未获得测试响应</string>
     <string name="autonomous_reason_hook_not_observed">未观测到过滤器生效</string>
     <string name="autonomous_reason_timeout">超过执行时限</string>

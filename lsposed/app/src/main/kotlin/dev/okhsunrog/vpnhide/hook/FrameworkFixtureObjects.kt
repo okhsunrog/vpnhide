@@ -1,10 +1,12 @@
 package dev.okhsunrog.vpnhide.hook
 
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
+import android.net.RouteInfo
 import android.os.Parcel
 import de.robv.android.xposed.XposedHelpers
 import dev.okhsunrog.vpnhide.legacyInfoFields
@@ -41,6 +43,16 @@ internal class FrameworkFixtureObjects(
         (XposedHelpers.newInstance(LinkProperties::class.java) as LinkProperties).also {
             XposedHelpers.callMethod(it, "setInterfaceName", name)
             XposedHelpers.callMethod(it, "setMtu", mtu)
+            // Metadata on the detached LinkProperties only. addRoute assigns
+            // the link's own interface. Never change system routes. A ROM
+            // without this constructor leaves the route control unverified.
+            val link = it
+            runCatching {
+                val prefix = if (name == spec.interfaceName) "192.0.2.1/32" else "192.0.2.2/32"
+                val destination = XposedHelpers.newInstance(IpPrefix::class.java, prefix)
+                val route = XposedHelpers.newInstance(RouteInfo::class.java, destination)
+                XposedHelpers.callMethod(link, "addRoute", route)
+            }.onFailure { error -> HookLog.i("diagnostics route fixture unavailable: ${error.javaClass.simpleName}") }
         }
 
     private val vpnProperties = sourceProperties(spec.interfaceName, spec.mtu)
