@@ -2061,7 +2061,8 @@ static long vpnhide_kpm_init(const char *args, const char *event,
 		logki(MODNAME ": proc interface hooks dev=%d if_inet6=%d\n",
 		      dev, if6);
 	}
-	install_hook("dev_ioctl", 5, 0, (void *)dev_ioctl_after, VPNHIDE_HOOK_DEV_IOCTL);
+	install_hook("dev_ioctl", 5, 0, (void *)dev_ioctl_after,
+		     VPNHIDE_HOOK_DEV_IOCTL);
 	/* SIOCGIF{ADDR,BRDADDR,DSTADDR,NETMASK} by name bypass dev_ioctl — the
 	 * inet layer handles them in devinet_ioctl(net, cmd, ifr). Same cmd@arg1 /
 	 * ifr@arg2 layout, and dev_ioctl_after already gates on the get-by-name
@@ -2214,7 +2215,6 @@ static long vpnhide_kpm_ctl0(const char *args, char *__user out_msg, int outlen)
 			st.hooks = installed_hooks;
 			st.error = last_error;
 			full = vpnhide_format_status(buf, sizeof(buf), &st);
-
 		}
 
 		/*
