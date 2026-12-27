@@ -321,6 +321,7 @@ fn worker_identity(
 struct NativeEvidence {
     address_snapshot_unstable: bool,
     kernel_filters: Option<KernelFilterResult>,
+    bind_request_denied: bool,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
     filesystem: Option<vpnhide_diagnostic_model::ScopedFilesystemResult>,
@@ -333,6 +334,7 @@ struct NativeEvidence {
 struct MeasurementFailure {
     transient: bool,
     kernel_filters: Option<KernelFilterResult>,
+    bind_request_denied: bool,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
     filesystem: Option<vpnhide_diagnostic_model::ScopedFilesystemResult>,
@@ -503,6 +505,7 @@ impl Coordinator {
         inner.next = inner.next.checked_add(1).ok_or(DiagnosticError::Expired)?;
         let run = DiagnosticRun {
             kernel_filters: None,
+            bind_request_denied: false,
             link_request_denial: None,
             ports: None,
             routes: None,
@@ -568,6 +571,7 @@ impl Coordinator {
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(detail),
                 kernel_filters: None,
+                bind_request_denied: false,
                 link_request_denial: None,
                 routes: None,
                 filesystem: None,
@@ -626,6 +630,7 @@ impl Coordinator {
         match result {
             Ok(evidence) => {
                 run.kernel_filters = evidence.kernel_filters;
+                run.bind_request_denied = evidence.bind_request_denied;
                 run.link_request_denial = evidence.link_request_denial;
                 run.routes = evidence.routes;
                 run.filesystem = evidence.filesystem;
@@ -639,6 +644,7 @@ impl Coordinator {
             }
             Err(failure) => {
                 run.kernel_filters = failure.kernel_filters;
+                run.bind_request_denied = failure.bind_request_denied;
                 run.link_request_denial = failure.link_request_denial;
                 run.routes = failure.routes;
                 run.filesystem = failure.filesystem;
@@ -727,6 +733,7 @@ impl Coordinator {
                     Box::new(MeasurementFailure {
                         transient: transient_worker_error(&error),
                         kernel_filters: None,
+                        bind_request_denied: false,
                         link_request_denial: None,
                         routes: None,
                         filesystem: None,
@@ -764,6 +771,7 @@ impl Coordinator {
                 return Err(Box::new(MeasurementFailure {
                     transient: transient_worker_error(&failure.error),
                     kernel_filters: None,
+                    bind_request_denied: false,
                     link_request_denial: None,
                     routes: None,
                     filesystem: None,
@@ -895,6 +903,7 @@ impl Coordinator {
             Ok(_) if cleaned => Ok(NativeEvidence {
                 address_snapshot_unstable,
                 kernel_filters,
+                bind_request_denied: completion.bind_request_denied,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
                 filesystem: Some(completion.filesystem),
@@ -907,6 +916,7 @@ impl Coordinator {
             Ok(_) => Err(Box::new(MeasurementFailure {
                 transient: false,
                 kernel_filters,
+                bind_request_denied: completion.bind_request_denied,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
                 filesystem: Some(completion.filesystem),
@@ -930,6 +940,7 @@ impl Coordinator {
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(&detail),
                 kernel_filters,
+                bind_request_denied: completion.bind_request_denied,
                 link_request_denial: completion.link_request_denial,
                 routes: Some(routes),
                 filesystem: Some(completion.filesystem),
@@ -1908,6 +1919,7 @@ mod tests {
         let snapshot = state.snapshot();
         let last = DiagnosticRun {
             kernel_filters: None,
+            bind_request_denied: false,
             link_request_denial: None,
             ports: None,
             routes: None,
@@ -1947,6 +1959,7 @@ mod tests {
         let snapshot = state.snapshot();
         let last = DiagnosticRun {
             kernel_filters: None,
+            bind_request_denied: false,
             link_request_denial: None,
             ports: None,
             routes: None,
@@ -2158,6 +2171,7 @@ mod tests {
         let snapshot = state.snapshot();
         let run = DiagnosticRun {
             kernel_filters: None,
+            bind_request_denied: false,
             link_request_denial: None,
             ports: None,
             routes: None,

@@ -99,7 +99,7 @@ derives the verdict from the required check outcomes. A failed run and a recorde
 
 | Evidence | Meaning and limits |
 | --- | --- |
-| `run.binding` | Separate libc/syscall actors, setter/readback and ordinary controls. A setter error cannot erase a positively observed binding leak. |
+| `run.binding` | Per-reader filter evidence and control failures. A setter error cannot erase an observed binding leak. The assessment can also report `proven` with `androidAccessDenied=true` and no proven filter actors for a [qualified Android restriction](diagnostics.md#implemented-scope-and-remaining-implementation). |
 | `run.addresses` | Per-actor/per-vector IPv4/IPv6 and NULL-buffer controls. Interface-only getifaddrs proof cannot establish address coverage. |
 | `run.procInterfaces` | `/proc/net/dev` and `/proc/net/if_inet6` through both read actors. Current reference `.ko` QEMU still exposes all four leaks. |
 | `run.filesystem` | Eighteen optional path-lookup checks, with actor, surface, operation, proof, leaks and controls. `ENOENT` is absence; permission denial and unsupported syscalls are errors. |

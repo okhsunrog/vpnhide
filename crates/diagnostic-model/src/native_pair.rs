@@ -8,6 +8,7 @@ pub struct PairedNativeResult {
     pub native: ScopedNativeResult,
     pub addresses: ScopedAddressResult,
     pub binding: ScopedBindResult,
+    pub bind_request_denied: bool,
     pub proc_interfaces: ScopedProcInterfaceResult,
 }
 
@@ -16,7 +17,17 @@ pub fn evaluate_root_native_fixture(
     samples: [&NativeMeasurement; 5],
     app_raw: Option<&NativeMeasurement>,
 ) -> PairedNativeResult {
+    evaluate_with_controls(spec, samples, app_raw, false)
+}
+
+pub(super) fn evaluate_with_controls(
+    spec: &NativeFixtureSpec,
+    samples: [&NativeMeasurement; 5],
+    app_raw: Option<&NativeMeasurement>,
+    bind_denial: bool,
+) -> PairedNativeResult {
     let [negative, root_start, worker, root_end, cleanup] = samples;
+    let binding = crate::binding::evaluate_binding(spec, samples, bind_denial);
     PairedNativeResult {
         native: evaluate_native_fixture(spec, negative, root_start, worker, root_end, cleanup),
         addresses: evaluate_native_address_fixture(spec, samples),
@@ -26,7 +37,10 @@ pub fn evaluate_root_native_fixture(
             samples.map(|m| m.sys_interfaces.as_ref()),
         ),
         filesystem: evaluate_filesystem_fixture(spec, samples.map(|m| m.filesystem.as_ref())),
-        binding: evaluate_bind_fixture(spec, negative, root_start, worker, root_end, cleanup),
+        bind_request_denied: bind_denial
+            && binding.controls.is_empty()
+            && binding.leaked.is_empty(),
+        binding,
     }
 }
 fn merge<T: Copy + PartialEq, F: Copy + PartialEq>(
@@ -93,6 +107,7 @@ pub fn evaluate_paired_native_fixture(
         mut sys_interfaces,
         mut filesystem,
         mut binding,
+        bind_request_denied,
     } = evaluate_root_native_fixture(spec, samples, app_raw);
     let native = qualify_native_control(native, spec, raw);
     let app_addresses = evaluate_native_address_fixture(spec, app_samples);
@@ -149,6 +164,7 @@ pub fn evaluate_paired_native_fixture(
         native,
         addresses,
         binding,
+        bind_request_denied,
         proc_interfaces,
     }
 }

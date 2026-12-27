@@ -41,11 +41,20 @@ framework-only subset does not establish full product readiness.
 | Java / Apps | A dedicated Android process observes bounded framework stimuli including network queries, callbacks, PendingIntent and package visibility. Keep Prepared, Raw, Protected and Revoked phases independent of the kernel collector. |
 | Ports | Core and the Android worker use controlled local endpoints and temporary rules even without user-selected Ports targets. See [scoped Ports evidence](#scoped-ports-evidence). |
 
-Android access denial can currently be recorded alongside independent kernel
-evidence. With insufficient evidence it can still yield
-`Unverified(AndroidAccessDenied)`. The agreed rule for a qualified OS
-restriction in [0008](rfcs/0008-self-test-and-dashboard.md#per-check-decisions)
-is a product change. Do not equate any failed read with that restriction.
+The socket binding check can confirm an Android restriction under
+[0008](rfcs/0008-self-test-and-dashboard.md#per-check-decisions). Some versions
+of Android's networking module reject the socket option for application UIDs.
+Both libc and direct calls in the same Core child must return `EPERM` from
+`setsockopt` for the VPN TUN, its ordinary twin and loopback. Each socket must
+read back unbound before and after. Root must still bind to the fixtures and
+pass the normal controls, including teardown. The result is `Proven` with
+`android_access_denied`. It establishes that the app cannot use this signal.
+It does not establish that a backend intercepted the request. An observed
+binding leak wins, and a missing readback or a partial denial remains unverified.
+
+The separate GETLINK and procfs checks may report Android denial alongside
+independent kernel evidence. They can still yield `Unverified(AndroidAccessDenied)`
+when the evidence is insufficient.
 
 Core never disables native filtering for the diagnostic thread. It reads a
 VPN TUN and a neutral TUN in the same child. The two KPM QEMU boots use

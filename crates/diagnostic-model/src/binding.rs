@@ -31,6 +31,13 @@ impl BindAttempt {
     fn starts_unbound(&self) -> bool {
         self.initial.value().is_some_and(String::is_empty)
     }
+    fn denied(&self) -> bool {
+        // Android netd rejects the option itself with EPERM. A socket creation
+        // failure or either missing readback cannot establish this restriction.
+        self.starts_unbound()
+            && matches!(self.set, Sample::Error(ProbeError::Errno(1)))
+            && self.final_device.value().is_some_and(String::is_empty)
+    }
     pub(super) fn bound_to(&self, name: &str) -> bool {
         self.starts_unbound()
             && self.set.value() == Some(&0)
@@ -57,6 +64,12 @@ pub struct BindMeasurement {
     pub syscall_ordinary: BindAttempt,
 }
 impl BindMeasurement {
+    pub(super) fn denied(&self) -> bool {
+        BindActor::ALL.into_iter().all(|actor| {
+            let (fixture, ordinary) = self.actor(actor);
+            fixture.denied() && ordinary.denied()
+        })
+    }
     pub fn bounded(&self) -> bool {
         [
             &self.libc_fixture,
@@ -100,6 +113,18 @@ pub fn evaluate_bind_fixture(
     worker: &NativeMeasurement,
     root_end: &NativeMeasurement,
     cleanup: &NativeMeasurement,
+) -> ScopedBindResult {
+    evaluate_binding(
+        spec,
+        [negative, root_start, worker, root_end, cleanup],
+        false,
+    )
+}
+
+pub(super) fn evaluate_binding(
+    spec: &NativeFixtureSpec,
+    [negative, root_start, worker, root_end, cleanup]: [&NativeMeasurement; 5],
+    denied: bool,
 ) -> ScopedBindResult {
     let mut result = ScopedBindResult::default();
     if !spec.valid() {
@@ -158,6 +183,12 @@ pub fn evaluate_bind_fixture(
         if !cleanup_valid {
             problem(&mut result, ControlFailure::CleanupUnconfirmed);
             controlled = false;
+        }
+        if denied {
+            // The worker could not use this option for *any* of the three
+            // interfaces. Preserve all root controls above and never credit
+            // the backend with a successful filter observation.
+            continue;
         }
         if !wo.bound_to("lo") {
             let available = wo.initial.value().is_some()
@@ -273,6 +304,75 @@ mod tests {
             &observation(true),
             &observation(false),
         )
+    }
+    #[test]
+    fn blanket_eperm_requires_all_three_interfaces_both_readers_and_root_controls() {
+        let vpn = spec();
+        let mut twin = vpn.clone();
+        twin.session = NativeFixtureSpec::twin_session(vpn.session);
+        twin.interface.name = "vht000000010001".into();
+        twin.interface.index += 1;
+        let root = observation(true);
+        let absent = observation(false);
+        let mut ordinary = root.clone();
+        let pair = ordinary.binding.as_mut().unwrap();
+        pair.libc_fixture = bound(&twin.interface.name);
+        pair.syscall_fixture = pair.libc_fixture.clone();
+        for list in [&mut ordinary.ifaddrs, &mut ordinary.links] {
+            let Sample::Value(entries) = list else {
+                unreachable!()
+            };
+            entries[1] = twin.interface.clone().into();
+        }
+        let mut denied = absent.clone();
+        let attempt = BindAttempt {
+            initial: Sample::Value(String::new()),
+            set: Sample::Error(ProbeError::Errno(1)),
+            final_device: Sample::Value(String::new()),
+        };
+        denied.binding = Some(BindMeasurement {
+            libc_fixture: attempt.clone(),
+            libc_ordinary: attempt.clone(),
+            syscall_fixture: attempt.clone(),
+            syscall_ordinary: attempt,
+        });
+        let check = |worker, neutral, end, twin_end, cleanup| {
+            crate::evaluate_twin_native_fixture(
+                &vpn,
+                [&absent, &root, worker, end, cleanup],
+                crate::NativeTwinControl {
+                    spec: &twin,
+                    root_start: &ordinary,
+                    protected: neutral,
+                    root_end: twin_end,
+                    cleanup: &absent,
+                },
+            )
+        };
+        let result = check(&denied, &denied, &root, &ordinary, &absent);
+        assert!(result.bind_request_denied);
+        assert!(!result.binding.complete());
+        assert!(!evaluate(&denied).complete());
+        let mut partial = denied.clone();
+        partial.binding.as_mut().unwrap().syscall_ordinary = bound("lo");
+        let mut timeout = denied.clone();
+        timeout.binding.as_mut().unwrap().libc_fixture.final_device =
+            Sample::Error(ProbeError::Timeout);
+        let mut missing = denied.clone();
+        missing.binding = None;
+        for bad in [&partial, &timeout, &missing] {
+            assert!(!check(bad, &denied, &root, &ordinary, &absent).bind_request_denied);
+            assert!(!check(&denied, bad, &root, &ordinary, &absent).bind_request_denied);
+        }
+        assert!(!check(&denied, &denied, &absent, &ordinary, &absent).bind_request_denied);
+        assert!(!check(&denied, &denied, &root, &absent, &absent).bind_request_denied);
+        assert!(!check(&denied, &denied, &root, &ordinary, &root).bind_request_denied);
+        let mut leak = denied.clone();
+        leak.binding.as_mut().unwrap().syscall_fixture.final_device =
+            Sample::Value(vpn.interface.name.clone());
+        let result = check(&leak, &denied, &root, &ordinary, &absent);
+        assert!(!result.bind_request_denied);
+        assert_eq!(result.binding.leaked, vec![BindActor::Syscall]);
     }
     #[test]
     fn both_actors_require_exact_positive_negative_ordinary_and_readback_controls() {

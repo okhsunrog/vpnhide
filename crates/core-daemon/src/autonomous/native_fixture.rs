@@ -121,6 +121,7 @@ impl UpTun {
 }
 
 pub struct NativeCompletion {
+    pub bind_request_denied: bool,
     pub link_request_denial: Option<vpnhide_diagnostic_model::LinkRequestDenial>,
     pub filesystem: vpnhide_diagnostic_model::ScopedFilesystemResult,
     pub sys_interfaces: vpnhide_diagnostic_model::ScopedSysInterfaceResult,
@@ -355,6 +356,7 @@ impl TunFixture {
         let link_request_denial =
             vpnhide_diagnostic_model::evaluate_link_request_denial(&self.spec, samples, None);
         NativeCompletion {
+            bind_request_denied: result.bind_request_denied,
             link_request_denial,
             filesystem: result.filesystem,
             sys_interfaces: result.sys_interfaces,
@@ -402,6 +404,7 @@ impl TunFixture {
             &cleanup,
         ];
         NativeCompletion {
+            bind_request_denied: false,
             link_request_denial: None,
             filesystem: vpnhide_diagnostic_model::evaluate_filesystem_fixture(
                 &self.spec,

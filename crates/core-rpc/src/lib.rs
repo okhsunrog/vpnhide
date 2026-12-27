@@ -830,6 +830,7 @@ mod tests {
             ] {
                 let run = DiagnosticRun {
                     kernel_filters: None,
+                    bind_request_denied: false,
                     link_request_denial: Some(vpnhide_diagnostic_model::LinkRequestDenial {
                         raw_errno: 13,
                         protected_errno: 13,

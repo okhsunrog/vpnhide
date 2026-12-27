@@ -211,6 +211,10 @@ pub enum DiagnosticOutcome {
 pub struct DiagnosticRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel_filters: Option<crate::KernelFilterResult>,
+    /// Both readers observed EPERM on VPN, twin and loopback with unbound
+    /// socket readback. Older runs contain no evidence of a platform denial.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bind_request_denied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_request_denial: Option<crate::LinkRequestDenial>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -302,6 +306,7 @@ mod tests {
     fn four_native_successes_never_replace_the_supported_contract() {
         let mut run = DiagnosticRun {
             kernel_filters: Some(crate::assessment::tests::twin_evidence()),
+            bind_request_denied: false,
             link_request_denial: None,
             ports: None,
             routes: None,

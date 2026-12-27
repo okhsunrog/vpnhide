@@ -1,5 +1,5 @@
 //! Check preservation of the exact neutral TUN on each measured surface.
-use super::native_pair::{PairedNativeResult, evaluate_root_native_fixture};
+use super::native_pair::{PairedNativeResult, evaluate_with_controls};
 use super::*;
 
 pub struct NativeTwinControl<'a> {
@@ -18,7 +18,6 @@ pub fn evaluate_twin_native_fixture(
     samples: [&NativeMeasurement; 5],
     twin: NativeTwinControl<'_>,
 ) -> PairedNativeResult {
-    let mut result = evaluate_root_native_fixture(spec, samples, None);
     let twin_spec = twin.spec;
     let observations = [twin.root_start, twin.protected, twin.root_end];
     let qualified = twin_spec.valid_twin()
@@ -28,6 +27,24 @@ pub fn evaluate_twin_native_fixture(
         && twin_spec.flags == spec.flags
         && observations.iter().all(|value| value.bounded())
         && cleanup_confirmed(twin_spec, twin.cleanup);
+    // A blanket Android restriction also rejects binding to the ordinary TUN
+    // and loopback. Require both readers, intact readbacks, and real root
+    // bindings to the twin before and after the child observation.
+    let bind_denial = qualified
+        && [samples[2], twin.protected]
+            .iter()
+            .all(|sample| sample.binding.as_ref().is_some_and(BindMeasurement::denied))
+        && [twin.root_start, twin.root_end].iter().all(|sample| {
+            sample.binding.as_ref().is_some_and(|measurement| {
+                BindActor::ALL.into_iter().all(|actor| {
+                    measurement
+                        .actor(actor)
+                        .0
+                        .bound_to(&twin_spec.interface.name)
+                })
+            })
+        });
+    let mut result = evaluate_with_controls(spec, samples, None, bind_denial);
     let kept = |predicate: &dyn Fn(&NativeMeasurement) -> bool| {
         qualified && observations.iter().all(|sample| predicate(sample))
     };

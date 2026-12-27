@@ -3,7 +3,7 @@
 - **Verified** — the test confirmed the expected result with the necessary control observations.
 - **Leak** — the protected test process saw the test signal. Another unfinished check does not cancel that result.
 - **Unverified** — the test did not obtain enough information. A timeout alone does not mean a leak.
-- **Blocked by Android** — the system restricted access. This can prevent a measurement and does not by itself mean your installation is broken.
+- **Blocked by Android** — the system restricts access. The socket check passes when Android consistently denies binding to both test VPN and ordinary interfaces. Other restrictions can leave a check unverified.
 - **Infrastructure failure** — Core could not finish the run. Check the stated reason before retrying.
 - **Cleanup incomplete** — Core cannot confirm that temporary resources have been removed. This can delay a new run.
 - **Outside scope** — the selected backend or enabled features do not cover this

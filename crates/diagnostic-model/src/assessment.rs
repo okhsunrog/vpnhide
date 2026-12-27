@@ -384,6 +384,13 @@ impl DiagnosticRun {
                 &sys.controls,
             );
         }
+        let bind_denied = self.bind_request_denied
+            && context.native.uses_tun_twin()
+            && self.kernel_filters.is_some()
+            && self
+                .binding
+                .as_ref()
+                .is_some_and(|b| b.controls.is_empty() && b.leaked.is_empty());
         if let Some(binding) = &self.binding {
             let expected = |actor: crate::BindActor| {
                 context.expects(
@@ -395,10 +402,11 @@ impl DiagnosticRun {
                 )
             };
             if binding.controls.is_empty()
-                && crate::BindActor::ALL
-                    .into_iter()
-                    .filter(|a| expected(*a))
-                    .all(|a| binding.proven.contains(&a))
+                && (bind_denied
+                    || crate::BindActor::ALL
+                        .into_iter()
+                        .filter(|a| expected(*a))
+                        .all(|a| binding.proven.contains(&a)))
             {
                 proven.insert(RequiredCheck::BindToDevice);
             }
@@ -549,7 +557,8 @@ impl DiagnosticRun {
                     ProcInterfaces => Some(ControlFailure::ProcInterfaceRequestDenied),
                     _ => None,
                 };
-                let android_access_denied = denial.is_some_and(|d| native_controls.contains(&d));
+                let android_access_denied = (check == BindToDevice && bind_denied)
+                    || denial.is_some_and(|d| native_controls.contains(&d));
                 let outcome = if !required.contains(&check) {
                     match exclusion.expect("every excluded check has a reason") {
                         crate::Applicability::OutsideScope { reason } => {
@@ -811,6 +820,7 @@ pub(crate) mod tests {
     fn run(native: ScopedNativeResult) -> DiagnosticRun {
         DiagnosticRun {
             kernel_filters: Some(twin_evidence()),
+            bind_request_denied: false,
             link_request_denial: None,
             ports: None,
             routes: None,
@@ -1266,6 +1276,40 @@ pub(crate) mod tests {
         }
         assert_eq!(assessment.verdict(), DiagnosticVerdict::Unverified);
     }
+    #[test]
+    fn socket_denial_is_a_platform_result_only_with_qualified_twin_evidence() {
+        let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
+        run.record_binding(crate::ScopedBindResult::default());
+        let row = |run: &DiagnosticRun| {
+            run.assessment()
+                .checks
+                .into_iter()
+                .find(|r| r.check == RequiredCheck::BindToDevice)
+                .unwrap()
+        };
+        let legacy = serde_json::to_value(&run).unwrap();
+        assert!(legacy.get("bind_request_denied").is_none());
+        let old: DiagnosticRun = serde_json::from_value(legacy).unwrap();
+        assert!(!row(&old).android_access_denied);
+        assert!(matches!(row(&old).outcome, CheckOutcome::Unverified { .. }));
+        run.bind_request_denied = true;
+        let roundtrip: DiagnosticRun =
+            serde_json::from_value(serde_json::to_value(&run).unwrap()).unwrap();
+        assert!(row(&roundtrip).android_access_denied);
+        assert_eq!(row(&roundtrip).outcome, CheckOutcome::Proven);
+        run.kernel_filters = None;
+        assert!(!row(&run).android_access_denied);
+        assert!(matches!(row(&run).outcome, CheckOutcome::Unverified { .. }));
+        run.kernel_filters = Some(twin_evidence());
+        run.binding
+            .as_mut()
+            .unwrap()
+            .leaked
+            .push(crate::BindActor::Libc);
+        assert_eq!(row(&run).outcome, CheckOutcome::Leaked);
+        assert!(!row(&run).android_access_denied);
+    }
+
     #[test]
     fn independent_bind_controls_preserve_other_proofs_and_direct_actor_leaks() {
         let mut run = run(ScopedNativeResult::Proven {

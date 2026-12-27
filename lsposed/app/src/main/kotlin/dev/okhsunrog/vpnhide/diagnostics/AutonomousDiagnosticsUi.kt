@@ -68,14 +68,8 @@ internal fun AutonomousDiagnosticStatusCard(
             }
             assessment?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(
-                        R.string.autonomous_tally,
-                        it.checks.count { row -> row.outcome == CoreCheckOutcome.Proven },
-                        it.checks.count { row -> row.outcome == CoreCheckOutcome.Leaked },
-                        it.checks.count { row -> row.outcome is CoreCheckOutcome.Unverified },
-                    ),
-                )
+                val counts = it.tally()
+                Text(stringResource(R.string.autonomous_tally, counts.proven, counts.leaked, counts.unverified))
                 if (it.reuseBlockers.contains(CoreReuseBlocker.LOADED_GENERATIONS_INCOMPLETE)) {
                     Text(stringResource(R.string.autonomous_process_coverage), style = MaterialTheme.typography.bodySmall)
                 }
@@ -102,32 +96,7 @@ internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
     for (row in assessment.checks) {
         val androidDenied = row.androidAccessDenied
         val outcome = row.outcome
-        val status =
-            when (outcome) {
-                CoreCheckOutcome.Leaked -> {
-                    R.string.diag_status_leak
-                }
-
-                CoreCheckOutcome.Proven -> {
-                    if (androidDenied) R.string.autonomous_kernel_verified else R.string.autonomous_verified
-                }
-
-                is CoreCheckOutcome.Unverified -> {
-                    if (outcome.reason == CoreUnverifiedReason.AndroidAccessDenied) {
-                        R.string.autonomous_blocked_by_android
-                    } else {
-                        R.string.dashboard_protection_not_verified
-                    }
-                }
-
-                is CoreCheckOutcome.OutsideScope -> {
-                    R.string.autonomous_outside_scope
-                }
-
-                is CoreCheckOutcome.NotApplicable -> {
-                    R.string.autonomous_not_applicable
-                }
-            }
+        val status = row.statusLabel()
         val detail =
             buildList {
                 add(stringResource(status))
@@ -283,7 +252,7 @@ private fun interruptionLabel(failure: CoreDiagnosticFailureKind): Int =
     }
 
 @Suppress("CyclomaticComplexMethod") // The exhaustive table requires a label for every check added to Core.
-private fun diagnosticVectorLabel(check: CoreRequiredCheck): Int =
+internal fun diagnosticVectorLabel(check: CoreRequiredCheck): Int =
     when (check) {
         CoreRequiredCheck.IOCTL_FLAGS -> R.string.autonomous_vector_flags
         CoreRequiredCheck.IOCTL_MTU -> R.string.autonomous_vector_mtu
