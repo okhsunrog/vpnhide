@@ -127,7 +127,27 @@
     <string name="diag_status_leak">Leak</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_modules">Modules</string>
+    <string name="dashboard_hero_protected_title">VPN hidden</string>
+    <string name="dashboard_hero_protected_subtitle">All hiding layers are active</string>
+    <string name="dashboard_hero_attention_title">Needs attention</string>
+    <string name="dashboard_hero_checking_title">Checking…</string>
+    <string name="dashboard_hero_could_not_check_title">Couldn\'t check</string>
+    <string name="dashboard_ready">Ready to use</string>
+    <string name="dashboard_choose_apps">Choose apps in the Hiding tab</string>
+    <string name="dashboard_leak">VPN detected</string>
+    <string name="dashboard_see_checks">Open Checks for details</string>
+    <string name="dashboard_incomplete">Some checks are inconclusive</string>
+    <string name="dashboard_updating">Updating component status…</string>
+    <string name="dashboard_see_setup">Check the component status below</string>
+    <string name="dashboard_ports_problem">Port rules need attention</string>
+    <string name="dashboard_checks">Checks</string>
+    <string name="dashboard_checks_count">%1$d of %2$d</string>
+    <string name="dashboard_active">Active</string>
+    <string name="dashboard_active_auto">Active · Auto</string>
+    <string name="dashboard_what_is_tested">About protection</string>
+    <string name="dashboard_setup_help">Setup guide</string>
+    <string name="dashboard_java">Java</string>
+    <string name="dashboard_core">Core</string>
     <string name="dashboard_load_failed_title">Dashboard data unavailable</string>
     <string name="dashboard_load_failed_message">VPN Hide could not collect the root state needed for this screen. Check your root manager if permission was interrupted, then tap Retry.</string>
     <string name="dashboard_refresh_failed_message">Refresh failed. Showing the previous dashboard data.</string>
@@ -149,7 +169,6 @@
     <string name="dashboard_backend_line">%1$s · %2$s</string>
     <string name="dashboard_not_installed">Not installed</string>
     <string name="dashboard_installed_inactive">Installed, inactive</string>
-    <string name="dashboard_active_targets">Active · %d target(s)</string>
     <string name="dashboard_reboot_needed">Device reboot needed</string>
     <string name="dashboard_protection_not_verified">Not verified</string>
     <string name="retry">Retry</string>

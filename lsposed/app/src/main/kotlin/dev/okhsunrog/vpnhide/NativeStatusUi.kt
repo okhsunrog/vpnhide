@@ -73,7 +73,7 @@ internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
     }
 }
 
-private fun nativeBackendNameResource(id: NativeBackendId): Int =
+internal fun nativeBackendNameResource(id: NativeBackendId): Int =
     when (id) {
         NativeBackendId.Kmod -> R.string.dashboard_backend_kmod
         NativeBackendId.Builtin -> R.string.dashboard_backend_builtin
@@ -81,7 +81,7 @@ private fun nativeBackendNameResource(id: NativeBackendId): Int =
         NativeBackendId.Zygisk -> R.string.dashboard_backend_zygisk
     }
 
-private fun nativeSetupResource(status: Setup?): Int =
+internal fun nativeSetupResource(status: Setup?): Int =
     when (status) {
         null, Setup.UNAVAILABLE -> R.string.native_status_unavailable
         Setup.NO_SELECTION -> R.string.native_status_no_selection

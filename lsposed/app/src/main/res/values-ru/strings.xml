@@ -83,7 +83,27 @@
     <string name="save_native_capacity_refused">Не сохранено: для этого выбора нужно %1$d UID приложений, а Native вмещает не более %2$d. Отключите Native у приложений, у которых в сумме не меньше %3$d UID (в скобках — число UID у приложения): %4$s. Прежние настройки продолжают действовать.</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_modules">Модули</string>
+    <string name="dashboard_hero_protected_title">VPN скрыт</string>
+    <string name="dashboard_hero_protected_subtitle">Все уровни скрытия активны</string>
+    <string name="dashboard_hero_attention_title">Требует внимания</string>
+    <string name="dashboard_hero_checking_title">Проверяем…</string>
+    <string name="dashboard_hero_could_not_check_title">Не удалось проверить</string>
+    <string name="dashboard_ready">Готово к работе</string>
+    <string name="dashboard_choose_apps">Выберите приложения во вкладке «Скрытие»</string>
+    <string name="dashboard_leak">Обнаружена утечка</string>
+    <string name="dashboard_see_checks">Подробнее в результатах проверок</string>
+    <string name="dashboard_incomplete">Не всё проверено</string>
+    <string name="dashboard_updating">Обновляем данные о компонентах…</string>
+    <string name="dashboard_see_setup">Проверьте состояние компонентов ниже</string>
+    <string name="dashboard_ports_problem">Проверьте применение правил портов</string>
+    <string name="dashboard_checks">Проверки</string>
+    <string name="dashboard_checks_count">%1$d из %2$d</string>
+    <string name="dashboard_active">Активен</string>
+    <string name="dashboard_active_auto">Активен · Авто</string>
+    <string name="dashboard_what_is_tested">Сведения о защите</string>
+    <string name="dashboard_setup_help">Справка по настройке</string>
+    <string name="dashboard_java">Java</string>
+    <string name="dashboard_core">Core</string>
     <string name="dashboard_load_failed_title">Данные обзора недоступны</string>
     <string name="dashboard_load_failed_message">VPN Hide не смог получить данные для этого экрана через root. Проверьте менеджер root, если запрос доступа был прерван, затем нажмите «Повторить».</string>
     <string name="dashboard_refresh_failed_message">Обновление не удалось. Показываются предыдущие данные обзора.</string>
@@ -105,7 +125,6 @@
     <string name="dashboard_backend_line">%1$s · %2$s</string>
     <string name="dashboard_not_installed">Не установлен</string>
     <string name="dashboard_installed_inactive">Установлен, неактивен</string>
-    <string name="dashboard_active_targets">Активен · целей: %d</string>
     <string name="dashboard_reboot_needed">Требуется перезагрузка устройства</string>
     <string name="dashboard_protection_not_verified">Не проверено</string>
     <string name="retry">Повторить</string>

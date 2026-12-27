@@ -66,6 +66,12 @@ UI decisions. [1.3.1 layer ranking](https://github.com/okhsunrog/vpnhide/blob/v1
 and [measurement summary](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/MeasurementData.kt#L107-L140)
 are the reference.
 
+**Interim Dashboard, 28 December 2026.** Keep the 1.3.1 shield and summary
+vocabulary. Present Checks, Java and Core together. Keep the active Native
+implementation inside Core and app selection in Hiding. A passing test with
+no user targets shows readiness for setup. Keep the UI provisional until the
+maintainer reviews the release design.
+
 ## Triggers and controls
 
 Run after relevant startup readiness, effective component/feature changes,

@@ -120,7 +120,27 @@
     <string name="diag_status_leak">暴露</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_modules">模块</string>
+    <string name="dashboard_hero_protected_title">VPN 已隐藏</string>
+    <string name="dashboard_hero_protected_subtitle">所有隐藏层均已生效</string>
+    <string name="dashboard_hero_attention_title">需要注意</string>
+    <string name="dashboard_hero_checking_title">正在检查…</string>
+    <string name="dashboard_hero_could_not_check_title">无法检查</string>
+    <string name="dashboard_ready">已就绪</string>
+    <string name="dashboard_choose_apps">请在“隐藏”标签页中选择应用</string>
+    <string name="dashboard_leak">检测到泄漏</string>
+    <string name="dashboard_see_checks">点按“检查”查看详情</string>
+    <string name="dashboard_incomplete">部分检查尚无结论</string>
+    <string name="dashboard_updating">正在更新组件状态…</string>
+    <string name="dashboard_see_setup">请查看下方组件状态</string>
+    <string name="dashboard_ports_problem">请检查端口规则的应用状态</string>
+    <string name="dashboard_checks">检查</string>
+    <string name="dashboard_checks_count">%1$d / %2$d</string>
+    <string name="dashboard_active">已启用</string>
+    <string name="dashboard_active_auto">已启用 · 自动</string>
+    <string name="dashboard_what_is_tested">保护说明</string>
+    <string name="dashboard_setup_help">设置指南</string>
+    <string name="dashboard_java">Java</string>
+    <string name="dashboard_core">Core</string>
     <string name="dashboard_load_failed_title">概览数据不可用</string>
     <string name="dashboard_load_failed_message">VPN Hide 无法获取此界面所需的 Root 状态。若是授权被中断，请检查 Root 管理器后点按“重试”。</string>
     <string name="dashboard_refresh_failed_message">刷新失败。正在显示上一次的概览数据。</string>
@@ -142,7 +162,6 @@
     <string name="dashboard_backend_line">%1$s · %2$s</string>
     <string name="dashboard_not_installed">未安装</string>
     <string name="dashboard_installed_inactive">已安装，未启用</string>
-    <string name="dashboard_active_targets">生效中 · %d 个目标应用</string>
     <string name="dashboard_reboot_needed">需要重启设备</string>
     <string name="dashboard_protection_not_verified">未验证</string>
     <string name="retry">重试</string>

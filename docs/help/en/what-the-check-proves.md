@@ -5,8 +5,10 @@ can see. For example, the test can check that an ordinary interface remains
 visible while the test VPN interface is hidden. You can leave your VPN off
 or keep VPN Hide outside the tunnel.
 
-Opening the app shows the retained result. Select **Retry** to request a new
-run. You do not need to keep this screen open.
+The Dashboard shows the latest result. Tap **Checks** to see individual
+results and **Retry** to request another run. You can close the screen.
+Tap **Java** or **Core** for component details. **Ready to use** means the
+self-test passed and you still need to choose apps in **Hiding**.
 
 ## What evidence proves
 

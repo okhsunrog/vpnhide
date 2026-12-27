@@ -31,6 +31,17 @@ and excluded from the verdict. All expected rows must be `Proven` with at least
 one expected row. Run phase, freshness and cleanup remain separate. A completed
 framework-only subset does not establish full product readiness.
 
+## Dashboard
+
+The summary uses the current assessment and matching component information.
+Its Checks row counts verified results out of applicable checks. Open it for
+the existing details and explicit Retry. Java and Core show separate readiness
+and versions on tap. Core shows its current Native backend. Ports delivery
+problems still surface independently. A complete self-test on a subset does
+not override a missing layer, failed delivery or pending setup.
+When no user target is selected, successful setup prompts the user to choose
+apps in Hiding. VPN Hide's diagnostic target is excluded.
+
 ## Implemented scope and remaining implementation
 
 | Path | Current observations and limitations |

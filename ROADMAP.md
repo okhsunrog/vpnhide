@@ -80,7 +80,7 @@ or E is settled. Keep the 32-bit device experiment deferred.
 | [Diagnostics](#diagnostic-self-test-simplification) | Core owns an autonomous run, typed outcomes and publication. | Finish controls and released coverage comparison. Keep overall readiness separate from individual successes. |
 | [Migration and recovery](docs/rfcs/0009-release-and-compatibility.md#installation-and-migration) | Import adapters, manager handoff and some guarded maintenance flows exist. | Prove complete upgrades, including old Zygisk with Ports. Recover an uncertain manager result without a persistent global Busy. Define reset versus removal. |
 | [Versions and updates](docs/rfcs/0009-release-and-compatibility.md) | Lockstep release scripts, exact RPC equality, APK WorkManager checks latest tag. | Split component updates under one numeric release sequence. Keep both files available, verify signed reuse and either manual upgrade order. |
-| [Setup and UI](docs/product.md) | APK, one public Core ZIP, integrated Ports and offline help. | Test primary setup without reading the forum. Give one action for each actionable problem. Align RU/EN/ZH with delivered behavior. |
+| [Setup and UI](docs/product.md) | APK, one public Core ZIP, integrated Ports and offline help. The interim Dashboard groups Checks, Java and Core. | Review the final design separately. Test primary setup without reading the forum. Give one action for each actionable problem. Align RU/EN/ZH with delivered behavior. |
 
 ## Temporary adapters still to remove
 
@@ -141,7 +141,8 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [x] KPM twin on Linux 6.1 and 6.6 with enabled and disabled filters. The control exposed an IPv6 RTM_GETADDR leak. Corrected the GKI layout and verified 22/22 across five Pixel runs on KPatch-Next.
 - [x] Removed Native RAW from the three kernel backends, Core, the worker protocol and debug exports. Java stimulus phases remain. On Pixel 7 Pro with KPatch-Next, RPC51 pair `0a6c5e46` passed the automatic run and ten consecutive 22/22 runs with filesystem paths enabled. Builtin passed compilation and integration-script tests only.
 - [ ] Qualify Zygisk. Qualify new controls with enabled and deliberately disabled filtering, cleanup and supported reader scope. Complete integrated Builtin qualification separately.
-- [ ] Compare 1.3.1 Java coverage including NOT_VPN, transport info, type lookup, LinkProperties routes and network-view consistency ([368](https://github.com/okhsunrog/vpnhide/issues/368)). Verify equivalents before adding or dropping rows.
+- [x] Compared the 1.3.1 Java hook groups and autonomous self-test. The eight hook groups remain. Current checks do not directly assess NOT_VPN, transport info, `getNetworkForType(TYPE_VPN)` or LinkProperties routes. Network-view consistency is partial ([368](https://github.com/okhsunrog/vpnhide/issues/368)).
+- [ ] Decide which missing 1.3.1 observations belong in the device self-test. Keep individual observations distinct from hook availability.
 - [ ] Narrow invalidation, retain last complete results, expose specific admission failures and check fixture address conflicts. Test Android restriction, controls missing, real leaks, late timeout and ordinary user edits on every consumer.
 
 ## Backend policy implementation boundary

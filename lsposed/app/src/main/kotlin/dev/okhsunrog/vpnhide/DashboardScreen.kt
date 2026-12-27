@@ -14,16 +14,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,12 +32,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.okhsunrog.vpnhide.diagnostics.retryDiagnosticsAndDashboard
 import dev.okhsunrog.vpnhide.maintenance.CoreMaintenanceCard
 import dev.okhsunrog.vpnhide.migration.LegacyImportPrompt
 import dev.okhsunrog.vpnhide.settings.LocalSettingsInteractor
@@ -50,13 +43,6 @@ import dev.okhsunrog.vpnhide.settings.SettingsRepository
 import dev.okhsunrog.vpnhide.ui.components.EnhancedButton
 import dev.okhsunrog.vpnhide.ui.components.EnhancedCard
 import dev.okhsunrog.vpnhide.ui.components.EnhancedOutlinedButton
-import dev.okhsunrog.vpnhide.ui.components.GroupedCard
-import dev.okhsunrog.vpnhide.ui.components.IconBubble
-import dev.okhsunrog.vpnhide.ui.components.MetricContent
-import dev.okhsunrog.vpnhide.ui.components.MetricGrid
-import dev.okhsunrog.vpnhide.ui.components.ModuleHeading
-import dev.okhsunrog.vpnhide.ui.components.SectionHeader
-import dev.okhsunrog.vpnhide.ui.components.container
 import dev.okhsunrog.vpnhide.ui.theme.AppColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -77,10 +63,6 @@ fun DashboardScreen(
     val state = display.state
     val loadError by DashboardCache.error.collectAsStateWithLifecycle()
     val updateInfo by UpdateCheckCache.info.collectAsStateWithLifecycle()
-    // What the user is looking at, classified once from the shared diagnostic
-    // projection (routing knowledge, the run in flight, the latest attempt, the
-    // measurement and its staleness). The hero and the prompt under it are two
-    // wordings of it (heroVisual), never an overlay of flows of different vintages.
     var showChangelog by remember { mutableStateOf(false) }
     var changelogData by remember { mutableStateOf<ChangelogData?>(null) }
     var showContact by remember { mutableStateOf(false) }
@@ -141,16 +123,15 @@ fun DashboardScreen(
                 .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(12.dp))
-        dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticStatusCard(display.diagnostics) {
-            retryDiagnosticsAndDashboard(context, selfNeedsRestart)
-        }
-        Spacer(Modifier.height(12.dp))
-        CoreMaintenanceCard()
-        NativeCoreStatusCard(
-            display.diagnostics.sources.core
-                .nativeStatusSnapshot(),
+        DashboardOverview(
+            display = display,
+            loadFailed = loadError != null,
+            onOpenDiagnostics = onOpenDiagnostics,
         )
         Spacer(Modifier.height(12.dp))
+        CoreMaintenanceCard()
+        DashboardLink(Icons.Default.Info, R.string.dashboard_what_is_tested) { onOpenHelp("what-the-check-proves") }
+        DashboardLink(Icons.AutoMirrored.Filled.HelpOutline, R.string.dashboard_setup_help) { onOpenHelp(null) }
 
         // Pinned status palette — shared by the Protection status banners
         // (NeedsRestart) and the Errors / Warnings issue banners below.
@@ -167,18 +148,13 @@ fun DashboardScreen(
         val infoHeader = StatusColors.neutralHeader()
         val onBannerColor = MaterialTheme.colorScheme.onSurface
 
-        val s = state
         val error = loadError
         if (error != null) {
             DashboardLoadErrorCard(
                 title = stringResource(R.string.dashboard_load_failed_title),
                 message =
                     stringResource(
-                        if (s == null) {
-                            R.string.dashboard_load_failed_message
-                        } else {
-                            R.string.dashboard_refresh_failed_message
-                        },
+                        if (state == null) R.string.dashboard_load_failed_message else R.string.dashboard_refresh_failed_message,
                     ),
                 containerColor = errorBg,
                 titleColor = errorHeader,
@@ -186,44 +162,24 @@ fun DashboardScreen(
                 onRetry = { DashboardCache.refresh(context, selfNeedsRestart) },
             )
             Spacer(Modifier.height(12.dp))
-            if (s == null) {
-                CoreComponentCard(display.core, index = 0, count = 1)
-                return@Column
-            }
         }
-        if (s == null) {
-            CoreComponentCard(display.core, index = 0, count = 1)
-            return@Column
-        }
-        if (!display.diagnostics.rootJoined) {
-            CoreComponentCard(display.core, index = 0, count = 1)
-            Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.autonomous_metadata_pending))
-            EnhancedButton(onClick = { DashboardCache.refresh(context, selfNeedsRestart) }) {
-                Text(stringResource(R.string.retry))
+        if (state == null || !display.diagnostics.rootJoined) {
+            if (error == null && state != null) {
+                Text(stringResource(R.string.autonomous_metadata_pending))
+                EnhancedButton(onClick = { DashboardCache.refresh(context, selfNeedsRestart) }) {
+                    Text(stringResource(R.string.retry))
+                }
             }
             return@Column
         }
-
-        val loadedState = s
-
-        // Messages split by severity. Only errors/warnings affect the hero:
-        // info messages are neutral notes rendered below without changing the
-        // overall "Protected" state or issue count.
-        val errors = loadedState.messages.filter { it.severity == DashboardMessageSeverity.ERROR }
-        val warnings = loadedState.messages.filter { it.severity == DashboardMessageSeverity.WARNING }
-        val infos = loadedState.messages.filter { it.severity == DashboardMessageSeverity.INFO }
-
-        Spacer(Modifier.height(20.dp))
-
-        // Module status cards — one grouped block (byIndex corners).
-        SectionHeader(stringResource(R.string.dashboard_modules))
-        Spacer(Modifier.height(8.dp))
-        // Three components; Ports is a subordinate Core function.
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            JavaBackendCard(loadedState.lsposed, index = 0, count = 2)
-            CoreComponentCard(loadedState.core, index = 1, count = 2)
-        }
+        val errors = state.messages.filter { it.severity == DashboardMessageSeverity.ERROR }
+        val warnings = state.messages.filter { it.severity == DashboardMessageSeverity.WARNING }
+        // The empty selection is already covered by the overview. Keep its
+        // stable reason in the bridge and in exported messages.
+        val infos =
+            state.messages.filter {
+                it.severity == DashboardMessageSeverity.INFO && it.reason != DashboardIssue.NoTargets.toReason()
+            }
         updateInfo?.let { info ->
             Spacer(Modifier.height(8.dp))
             UpdateAvailableCard(info)
@@ -231,7 +187,7 @@ fun DashboardScreen(
 
         // A pre-1.0 config is still on disk and this install already has roles,
         // so the startup importer left the call to the user.
-        val legacyPrompt = loadedState.legacyImport
+        val legacyPrompt = state.legacyImport
         if (legacyPrompt != null && !LocalSettingsState.current.legacyImportDismissed) {
             val interactor = LocalSettingsInteractor.current
             Spacer(Modifier.height(8.dp))
@@ -258,41 +214,32 @@ fun DashboardScreen(
         )
         MessageSection(infos, R.string.dashboard_info, infoHeader, infoBg, onBannerColor, onOpenDiagnostics, onContact, onOpenHelp)
 
-        Spacer(Modifier.height(20.dp))
-        HelpGuideEntry(onClick = { onOpenHelp(null) })
-
         Spacer(Modifier.height(16.dp))
     }
 }
 
-// A quiet, always-present entry into the offline guide's table of contents — the
-// contextual entries on issue banners deep-link into specific articles; this is
-// the general "open the whole guide" affordance.
 @Composable
-private fun HelpGuideEntry(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        color = AppColors.cardContainer,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+private fun DashboardLink(
+    icon: ImageVector,
+    label: Int,
+    onClick: () -> Unit,
+) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Surface(onClick = onClick, color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
             Text(
-                text = stringResource(R.string.help_title),
-                style = MaterialTheme.typography.bodyLarge,
+                text = stringResource(label),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -428,12 +375,7 @@ internal fun DashboardLoadingState(modifier: Modifier = Modifier) {
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LoadingMetric(alpha = alpha, modifier = Modifier.weight(1f))
-                    LoadingMetric(alpha = alpha, modifier = Modifier.weight(1f))
-                }
+                LoadingBlock(alpha = alpha, modifier = Modifier.fillMaxWidth().height(56.dp))
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LoadingMetric(alpha = alpha, modifier = Modifier.weight(1f))
@@ -442,8 +384,6 @@ internal fun DashboardLoadingState(modifier: Modifier = Modifier) {
             }
         }
 
-        Spacer(Modifier.height(20.dp))
-        LoadingSection(alpha = alpha, rows = 3)
         Spacer(Modifier.height(20.dp))
         LoadingSection(alpha = alpha, rows = 2)
         Spacer(Modifier.height(16.dp))
@@ -550,186 +490,6 @@ private fun SectionHeader(
     color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     SharedSectionHeader(text = text, color = color, emphasized = true)
-}
-
-@Composable
-private fun JavaBackendCard(
-    state: LsposedState,
-    index: Int = -1,
-    count: Int = 1,
-) {
-    val name = stringResource(R.string.dashboard_java_backend)
-    val lsposed = stringResource(R.string.dashboard_backend_lsposed)
-    val installedVersion = BuildConfig.VERSION_NAME
-    val (status, accentColor, accentContainerColor) =
-        when (state) {
-            is LsposedState.NotInstalled -> {
-                Triple(
-                    stringResource(R.string.dashboard_not_installed),
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    AppColors.neutralAccentContainer,
-                )
-            }
-
-            is LsposedState.InstalledInactive -> {
-                Triple(
-                    stringResource(R.string.dashboard_installed_inactive),
-                    StatusColors.warningAccent,
-                    StatusColors.warningContainer(),
-                )
-            }
-
-            is LsposedState.NeedsReboot -> {
-                Triple(
-                    stringResource(R.string.dashboard_reboot_needed),
-                    StatusColors.warningAccent,
-                    StatusColors.warningContainer(),
-                )
-            }
-
-            is LsposedState.Active -> {
-                Triple(
-                    stringResource(R.string.dashboard_active_targets, state.targetCount),
-                    StatusColors.successDot,
-                    StatusColors.successContainer(),
-                )
-            }
-        }
-    val base = stringResource(R.string.dashboard_backend_line, lsposed, status)
-    val subtitle =
-        if (state is LsposedState.Active && state.version != null) {
-            base + "\n" + stringResource(R.string.dashboard_running_version, state.version)
-        } else {
-            base
-        }
-    ModuleCardShell(
-        name = name,
-        badgeText = "J",
-        index = index,
-        count = count,
-        version = installedVersion,
-        subtitle = subtitle,
-        accentColor = accentColor,
-        accentContainerColor = accentContainerColor,
-    )
-}
-
-@Composable
-private fun CoreComponentCard(
-    core: CoreDashboardData,
-    index: Int = 2,
-    count: Int = 3,
-) {
-    val ready = core.health == CoreHealth.Ready
-    val failed =
-        core.health in
-            setOf(
-                CoreHealth.Unavailable,
-                CoreHealth.ProtocolMismatch,
-                CoreHealth.PermissionDenied,
-                CoreHealth.StartupFault,
-                CoreHealth.StorageFault,
-            )
-    val subtitle =
-        buildString {
-            append(stringResource(coreHealthResource(core.health)))
-            core.detail?.let { append("\n").append(it) }
-            append("\n").append(stringResource(R.string.dashboard_core_installed, core.installedVersion ?: "—"))
-            append("\n").append(
-                stringResource(
-                    R.string.dashboard_core_ports,
-                    stringResource(R.string.dashboard_ports),
-                    core.portsTargets?.toString() ?: "—",
-                    stringResource(corePortsResource(core.ports)),
-                ),
-            )
-        }
-    ModuleCardShell(
-        name = "VPN Hide Core",
-        badgeText = "C",
-        version = null,
-        subtitle = subtitle,
-        accentColor =
-            when {
-                ready -> StatusColors.successDot
-                failed -> StatusColors.errorDot
-                else -> StatusColors.warningAccent
-            },
-        accentContainerColor =
-            when {
-                ready -> StatusColors.successContainer()
-                failed -> StatusColors.errorContainer()
-                else -> StatusColors.warningContainer()
-            },
-        index = index,
-        count = count,
-    )
-}
-
-@Composable
-private fun ModuleCardShell(
-    name: String,
-    badgeText: String,
-    version: String?,
-    subtitle: String,
-    accentColor: Color,
-    accentContainerColor: Color,
-    index: Int,
-    count: Int,
-) {
-    GroupedCard(
-        index = index,
-        count = count,
-        modifier = Modifier.fillMaxWidth(),
-        color = AppColors.cardContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ModuleBadge(text = badgeText, accentColor = accentColor, containerColor = accentContainerColor)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                ModuleHeading(name, version)
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                modifier =
-                    Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(accentColor),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ModuleBadge(
-    text: String,
-    accentColor: Color,
-    containerColor: Color,
-) {
-    Box(
-        modifier =
-            Modifier
-                .size(42.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(containerColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = accentColor,
-        )
-    }
 }
 
 private const val GITHUB_RELEASES_PAGE = "https://github.com/okhsunrog/vpnhide/releases"

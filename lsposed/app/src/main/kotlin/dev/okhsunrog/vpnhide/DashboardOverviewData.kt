@@ -1,0 +1,66 @@
+package dev.okhsunrog.vpnhide
+
+import androidx.annotation.StringRes
+import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
+import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
+import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
+
+internal enum class DashboardHeadline(
+    @StringRes val title: Int,
+    @StringRes val subtitle: Int,
+) {
+    Hidden(R.string.dashboard_hero_protected_title, R.string.dashboard_hero_protected_subtitle),
+    Ready(R.string.dashboard_ready, R.string.dashboard_choose_apps),
+    Leaked(R.string.dashboard_leak, R.string.dashboard_see_checks),
+    Incomplete(R.string.dashboard_incomplete, R.string.dashboard_see_checks),
+    Running(R.string.dashboard_hero_checking_title, R.string.autonomous_running),
+    Unavailable(R.string.dashboard_hero_could_not_check_title, R.string.dashboard_see_checks),
+    Refreshing(R.string.dashboard_hero_checking_title, R.string.dashboard_updating),
+    NeedsSetup(R.string.dashboard_hero_attention_title, R.string.dashboard_see_setup),
+    Reboot(R.string.dashboard_hero_attention_title, R.string.dashboard_reboot_needed),
+    Ports(R.string.dashboard_hero_attention_title, R.string.dashboard_ports_problem),
+}
+
+/** Do not promote a successful scoped test to overall readiness on its own.
+ * The caller passes only current evidence and joined Java metadata. */
+internal fun dashboardHeadline(
+    measurement: CoreDiagnosticAssessment?,
+    core: CoreDashboardData,
+    java: LsposedState?,
+    native: Setup?,
+    noTargets: Boolean,
+    setupIssue: Boolean,
+): DashboardHeadline =
+    when {
+        measurement?.verdict == CoreDiagnosticVerdict.LEAKED -> DashboardHeadline.Leaked
+
+        core.health == CoreHealth.Connecting -> DashboardHeadline.Refreshing
+
+        core.health != CoreHealth.Ready -> DashboardHeadline.NeedsSetup
+
+        java == null -> DashboardHeadline.Refreshing
+
+        java is LsposedState.NeedsReboot -> DashboardHeadline.Reboot
+
+        java !is LsposedState.Active || !native.readyForDashboard() -> DashboardHeadline.NeedsSetup
+
+        core.ports == CorePortsHealth.Failed ||
+            (core.portsTargets != null && core.portsTargets > 0 && core.ports != CorePortsHealth.Applied) -> DashboardHeadline.Ports
+
+        setupIssue -> DashboardHeadline.NeedsSetup
+
+        measurement?.phase == CoreAssessmentPhase.RUNNING -> DashboardHeadline.Running
+
+        measurement?.phase != CoreAssessmentPhase.FINISHED || measurement.cleanupConfirmed == false -> DashboardHeadline.Unavailable
+
+        measurement.verdict != CoreDiagnosticVerdict.PROVEN -> DashboardHeadline.Incomplete
+
+        noTargets -> DashboardHeadline.Ready
+
+        else -> DashboardHeadline.Hidden
+    }
+
+// A partial hook mask alone is structural detail. A failed feature and
+// observed leaks are surfaced independently, as specified by RFC 0008.
+internal fun Setup?.readyForDashboard(): Boolean = this == Setup.SETUP_READY || this == Setup.PARTIAL_HOOKS

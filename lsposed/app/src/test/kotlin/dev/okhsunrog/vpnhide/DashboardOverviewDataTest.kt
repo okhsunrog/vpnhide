@@ -1,0 +1,66 @@
+package dev.okhsunrog.vpnhide
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
+import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
+import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
+
+class DashboardOverviewDataTest {
+    private val complete =
+        CoreDiagnosticAssessment(
+            CoreAssessmentPhase.FINISHED,
+            emptyList(),
+            CoreDiagnosticVerdict.PROVEN,
+            emptyList(),
+            emptyList(),
+            emptyList(),
+            null,
+            null,
+        )
+    private val ready = CoreDashboardData(CoreHealth.Ready, ports = CorePortsHealth.Disabled, portsTargets = 0)
+
+    private fun status(
+        run: CoreDiagnosticAssessment? = complete,
+        core: CoreDashboardData = ready,
+        java: LsposedState? = LsposedState.Active(null, 1),
+        native: Setup? = Setup.SETUP_READY,
+        empty: Boolean = false,
+        issue: Boolean = false,
+    ) = dashboardHeadline(run, core, java, native, empty, issue)
+
+    @Test fun `only joined active layers with a current complete run can present success`() {
+        assertEquals(DashboardHeadline.Hidden, status())
+        assertEquals(DashboardHeadline.Ready, status(java = LsposedState.Active(null, 0), empty = true))
+        assertEquals(DashboardHeadline.Hidden, status(native = Setup.PARTIAL_HOOKS))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.PARTIAL_HOOKS, issue = true))
+        assertEquals(DashboardHeadline.NeedsSetup, status(java = LsposedState.NotInstalled))
+        assertEquals(DashboardHeadline.Reboot, status(java = LsposedState.NeedsReboot(null)))
+        assertEquals(DashboardHeadline.Refreshing, status(java = null))
+        assertEquals(DashboardHeadline.NeedsSetup, status(core = ready.copy(health = CoreHealth.Stale)))
+        assertEquals(DashboardHeadline.NeedsSetup, status(core = ready.copy(health = CoreHealth.ProtocolMismatch)))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.DELIVERY_FAILED))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.AWAITING_PROCESS_EVIDENCE))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = null))
+    }
+
+    @Test fun `unconfirmed is distinct from leak and historical results never count`() {
+        assertEquals(DashboardHeadline.Unavailable, status(run = null))
+        assertEquals(DashboardHeadline.Unavailable, status(complete.copy(cleanupConfirmed = false)))
+        assertEquals(DashboardHeadline.Running, status(complete.copy(phase = CoreAssessmentPhase.RUNNING)))
+        assertEquals(DashboardHeadline.Incomplete, status(complete.copy(verdict = CoreDiagnosticVerdict.UNVERIFIED)))
+        val interrupted = complete.copy(phase = CoreAssessmentPhase.INFRASTRUCTURE)
+        assertEquals(DashboardHeadline.Unavailable, status(interrupted))
+        assertEquals(
+            DashboardHeadline.Leaked,
+            status(interrupted.copy(verdict = CoreDiagnosticVerdict.LEAKED), empty = true, issue = true),
+        )
+    }
+
+    @Test fun `failed removal and pending delivery remain visible after passing checks`() {
+        assertEquals(DashboardHeadline.Ports, status(core = ready.copy(ports = CorePortsHealth.Failed)))
+        assertEquals(DashboardHeadline.Ports, status(core = ready.copy(portsTargets = 1, ports = CorePortsHealth.Pending)))
+        assertEquals(DashboardHeadline.Hidden, status(core = ready.copy(portsTargets = 1, ports = CorePortsHealth.Applied)))
+    }
+}

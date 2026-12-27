@@ -129,29 +129,3 @@ internal fun MetricGrid(vararg metrics: MetricContent) {
         }
     }
 }
-
-@Composable
-internal fun ModuleHeading(
-    name: String,
-    version: String?,
-) {
-    val titleStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-    if (version == null) {
-        Text(name, style = titleStyle)
-        return
-    }
-    AdaptivePair(
-        firstWidth = unwrappedTextWidth(name, titleStyle),
-        secondWidth = unwrappedTextWidth(version, MaterialTheme.typography.bodySmall),
-        modifier = Modifier.fillMaxWidth(),
-        first = { Text(name, modifier = it, style = titleStyle) },
-        second = {
-            Text(
-                version,
-                modifier = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-    )
-}
