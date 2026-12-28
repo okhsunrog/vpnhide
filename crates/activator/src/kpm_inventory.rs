@@ -113,6 +113,116 @@ pub(crate) fn contains(count: i64, after: i64, list: &[u8]) -> crate::Result<boo
     Ok(names.contains(&crate::KPM_NAME))
 }
 
+// KernelSU Next v3.1/v3.2 use the three-word GET_INFO. The sized request
+// adds UAPI version in v3.3. Neither interface implies SukiSU extensions.
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+mod ksu {
+    use std::io;
+
+    const GET_INFO: u32 = 0x8010_4b02;
+    const GET_INFO_LEGACY: u32 = 0x8000_4b02;
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum Driver {
+        SukiV2,
+        NextWithoutExtensions,
+        Unrecognized,
+    }
+
+    fn valid_tag(tag: [u8; 32]) -> bool {
+        std::ffi::CStr::from_bytes_until_nul(&tag).is_ok_and(|tag| {
+            let name = tag.to_bytes();
+            matches!(name, [b'v', b'0'..=b'9', ..])
+                && name.contains(&b'.')
+                && name.iter().all(u8::is_ascii_graphic)
+        })
+    }
+
+    pub(super) fn identify(
+        mut info: impl FnMut(u32) -> io::Result<[u32; 4]>,
+        extension_abi: impl FnOnce() -> io::Result<u32>,
+        next_tag: impl FnOnce() -> io::Result<[u8; 32]>,
+    ) -> Driver {
+        let details = match info(GET_INFO) {
+            Ok(reply) if reply[3] != 0 => reply,
+            Err(e) if e.raw_os_error() == Some(libc::ENOTTY) => match info(GET_INFO_LEGACY) {
+                Ok(reply) => reply,
+                Err(_) => return Driver::Unrecognized,
+            },
+            _ => return Driver::Unrecognized,
+        };
+        if details[0] == 0 || details[2] == 0 {
+            return Driver::Unrecognized;
+        }
+        match extension_abi() {
+            Ok(2) => Driver::SukiV2,
+            // ENOTTY identifies an unsupported ioctl, not the driver. Also
+            // require Next's separate, read-only GET_VERSION_TAG contract.
+            Err(e) if e.raw_os_error() == Some(libc::ENOTTY) && next_tag().is_ok_and(valid_tag) => {
+                Driver::NextWithoutExtensions
+            }
+            _ => Driver::Unrecognized,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Driver::*, *};
+
+        fn unsupported<T>() -> io::Result<T> {
+            Err(io::Error::from_raw_os_error(libc::ENOTTY))
+        }
+        fn tag() -> io::Result<[u8; 32]> {
+            let mut bytes = [0; 32];
+            bytes[..6].copy_from_slice(b"v3.4.2");
+            Ok(bytes)
+        }
+
+        #[test]
+        fn next_with_legacy_or_sized_info_does_not_require_a_suki_extension() {
+            for uapi in [2, 4, 5, 6, 7] {
+                let info = |request| {
+                    assert_eq!(request, 0x8010_4b02);
+                    Ok([33776, 0x20, 10004, uapi])
+                };
+                assert_eq!(identify(info, unsupported, tag), NextWithoutExtensions);
+            }
+            let legacy = |request| match request {
+                0x8010_4b02 => unsupported(),
+                0x8000_4b02 => Ok([32000, 1, 10004, 0]),
+                _ => panic!("unexpected request"),
+            };
+            assert_eq!(identify(legacy, unsupported, tag), NextWithoutExtensions);
+        }
+
+        #[test]
+        fn missing_evidence_or_an_unknown_extension_keeps_the_ownership_fence() {
+            let info = |_| Ok([33776, 0, 10004, 7]);
+            let no_tag = || panic!("driver tag cannot resolve this result");
+            assert_eq!(identify(info, || Ok(2), no_tag), SukiV2);
+            assert_eq!(identify(info, || Ok(3), no_tag), Unrecognized);
+            for err in [libc::EPERM, libc::EACCES, libc::EINVAL, libc::EIO] {
+                let failed = || Err(io::Error::from_raw_os_error(err));
+                assert_eq!(identify(info, failed, no_tag), Unrecognized);
+                assert_eq!(
+                    identify(
+                        |_| Err(io::Error::from_raw_os_error(err)),
+                        || panic!(),
+                        no_tag
+                    ),
+                    Unrecognized
+                );
+            }
+            assert_eq!(identify(info, unsupported, unsupported), Unrecognized);
+            assert_eq!(identify(info, unsupported, || Ok([0; 32])), Unrecognized);
+            assert_eq!(identify(info, unsupported, || Ok([b'v'; 32])), Unrecognized);
+            for fields in [[0, 0, 1, 7], [20000, 0, 1, 0], [20000, 0, 0, 7]] {
+                assert_eq!(identify(|_| Ok(fields), || panic!(), no_tag), Unrecognized);
+            }
+        }
+    }
+}
+
 #[cfg(all(target_os = "android", target_arch = "aarch64"))]
 mod native {
     use super::{Inventory, contains};
@@ -146,9 +256,9 @@ mod native {
         result_code: u64,
     }
     const EXT: libc::c_int = ((3u32 << 30) | (32 << 16) | (0x4b << 8) | 300) as libc::c_int;
-    fn extension(fd: &OwnedFd, command: &mut Extension) -> Result<()> {
+    fn extension(fd: &OwnedFd, command: &mut Extension) -> std::io::Result<()> {
         if unsafe { libc::ioctl(fd.as_raw_fd(), EXT, command) } < 0 {
-            return Err(std::io::Error::last_os_error().into());
+            return Err(std::io::Error::last_os_error());
         }
         Ok(())
     }
@@ -194,7 +304,9 @@ mod native {
                 &raw mut raw_fd,
             )
         };
-        if rc != 0 || raw_fd < 0 {
+        // Kprobe-based drivers can install the descriptor on syscall return
+        // while Linux still returns EINVAL. Follow ksud's descriptor check.
+        if raw_fd < 0 {
             let error = std::io::Error::last_os_error();
             return if rc < 0 && error.raw_os_error() == Some(libc::EINVAL) {
                 Ok(Inventory::default())
@@ -206,26 +318,45 @@ mod native {
         if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        let mut info = [0u32; 4];
-        if unsafe { libc::ioctl(fd.as_raw_fd(), 0x8010_4b02u32 as libc::c_int, &raw mut info) } < 0
-            || info[0] == 0
-            || info[3] == 0
-        {
-            return Ok(Inventory {
-                driver_unrecognized: true,
-                ..Default::default()
-            });
-        }
-        let mut abi = Extension {
-            id: u32::MAX,
-            op: 5,
-            ..Default::default()
-        };
-        if extension(&fd, &mut abi).is_err() || abi.api_version != 2 {
-            return Ok(Inventory {
-                driver_unrecognized: true,
-                ..Default::default()
-            });
+        use super::ksu::{self, Driver};
+        let driver = ksu::identify(
+            |request| {
+                let mut info = [0u32; 4];
+                // Both GET_INFO variants fit in this buffer.
+                if unsafe { libc::ioctl(fd.as_raw_fd(), request as libc::c_int, &raw mut info) }
+                    != 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(info)
+            },
+            || {
+                let mut probe = Extension {
+                    id: u32::MAX,
+                    op: 5,
+                    ..Default::default()
+                };
+                extension(&fd, &mut probe)?;
+                Ok(probe.api_version)
+            },
+            || {
+                const GET_VERSION_TAG: libc::c_int = 0x8000_4b63u32 as libc::c_int;
+                let mut tag = [0xffu8; 32];
+                if unsafe { libc::ioctl(fd.as_raw_fd(), GET_VERSION_TAG, &raw mut tag) } != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(tag)
+            },
+        );
+        match driver {
+            Driver::NextWithoutExtensions => return Ok(Inventory::default()),
+            Driver::Unrecognized => {
+                return Ok(Inventory {
+                    driver_unrecognized: true,
+                    ..Default::default()
+                });
+            }
+            Driver::SukiV2 => {}
         }
         let mut found = None;
         let mut ended = false;
@@ -253,15 +384,11 @@ mod native {
                         }
                     }
                 }
-                Err(error)
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.raw_os_error() == Some(libc::ENOENT)) =>
-                {
+                Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
                     ended = true;
                     break;
                 }
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
             }
         }
         if !ended {

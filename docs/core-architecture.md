@@ -167,6 +167,15 @@ complete live status, KPM inventory without telemetry, query errors and a
 conflict. A telemetry record owns its backend identity. A reader cannot pair
 one backend's hook mask with another backend's name.
 
+The [KPM inventory](../crates/activator/src/kpm_inventory.rs) probes driver
+interfaces independently. [KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next/blob/5fcb1bab1b4240f76cc6a76b7402d3bcce43f1f6/uapi/supercall.h)
+has sized and legacy GET_INFO layouts. After a valid reply, an unsupported
+[SukiSU extension request](https://github.com/SukiSU-Nova/SukiSU-Nova/blob/48b5e405271caf2d6a0fe9cf5c787090c4f9d67e/uapi/extension.h#L70-L103)
+requires a separate valid Next version tag before ruling out that bridge.
+An unknown ABI, a denied call or incomplete evidence still blocks competing
+activation. A working extension ABI 2 still requires enumeration. The independent
+KPatch-Next and managed runtime observations remain in effect.
+
 A failed policy write leaves the startup decision intact. The direct path
 and the specialized runner pass the original [delivery result](../crates/core-daemon/src/activation.rs)
 to the current recipient. Its attempt can carry a technical message or the
