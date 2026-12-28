@@ -5,10 +5,11 @@ problem, or a recording for a problem that happens while using another app.
 
 ## Snapshot: what is happening now
 
-1. Review the retained Diagnostics result; use **Retry** only if you want a new run.
-2. Open **Debug export** and leave **Verbose logs** enabled for a diagnostic report.
-3. Leave the installed-app list and kernel image off unless requested.
-4. Export, then save or share the ZIP.
+1. Review the last self-test result. Tap **Retry** only if you want a new run.
+2. Tap **Collect debug log**. **Verbose logs** is on by default. Turn it off for a smaller snapshot without logs.
+3. **Installed-app list** starts off each time. With verbose logs enabled, you can include the installed packages, UIDs and profile names for this report only.
+4. Review the suggested kernel and Java attachments. You can change them under **Additional settings**.
+5. Tap **Export**, then save or share the ZIP.
 
 Export reads the retained Core evidence, including incomplete runs and infrastructure
 errors. It works independently of your VPN and split-tunnel settings.
@@ -21,10 +22,9 @@ errors. It works independently of your VPN and split-tunnel settings.
 4. In the report, describe the expected and actual behavior, the target app/version,
    the approximate time of the failure, and whether that app was inside the VPN tunnel.
 
-A debug export temporarily enables logging for its own capture and retains the existing diagnostic evidence.
-It cannot recover detailed logs that were disabled when your target app failed.
-It also clears the kernel log buffer before its capture window;
-a later snapshot is not a replacement for a recording of the failure.
+Verbose export temporarily enables logging during collection. It cannot recover
+details that were never logged. To capture a problem in another app, start
+recording before the problem occurs.
 
 **Debug logging** in **Settings → For developers** is useful when continuous logging
 outside a capture is requested. Enable it before reproducing, and turn it off
@@ -32,10 +32,8 @@ when finished. A capture restores the logging state it found beforehand.
 
 ## Choose what to share
 
-You do not need to read the entire `state.json`. Choose the archive contents in
-the export dialog: leave the full installed-app list and kernel image off unless
-the developer requests them. Keep verbose logs for a diagnostic report; for a
-recording, start just before reproducing the problem and stop when finished.
+Include the full installed-app list only when requested. For a recording,
+stop as soon as you reproduce the problem.
 
 The report includes configuration, module states and diagnostic results. Verbose
 capture adds logs and network/system details. Omitting the full app list does

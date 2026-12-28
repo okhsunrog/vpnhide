@@ -89,6 +89,10 @@
     <string name="debug_export_modal_title">收集诊断</string>
     <string name="debug_export_modal_confirm">导出</string>
     <string name="debug_export_collect_again">重新收集</string>
+    <string name="debug_export_opt_forensics">详细日志</string>
+    <string name="debug_export_opt_forensics_desc">包含系统日志以及内核和网络的详细信息。日志中可能包含软件包名称和个人信息。</string>
+    <string name="debug_export_opt_applist">已安装应用列表</string>
+    <string name="debug_export_opt_applist_desc">包含已安装的软件包、UID 和个人资料名称。仅在开发者要求时启用。即使关闭，报告中仍会列出在 VPN Hide 中配置的应用。</string>
     <string name="debug_export_opt_kernel">内核镜像</string>
     <string name="debug_export_opt_kernel_desc">附带当前的 boot/内核分区。较大，约需一分钟；输出为 .zip。用于启动/内核问题。</string>
     <string name="btn_export_debug_running">正在收集调试信息…</string>

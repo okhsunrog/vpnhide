@@ -13,9 +13,11 @@ object CorePaths {
     const val SOCKET_NAME = "vpnhide-core.sock"
     const val MODULE_DIR = "/data/adb/modules/vpnhide_core"
 
-    /** The socket core serves this app on. Core binds it for the release package in user 0. */
-    fun socket(context: Context): String {
-        val dir = context.applicationInfo.deviceProtectedDataDir ?: context.createDeviceProtectedStorageContext().dataDir.absolutePath
-        return File(dir, SOCKET_NAME).absolutePath
-    }
+    // Core uses the same device-protected app directory for RPC and file exports.
+    private fun dataDirectory(context: Context): File =
+        context.applicationInfo.deviceProtectedDataDir?.let(::File) ?: context.createDeviceProtectedStorageContext().dataDir
+
+    fun socket(context: Context): String = File(dataDirectory(context), SOCKET_NAME).absolutePath
+
+    fun exportDirectory(context: Context): File = File(dataDirectory(context), "vpnhide-core-export")
 }

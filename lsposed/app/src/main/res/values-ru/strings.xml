@@ -344,6 +344,10 @@
     <string name="debug_export_modal_title">Собрать диагностику</string>
     <string name="debug_export_modal_confirm">Экспорт</string>
     <string name="debug_export_collect_again">Собрать заново</string>
+    <string name="debug_export_opt_forensics">Расширенный лог</string>
+    <string name="debug_export_opt_forensics_desc">Добавить системные журналы и подробные сведения о ядре и сети. В логах могут быть названия пакетов и личные данные.</string>
+    <string name="debug_export_opt_applist">Список приложений</string>
+    <string name="debug_export_opt_applist_desc">Добавить установленные пакеты, UID и имена профилей. Включайте только по просьбе разработчика. Приложения, настроенные в VPN Hide, видны в отчёте и без этого списка.</string>
     <string name="debug_export_opt_kernel">Образ ядра</string>
     <string name="debug_export_opt_kernel_desc">Прикладывает активные разделы boot/ядра. Большой, занимает ~минуту; на выходе .zip. Для багов загрузки/ядра.</string>
     <string name="btn_export_debug_running">Собираю отладочную информацию&#8230;</string>

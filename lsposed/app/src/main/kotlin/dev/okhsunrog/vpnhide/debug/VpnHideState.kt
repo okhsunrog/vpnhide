@@ -238,8 +238,15 @@ internal fun VpnHideState.toJson(): String = stateJson.encodeToString(this)
 // request via the agent-bridge listInstalledApps call.
 private val REDACTED_SECTIONS = setOf("pm_packages", "pm_users")
 
-/** Drop user-identifying sections from a dumped section map. */
-internal fun redactSections(sections: Map<String, String>): Map<String, String> = sections - REDACTED_SECTIONS
+/** Only explicit consent for this capture includes installed packages and profiles. */
+internal fun StateContentOptions.exportSections(
+    root: Map<String, String>,
+    shell: Map<String, String> = emptyMap(),
+): Map<String, String> {
+    if (!forensics) return emptyMap()
+    val sections = shell + root
+    return if (appList) sections else sections - REDACTED_SECTIONS
+}
 
 /**
  * Fold one capture into the canonical [VpnHideState]. The module/liveness state is
@@ -328,13 +335,7 @@ internal fun buildVpnHideState(
         // the authoritative root sections; root wins on key collisions. The
         // user-identifying installed-app / profile lists are redacted unless the user
         // explicitly opted in via [StateContentOptions.appList].
-        sections =
-            if (options.forensics) {
-                val merged = shellSnapshot?.sections.orEmpty() + rootSections
-                if (options.appList) merged else redactSections(merged)
-            } else {
-                emptyMap()
-            },
+        sections = options.exportSections(rootSections, shellSnapshot?.sections.orEmpty()),
         dmesg = dmesg,
         logcat = logcat,
         bootLsposedLogcat = bootLsposedLogcat,

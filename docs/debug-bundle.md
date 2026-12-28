@@ -277,9 +277,12 @@ keeps its qualifications rather than borrowing a newer observation's identity.
 
 ## 10. Privacy and content options
 
-`forensics=false` omits raw sections and expensive forensic payloads. `appList`
-only affects forensic `pm_packages`/`pm_users`; defaults are off for lean agent
-reads, while explicit debug-export selection can include them. Redaction removes
+`forensics=false` omits raw sections and expensive forensic payloads. Lean
+agent reads default both options to false. Opening the export sheet enables
+verbose logs and leaves the installed-app list off. Only explicit selection
+with verbose logs includes `pm_packages` and `pm_users`. Disabling verbose logs,
+resetting recommendations or reopening the sheet clears the selection.
+The recording and the agent's kernel export also omit both lists. Redaction removes
 those two sections, not every identifying value: canonical selections, logs,
 Java artifacts and network addresses can still identify the environment. Inspect
 selected attachments before sharing. Core credentials are not app-selected probe

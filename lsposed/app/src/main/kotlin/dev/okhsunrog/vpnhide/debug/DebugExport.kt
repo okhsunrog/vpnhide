@@ -49,7 +49,7 @@ internal data class DiagnosticFileEntry(
 
 /**
  * The single debug-export entry point behind the Diagnostics "Collect" modal. The
- * extended diagnostics and app inventory are always included. The ZIP carries
+ * app inventory requires explicit consent for this export. The ZIP carries
  * lightweight Java evidence; [attachKernelImage] and [attachJavaFiles] control
  * the two optional binary attachments.
  *
@@ -60,20 +60,21 @@ internal data class DiagnosticFileEntry(
 internal suspend fun exportDebug(
     context: Context,
     selfNeedsRestart: Boolean,
+    options: StateContentOptions,
     attachKernelImage: Boolean,
     attachJavaFiles: Boolean = false,
-    exportPlan: String = "Explicit caller selection; extended diagnostics and installed apps included.",
+    exportPlan: String = "Explicit caller selection.",
 ): DebugExportOutcome =
     CanonicalConfigRepository.processScope
         .async(Dispatchers.IO) {
             try {
-                val state = buildDebugState(context, selfNeedsRestart, StateContentOptions(forensics = true, appList = true))
+                val state = buildDebugState(context, selfNeedsRestart, options)
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
                 val attachmentErrors = mutableListOf<String>()
                 val file =
                     collectJavaArtifacts(context, attachJavaFiles).use { collected ->
                         if (collected.entries.isEmpty()) attachmentErrors += collected.status
-                        val java = collected.copy(status = "$exportPlan\n${collected.status}")
+                        val java = collected.copy(status = "$exportPlan\n$options\n${collected.status}")
                         if (attachKernelImage) {
                             // Packaging tens of MB of partition images can fail on its own (a
                             // full /data); it reports that as a missing file, not an exception.

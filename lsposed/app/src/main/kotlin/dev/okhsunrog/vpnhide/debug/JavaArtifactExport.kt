@@ -2,6 +2,7 @@ package dev.okhsunrog.vpnhide.debug
 
 import android.content.Context
 import dev.okhsunrog.vpnhide.core.CoreDiagnostics
+import dev.okhsunrog.vpnhide.core.CorePaths
 import dev.okhsunrog.vpnhide.core.CoreRoot
 import kotlinx.coroutines.CancellationException
 import java.io.File
@@ -31,7 +32,7 @@ internal suspend fun collectJavaArtifacts(
 
             is CoreDiagnostics.Collected -> {
                 val result = reply.results.single()
-                val exportRoot = File(context.applicationInfo.dataDir, "vpnhide-core-export")
+                val exportRoot = CorePaths.exportDirectory(context)
                 val entries =
                     try {
                         javaArtifactEntries(exportRoot, result.artifacts)

@@ -44,6 +44,7 @@ import dev.okhsunrog.vpnhide.StatusColors
 import dev.okhsunrog.vpnhide.core.LogcatAutoStop
 import dev.okhsunrog.vpnhide.debug.DebugExportOutcome
 import dev.okhsunrog.vpnhide.debug.LogcatRecorder
+import dev.okhsunrog.vpnhide.debug.StateContentOptions
 import dev.okhsunrog.vpnhide.debug.exportDebug
 import dev.okhsunrog.vpnhide.generated.IfaceLists
 import dev.okhsunrog.vpnhide.hook.HookLog
@@ -193,6 +194,7 @@ private fun DebugExportSheet(
 
     val snapshot by DiagnosticsCache.snapshot.collectAsStateWithLifecycle()
     val recommendation = exportRecommendation(snapshot)
+    var content by remember { mutableStateOf(StateContentOptions(forensics = true)) }
     var overrides by remember { mutableStateOf(ExportOverrides()) }
     var advanced by remember { mutableStateOf(false) }
     val (optKernelImage, optJavaFiles) = overrides.resolve(recommendation)
@@ -217,6 +219,26 @@ private fun DebugExportSheet(
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(12.dp))
+            ExportToggle(
+                title = stringResource(R.string.debug_export_opt_forensics),
+                description = stringResource(R.string.debug_export_opt_forensics_desc),
+                checked = content.forensics,
+                enabled = !exporting,
+                onCheckedChange = {
+                    content = StateContentOptions(forensics = it)
+                    clearResult()
+                },
+            )
+            ExportToggle(
+                title = stringResource(R.string.debug_export_opt_applist),
+                description = stringResource(R.string.debug_export_opt_applist_desc),
+                checked = content.appList,
+                enabled = content.forensics && !exporting,
+                onCheckedChange = {
+                    content = content.copy(appList = it)
+                    clearResult()
+                },
+            )
             Text(
                 stringResource(R.string.debug_export_kernel_reason, stringResource(exportReasonResource(recommendation.kernelReason))),
                 style = MaterialTheme.typography.bodySmall,
@@ -256,6 +278,7 @@ private fun DebugExportSheet(
                 )
                 TextButton(onClick = {
                     overrides = ExportOverrides()
+                    content = StateContentOptions(forensics = true)
                     clearResult()
                 }, enabled = !exporting) {
                     Text(stringResource(R.string.debug_export_reset))
@@ -267,6 +290,7 @@ private fun DebugExportSheet(
                 selfNeedsRestart?.let { restartState ->
                     val kernel = optKernelImage
                     val java = optJavaFiles
+                    val options = content
                     val plan =
                         "snapshot=${snapshot.revision}; recommended=$recommendation; " +
                             "overrides=$overrides; selected kernel=$kernel java=$java"
@@ -274,7 +298,7 @@ private fun DebugExportSheet(
                     scope.launch {
                         outcome = null
                         try {
-                            outcome = exportDebug(context, restartState, kernel, java, plan)
+                            outcome = exportDebug(context, restartState, options, kernel, java, plan)
                         } finally {
                             exporting = false
                         }

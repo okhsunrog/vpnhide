@@ -3,9 +3,10 @@ package dev.okhsunrog.vpnhide
 import dev.okhsunrog.vpnhide.debug.AppInfo
 import dev.okhsunrog.vpnhide.debug.DeviceInfo
 import dev.okhsunrog.vpnhide.debug.RootShellDiag
+import dev.okhsunrog.vpnhide.debug.StateContentOptions
 import dev.okhsunrog.vpnhide.debug.VpnHideState
+import dev.okhsunrog.vpnhide.debug.exportSections
 import dev.okhsunrog.vpnhide.debug.readPageSizeBytes
-import dev.okhsunrog.vpnhide.debug.redactSections
 import dev.okhsunrog.vpnhide.debug.toJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -88,7 +89,14 @@ class VpnHideStateTest {
                 "pm_users" to "UserInfo{0:Alice:c13} running",
                 "kmod_state" to "vpnhide 1 status",
             )
-        val redacted = redactSections(raw)
+        val options = StateContentOptions(forensics = true)
+        val shell = mapOf("proc_exists" to "0", "pm_users" to "profile", "pm_packages" to "app")
+        val redacted = options.exportSections(raw, shell)
+        assertEquals("1", redacted["proc_exists"])
+        assertEquals(raw, options.copy(appList = true).exportSections(raw, shell))
+        assertTrue(StateContentOptions(appList = true).exportSections(raw).isEmpty())
+        assertTrue(StateContentOptions().exportSections(raw).isEmpty())
+        assertEquals(mapOf("proc_exists" to "0"), options.exportSections(emptyMap(), shell))
         assertTrue("keeps non-identifying sections", redacted.containsKey("proc_exists"))
         assertTrue("keeps kmod_state", redacted.containsKey("kmod_state"))
         assertTrue("drops the installed-app list", !redacted.containsKey("pm_packages"))
