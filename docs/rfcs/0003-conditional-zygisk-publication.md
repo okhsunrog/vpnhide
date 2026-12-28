@@ -1,4 +1,4 @@
-> **15 December 2026 · scope amendment.** Read [0007](0007-native-lifecycle.md#zygisk-packaging-experiment) first. The installed layout is open. Keep explicit choice and ownership safeguards. Earlier approvals and pauses below describe their original dates.
+> **28 December 2026 · scope amendment.** [0007](0007-native-lifecycle.md#zygisk-packaging-experiment) selects one Core module with a conditional directory. Keep explicit choice and ownership safeguards. Earlier approvals and pauses below describe their original dates.
 > See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
 
 ---

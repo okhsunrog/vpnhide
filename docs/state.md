@@ -120,8 +120,9 @@ Installer/recovery shims are not runtime activators. See
 Core can stage `modules_update/vpnhide_zygisk_runtime` and verify
 `modules/vpnhide_zygisk_runtime` after promotion. This separate entry is
 managed by Core under [current lifecycle rules](core-module-lifecycle.md).
-The [long-term packaging decision](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
-is open. Never infer hook activity from either directory alone.
+The [chosen replacement](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
+uses a conditional directory inside Core. Never infer hook activity from
+either directory alone.
 
 The in-tree (`CONFIG_VPNHIDE=y`) backend has no module: core adopts it when
 `/proc/vpnhide_ctl` reports backend `0x4`.

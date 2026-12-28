@@ -220,7 +220,8 @@ metadata may remain; an empty regular `update` marker is inert staging metadata.
 A verified image retains this layout requirement on subsequent unchanged-image
 checks, while historical source inspection remains available for migration.
 New signed replacements must have no main-Core autoload directory; old-source
-mirror files remain fenced for migration. See the [packaging experiment](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) for the open layout choice. Missing-Core bootstrap remains separate.
+mirror files remain fenced for migration. The [conditional directory](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
+needs a matching change to installed-image validation. Missing-Core bootstrap remains separate.
 
 New GKI payload admission also checks the exact ELF's normal module-version
 records: `module_layout` and every imported symbol must have a CRC. Trusted

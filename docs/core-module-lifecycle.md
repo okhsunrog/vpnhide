@@ -1,6 +1,6 @@
 # Core module lifecycle
 
-> Current implementation. [0007](rfcs/0007-native-lifecycle.md) revises selection and reopens the installed Zygisk layout. [0009](rfcs/0009-release-and-compatibility.md) defines the upgrade goals.
+> Current implementation. [0007](rfcs/0007-native-lifecycle.md) revises selection and chooses a conditional Zygisk directory for the replacement. [0009](rfcs/0009-release-and-compatibility.md) defines the upgrade goals.
 
 Users install the full universal `vpnhide-core.zip` with a compatible APK. The
 Magisk-format main module is `vpnhide_core`; Core owns selection, policy and effects.

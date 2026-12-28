@@ -3,8 +3,9 @@
 **Decision · 15 December 2026.** Replaces selection and transition policy in
 [0001](0001-automatic-gki-kmi-selection.md), [0003](0003-conditional-zygisk-publication.md)
 and [0005](0005-unified-backend-lifecycle-policy.md) where they conflict. Keep
-artifact, ownership, explicit consent and recovery safeguards. This document
-does not qualify an installer or select a Zygisk packaging design.
+artifact, ownership, explicit consent and recovery safeguards. The
+[28 December decision](#zygisk-packaging-experiment) selects the layout.
+Installer qualification remains separate.
 
 ## One Native family
 
@@ -104,12 +105,41 @@ separately. Do not assume deleting an installed file unloads running code.
 
 ## Zygisk packaging experiment
 
-**Open.** One downloadable ZIP and one entry in a root manager are different
-requirements. Compare the following on supported manager/provider combinations.
+**Decision · 28 December 2026.** Use B, one installed `vpnhide_core`
+module with a conditional top-level `zygisk/` directory. The distributed
+ZIP keeps the ABI libraries in `payloads/zygisk/`. Fresh Auto and kernel
+choices leave them there. Only an explicit, informed Native Zygisk choice
+publishes the verified libraries where the provider discovers them.
+Leaving Zygisk withdraws that directory. Neither switch should require a
+ZIP install or a second entry in the root manager.
+
+Changing families takes a reboot. Show the choice prepared for the next
+boot separately from the running backend. A provider can keep using
+libraries after their directory disappears. Preserve the current owner's
+policy until the boot boundary. Activation on the next boot still needs
+fresh evidence. A directory or a previous boot's grant cannot supply it.
+
+The current production path still stages a managed runtime (D). Replace
+it together with its install and update consumers once the combined
+module can preserve a working selection across upgrades and recover an
+interrupted transition. Keep manager-owned updates separate from ordinary
+backend selection.
+
+**Prerequisite decision · 28 December 2026.** Full operation requires a
+working Zygisk provider for the supported Java setup, including when the
+Native backend runs in the kernel. Losing Core RPC when Magisk skips a
+module containing `zygisk/` is an accepted limitation until the user
+restores a provider and reboots. Do not introduce a second service just to
+keep Core available in that case. An external provider can work with
+Magisk's built-in toggle off. A failed RPC alone cannot identify the cause.
+This prerequisite does not grant consent to load VPN Hide's own Native
+Zygisk backend. See the [device comparison](../archive/2026-12-28-zygisk-layout-comparison.md).
+
+The comparison considered these layouts.
 
 | Alternative | Value | Risk to measure |
 |---|---|---|
-| B · one installed module with conditional contents | One version and one update/removal path | Core service startup, disablement, recovery and upgrade when the provider changes |
+| B · one installed module with conditional contents (chosen) | One version and one update/removal path | Core service startup, disablement, recovery and upgrade when the provider changes |
 | D · Core builds and stages a managed runtime locally (current code) | Core can remain independent of provider startup | Second manager entry and interrupted paired operations |
 | E · CI packages a nested runtime ZIP | Same public download and possible manual recovery from the app | Pair compatibility, installation and recovery still require verification |
 
@@ -127,8 +157,8 @@ Use a harmless service probe first. Compare Magisk with the built-in provider,
 Magisk with each external provider separately, KernelSU Next with an external
 provider, and a Core-only control. Include APatch where supported. Record actual
 versions, service launch count, RPC readiness, settings retention, update, user
-disablement and return to another family. Prefer the simplest design that
-preserves the agreed behavior. None of these trials is implied by a design vote.
+disablement and return to another family. Keep qualification specific to
+each tested combination.
 
 ## ABI and compatibility
 

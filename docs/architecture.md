@@ -30,8 +30,9 @@ flowchart TD
 | LSPosed | Independent Java policy read in system_server. No blocking RPC on framework calls | [storage](storage.md), [hook boundary](../lsposed/AGENTS.md) |
 
 A single public Core ZIP contains alternatives. One installed implementation owns
-Native at a time. The number of root-manager entries when using Zygisk is still
-an [open design choice](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment).
+Native at a time. [RFC0007](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
+selects one installed Core entry with a conditional `zygisk/` directory.
+The current implementation still stages a separate managed runtime.
 
 ## Four questions for every screen
 

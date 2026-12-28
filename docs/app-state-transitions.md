@@ -61,5 +61,6 @@ contracts and enabled features, not the installed mask or successful observers.
 Test cold Core readiness, competing root snapshot admission, reconnect and explicit
 Retry on the final code. Normal ordering must not create
 `core root snapshot probe exit=-1`; an actual failure must remain visible.
-The [Zygisk packaging experiment](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) remains open.
+The [chosen Zygisk layout](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
+still needs integration. Keep a pending family switch distinct from applied policy.
 Do not infer a new reboot/prompt/staging policy from these state rules.
