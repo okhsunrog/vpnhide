@@ -406,12 +406,20 @@ LSPosed modules when validating the new APK.
 
 ### Rust 1.99.1 Android Clippy TLS validation
 
-The local NixOS compiler reported `missing_const_for_thread_local` against
-explicitly const TLS initializers. The official cloud rustup toolchain
-`58cf8f9c35b355199727627d07ae34a4e2846d67` does not reproduce it: the scoped
-expectations become unfulfilled. They have been removed after strict ARM64/ARMv7
-checks passed without an exemption. Keep the explicit const initializers and
-warnings-as-errors; do not suppress unfulfilled expectations across environments.
+On Rust 1.99.1 (`58cf8f9c35b355199727627d07ae34a4e2846d67`), the Android
+`missing_const_for_thread_local` diagnostic depends on whether Clippy can read
+`rust-src` in the sysroot. A minimal reproducer is
+`std::thread_local! { pub static FLAG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }`.
+On both ARM targets, the same compiler and standard libraries warned on this
+initializer with the source component present and passed without it. A
+non-const control warned in both configurations. The GNU host target accepted
+the const initializer.
+
+For CI parity use the repository's minimal rustup profile with Clippy and
+the required Android targets. An additional development component such as
+`rust-src` can account for a local-only failure. Keep the explicit const
+initializer and warnings-as-errors. A lint expectation here fails as
+unfulfilled on the minimal toolchain.
 
 ## Shared host tooling
 
