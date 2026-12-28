@@ -321,7 +321,7 @@
     <string name="dashboard_issue_selinux_permissive">SELinux 处于宽容（Permissive）模式。VPN Hide 依赖内核拦截的六个检测向量（RTM_GETROUTE、/proc/net/{tcp,udp,dev,fib_trie}、/sys/class/net）此时选定应用都能访问到。请执行 `setenforce 1`，并排查是什么把它关掉了。</string>
     <string name="dashboard_issue_self_multi_profile">VPN Hide 装在了 %1$d 个用户资料里。真正起作用的是主资料里的那个——LSPosed 挂钩 system_server，而它只在主资料中运行，那里的选择器已经能看到所有资料的应用，并对它们统一过滤。次要资料里的额外副本是多余的，还会互相争抢对共享配置的写入。请从工作资料 / 分身空间 / 其他次要资料中卸载。</string>
     <string name="dashboard_issue_lsposed_not_installed">未检测到 LSPosed 提供程序/Vector。请安装它，并为“系统框架”启用 VPN Hide 模块。</string>
-    <string name="dashboard_issue_reboot">LSPosed 配置正确，但它的钩子还没生效。请重启设备来启用它们。</string>
+    <string name="dashboard_issue_reboot">Java 钩子尚未生效。配置 LSPosed 或 Vector 后请重启设备。如果已经重启，请检查框架所需的 Zygisk 提供程序是否已启用。</string>
     <string name="dashboard_issue_lsposed_config_unreadable">无法读取 LSPosed/Vector 配置。请重新打开 LSPosed/Vector，确认其中已启用 VPN Hide，然后重新打开 VPN Hide。</string>
     <string name="dashboard_issue_lsposed_not_enabled">VPN Hide 已在 LSPosed/Vector 中，但模块被禁用了。请在 LSPosed/Vector 中启用 VPN Hide，并把“系统框架”保留在作用域内。</string>
     <string name="dashboard_issue_lsposed_no_system_scope">VPN Hide 已在 LSPosed/Vector 中启用，但作用域里缺少“系统框架”。请在 LSPosed/Vector 中把“系统框架”加入 VPN Hide 的作用域。</string>
