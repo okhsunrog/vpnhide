@@ -37,7 +37,11 @@ fn main() {
         ["module", "install", path] => {
             assert_eq!(env::var("BOOTMODE").unwrap(), "true");
             assert!(env::var("VP_HIDE_FORGED").is_err());
-            let input = fs::read(path).unwrap();
+            // KernelSU Next resolves the path before opening the archive and
+            // passes the resolved name to the installer. read(fd) alone misses
+            // a failure for every anonymous projection or withdrawal archive.
+            let resolved = fs::canonicalize(path).unwrap();
+            let input = fs::read(&resolved).unwrap();
             fs::write(adb.join("observed-package"), &input).unwrap();
             let count = fs::read_to_string(adb.join("dispatch-count"))
                 .unwrap_or_default()
@@ -55,6 +59,11 @@ fn main() {
                 }
             }
             if mode == "none" {
+                return;
+            }
+            if mode == "swap-input" {
+                fs::remove_file(&resolved).unwrap();
+                fs::write(&resolved, b"replaced by installer").unwrap();
                 return;
             }
             if mode == "delay" {

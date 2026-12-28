@@ -153,9 +153,10 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 and manager safeguards remain necessary until their replacements are verified.
 Reproduced `ManagerOutcomeUnknown` followed by `Busy` on the test Pixel.
 Verified recovery after a reboot with both runtime destinations absent.
-The original manager failure is unresolved. Capture a bounded non-secret cause, reconcile actual
-installation state and check that advertised recovery actions work. This is
-separate from the Magisk provider experiment.
+KernelSU Next 3.4.2 rejected an anonymous ZIP during path resolution on
+Android ARM64 QEMU. Verify the [private ZIP handoff](docs/core-maintenance.md#manager-readable-zygisk-zip)
+for installation, update and withdrawal, including the actual module contents
+and recovery options. Keep Magisk provider trials separate.
 
 ## Open experiments
 

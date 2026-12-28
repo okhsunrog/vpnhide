@@ -8,7 +8,7 @@ use std::{
     os::{
         fd::AsRawFd,
         unix::{
-            fs::{MetadataExt, OpenOptionsExt},
+            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
             process::CommandExt,
         },
     },
@@ -314,6 +314,82 @@ impl Manager {
     /// Caller must persist dispatch intent first. Even an IO error may follow
     /// a started child and must be treated as uncertain by that durable owner.
     pub fn stage(&self, package: &File) -> io::Result<vpnhide_bounded_process::CapturedCommand> {
+        let result = self.stage_package(package);
+        // Installer output can contain private paths and arbitrary module text.
+        let kind = self.identity.kind;
+        match &result {
+            Ok(r) if r.timed_out || r.truncated || !r.output.status.success() => eprintln!(
+                "core: {kind:?} install {} timeout={} truncated={}",
+                r.output.status, r.timed_out, r.truncated
+            ),
+            Err(error) => eprintln!("core: {kind:?} install I/O failure {:?}", error.kind()),
+            _ => {}
+        }
+        result
+    }
+
+    fn stage_package(
+        &self,
+        package: &File,
+    ) -> io::Result<vpnhide_bounded_process::CapturedCommand> {
+        let meta = package.metadata()?;
+        if meta.nlink() != 0 {
+            // The authenticated Core archive already lives in private storage.
+            return self.dispatch(package);
+        }
+        // KernelSU Next canonicalizes the ZIP name before opening it. A sealed
+        // memfd can be read through procfs, but has no resolvable filesystem name.
+        // Expose a private, read-only copy only for the duration of this call.
+        let len = meta.len();
+        if !meta.is_file() || len == 0 || len > crate::payloads::MAX_BUNDLE_BYTES {
+            return Err(invalid());
+        }
+        let parent = self
+            .root
+            .join(crate::service::PERSIST_DIR.trim_start_matches('/'));
+        let dir = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(parent)?;
+        let info = dir.metadata()?;
+        if info.uid() != self.uid || info.mode() & 0o077 != 0 {
+            return Err(invalid());
+        }
+        let mut copy = tempfile::Builder::new()
+            .prefix("installer-")
+            .suffix(".zip")
+            .permissions(std::fs::Permissions::from_mode(0o400))
+            .tempfile_in(format!("/proc/self/fd/{}", dir.as_raw_fd()))?;
+        // A new file description leaves the retained archive cursor untouched.
+        let source = format!("/proc/self/fd/{}", package.as_raw_fd());
+        if io::copy(&mut File::open(&source)?.take(len + 1), &mut copy)? != len {
+            return Err(invalid());
+        }
+        let path = copy.into_temp_path();
+        let inspect = || {
+            let reader = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+                .open(&path)?;
+            let image = read_file(&reader, self.uid, len, Instant::now() + QUERY_LIMIT)?;
+            Ok::<_, io::Error>((reader, image))
+        };
+        let (reader, before) = inspect()?;
+        if before.identity.bytes != len || before.mode & 0o777 != 0o400 {
+            return Err(invalid());
+        }
+        before
+            .identity
+            .verify(File::open(source)?)
+            .map_err(|_| invalid())?;
+        let result = self.dispatch(&reader)?;
+        if inspect()?.1 != before {
+            return Err(invalid());
+        }
+        Ok(result)
+    }
+
+    fn dispatch(&self, package: &File) -> io::Result<vpnhide_bounded_process::CapturedCommand> {
         let path = format!("/proc/{}/fd/{}", std::process::id(), package.as_raw_fd());
         let args = match self.identity.kind {
             ManagerKind::KernelSu | ManagerKind::APatch => vec!["module", "install", path.as_str()],

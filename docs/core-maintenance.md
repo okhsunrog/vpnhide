@@ -172,6 +172,23 @@ effective metamodule installer selection. These source observations are inputs
 to the bounded adapter implementation, not device/fork qualification or proof
 that an exit code confirms a staged/running replacement.
 
+### Manager-readable Zygisk ZIP
+
+[KernelSU Next 3.4.2](https://github.com/KernelSU-Next/KernelSU-Next/blob/v3.4.2/userspace/ksud/src/module.rs#L641-L646)
+resolves the ZIP to a filesystem path before reading its module metadata.
+An anonymous sealed archive is readable through its open descriptor but
+fails this lookup. For installation, paired updates and withdrawal, the
+[manager adapter](../crates/core-daemon/src/maintenance/manager.rs) keeps
+the sealed bytes and creates a temporary read-only ZIP under Core's private
+directory. It verifies the copy against the original, hands the manager a
+pinned descriptor, then checks file identity and content again. The temporary
+name is removed on return. A process killed during dispatch may leave an inert
+ZIP. It never authorizes a retry. Named authenticated Core packages already
+have a private path.
+
+An unsuccessful manager call leaves the operation uncertain. Record only
+exit status, timeout, output truncation or an I/O error category. Never infer
+success from output. Verify both manager destinations on the recovery path.
 
 The shared Rust host tooling now forms descriptor schema2 from the exact final
 package bytes and typed compatibility constants. It includes service, sepolicy

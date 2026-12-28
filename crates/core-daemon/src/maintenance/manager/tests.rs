@@ -30,6 +30,9 @@ fn binary() -> &'static Path {
         .1
 }
 pub(crate) fn install(root: &Path) -> Manager {
+    let private = root.join(crate::service::PERSIST_DIR.trim_start_matches('/'));
+    fs::create_dir_all(&private).unwrap();
+    fs::set_permissions(private, fs::Permissions::from_mode(0o700)).unwrap();
     fs::create_dir_all(root.join("data/adb/modules/vpnhide_core")).unwrap();
     fs::write(
         root.join("data/adb/modules/vpnhide_core/module.prop"),
@@ -78,6 +81,33 @@ fn real_manager_reads_retained_package_fd_and_exit_zero_is_only_dispatch_evidenc
         fs::read_to_string(root.path().join("data/adb/dispatch-count")).unwrap(),
         "1"
     );
+}
+#[test]
+fn named_installer_copy_is_temporary_and_replacement_fails_closed() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = install(root.path());
+    let input = tempfile::tempfile_in(root.path()).unwrap();
+    use std::os::unix::fs::FileExt;
+    input.write_all_at(b"byte-exact zip", 0).unwrap();
+    let sealed = crate::payloads::frozen::FrozenPayload::copy(&input).unwrap();
+    let dir = root.path().join("data/adb");
+    fs::write(dir.join("mode"), "swap-input").unwrap();
+    assert!(manager.stage(sealed.file()).is_err());
+    assert_eq!(
+        fs::read(dir.join("observed-package")).unwrap(),
+        b"byte-exact zip"
+    );
+    assert_eq!(fs::read_to_string(dir.join("dispatch-count")).unwrap(), "1");
+    let mut bytes = [0; 14];
+    sealed.file().read_exact_at(&mut bytes, 0).unwrap();
+    assert_eq!(&bytes, b"byte-exact zip");
+    let private = root
+        .path()
+        .join(crate::service::PERSIST_DIR.trim_start_matches('/'));
+    assert_eq!(fs::read_dir(&private).unwrap().count(), 0);
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(manager.stage(sealed.file()).is_err());
+    assert_eq!(fs::read_to_string(dir.join("dispatch-count")).unwrap(), "1");
 }
 #[test]
 fn swapped_executable_and_new_custom_installer_invalidate_preparation() {
