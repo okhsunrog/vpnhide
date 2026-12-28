@@ -151,6 +151,7 @@ pub(crate) struct PreparedSwitch {
     directory: File,
     running: File,
     uid: u32,
+    enable: bool,
     _legacy: Option<legacy::PreparedLegacyAdoption>,
 }
 
@@ -166,15 +167,17 @@ impl PreparedSwitch {
     ) -> io::Result<Self> {
         let dir = directory(&paths.source())?;
         let before = ImageFence::inspect(&paths.source(), None, Abi::Arm64, uid)?;
-        if before.published() == enable {
+        let adoption =
+            legacy::PreparedLegacyAdoption::capture_for(&paths.root, uid, |inventory| {
+                inventory.standalone().is_some()
+            })?;
+        if before.published() && (enable || adoption.is_some()) {
             return Err(invalid());
         }
         absent(&pinned(&dir).join(TEMP))?;
-        if !enable {
+        if before.published() {
             check_directory(&directory(&pinned(&dir).join(LIVE))?, uid)?;
-        }
-        let adoption = legacy::PreparedLegacyAdoption::capture(&paths.root, uid)?;
-        if !enable && adoption.is_some() {
+        } else if !enable && adoption.is_none() {
             return Err(invalid());
         }
         let pending = PendingSwitch {
@@ -191,6 +194,7 @@ impl PreparedSwitch {
             directory: dir,
             running,
             uid,
+            enable,
             _legacy: adoption,
         };
         prepared.require_fresh()?;
@@ -230,10 +234,13 @@ impl PreparedSwitch {
         self.paths.source()
     }
     pub fn apply(&self, journal: &mut crate::journal::Journal) -> io::Result<()> {
-        let result = change(&self.directory, self.uid, !self.withdrawing(), || {
-            self.require_fresh()
-        });
-        if let Err(e) = result {
+        // A kernel destination from a standalone install has no Core discovery
+        // directory to withdraw. The durable choice authorizes retirement only.
+        if (self.enable || self.withdrawing())
+            && let Err(e) = change(&self.directory, self.uid, self.enable, || {
+                self.require_fresh()
+            })
+        {
             crate::alog::info(&format!("Zygisk directory change failed: {e}"));
         }
         crate::recovery::maybe_crash_for_test("backend-choice-directory");
@@ -247,17 +254,31 @@ impl PreparedSwitch {
 
 impl PendingSwitch {
     pub(crate) fn valid(&self, request: &BackendChoiceRequest) -> bool {
+        let publishing = request.choice.preference() == BackendPreference::Zygisk;
+        let valid_change = if self.legacy.modules.is_empty() {
+            self.before.published() != publishing
+        } else {
+            !self.before.published()
+                && (self.legacy.standalone().is_some()
+                    || (publishing && legacy::valid_inventory(&self.legacy)))
+        };
         work::valid_boot(&self.boot_id)
-            && self.before.published() != (request.choice.preference() == BackendPreference::Zygisk)
+            && valid_change
             && self
                 .before
                 .files
                 .get("payloads/manifest.json")
                 .is_some_and(|m| self.before.valid_source(&m.identity.sha256))
-            && (self.legacy.modules.is_empty()
-                || (!self.before.published() && legacy::valid_inventory(&self.legacy)))
     }
-    pub(crate) fn observe(&self, root: &Path, uid: u32) -> io::Result<PhaseOutcome> {
+    pub(crate) fn observe(
+        &self,
+        root: &Path,
+        uid: u32,
+        request: &BackendChoiceRequest,
+    ) -> io::Result<PhaseOutcome> {
+        if !self.valid(request) {
+            return Err(invalid());
+        }
         let path = root.join("data/adb/modules/vpnhide_core");
         let dir = directory(&path)?;
         require_recipient(&dir, uid)?;
@@ -269,12 +290,15 @@ impl PendingSwitch {
             check_directory(&directory(&pinned(&dir).join(LIVE))?, uid)?;
         }
         cleanup(&dir, uid)?;
-        if after.published() == self.before.published() {
+        if after.published() != (request.choice.preference() == BackendPreference::Zygisk) {
             return if after == self.before {
                 Ok(PhaseOutcome::FailedKnown)
             } else {
                 Err(invalid())
             };
+        }
+        if after.published() == self.before.published() && after != self.before {
+            return Err(invalid());
         }
         if !self.legacy.modules.is_empty() && !self.legacy.retirement_observed_owned(root, uid)? {
             self.legacy.retire_owned(root, uid)?;

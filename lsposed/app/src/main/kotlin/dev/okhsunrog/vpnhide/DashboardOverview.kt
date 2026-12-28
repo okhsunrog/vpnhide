@@ -73,8 +73,8 @@ internal fun DashboardOverview(
     val coreStatus =
         when {
             core.health != CoreHealth.Ready -> coreHealthResource(core.health)
-            !coreActive -> nativeSetupResource(current?.setup)
             choice?.stage == CoreBackendChoiceStage.PENDING_RESTART -> R.string.backend_choice_pending
+            !coreActive -> nativeSetupResource(current?.setup)
             choice?.desired == CoreBackendPreference.AUTO -> R.string.dashboard_active_auto
             else -> R.string.dashboard_active
         }

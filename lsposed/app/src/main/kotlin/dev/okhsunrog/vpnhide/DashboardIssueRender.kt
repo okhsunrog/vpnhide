@@ -197,6 +197,10 @@ private fun DashboardIssue.Environment.environmentMessage(res: Resources): Dashb
             warn(res.getString(R.string.dashboard_issue_self_multi_profile, profileCount), helpArticle = HelpArticle.WORK_PROFILES)
         }
 
+        DashboardIssue.StandaloneMigrationRequired -> {
+            err(res.getString(R.string.standalone_migration_required), helpArticle = HelpArticle.UPDATING)
+        }
+
         is DashboardIssue.ObsoleteModulesInstalled -> {
             err(
                 res.getString(R.string.dashboard_issue_obsolete_modules, moduleIds.joinToString(", ")),

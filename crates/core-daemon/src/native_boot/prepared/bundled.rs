@@ -201,7 +201,6 @@ pub(crate) fn preview_projection_adoption_choice(
     {
         return Err("legacy adoption namespace changed".into());
     }
-    legacy.require_unchanged(root).map_err(|e| e.to_string())?;
     preview_choice_kind(env, config, packages, true, Some((root, legacy)))
 }
 fn preview_choice_kind(
@@ -223,14 +222,25 @@ fn preview_choice_kind(
         .map_err(|e| e.to_string())?;
     let probe = probe_kpm(env.kpm_lock.as_deref());
     let mut facts = gather(env, probe.fact);
-    if let Some((root, legacy)) = legacy {
+    let (mut capabilities, support) = observe_support(env, &facts, probe.client.as_ref(), &catalog);
+    let ownership = if let Some((root, legacy)) = legacy {
+        // Model the next boot only. The actual scan must still refuse to
+        // load beside an old module until the manager has retired it.
+        use crate::maintenance::legacy_modules::Standalone;
         legacy.require_unchanged(root).map_err(|e| e.to_string())?;
+        let known = legacy
+            .standalone()
+            .ok_or("ambiguous standalone installation")?;
+        if managed_projection_may_exist(env) || !facts.staged.is_empty() {
+            return Err("pending or independent runtime".into());
+        }
         facts
             .installed
-            .retain(|backend| *backend != NativeBackend::Zygisk);
-    }
-    let (mut capabilities, support) = observe_support(env, &facts, probe.client.as_ref(), &catalog);
-    let ownership = capabilities.ownership;
+            .retain(|backend| known != Standalone::Native(*backend));
+        crate::payloads::device::resident_ownership(&facts, false)
+    } else {
+        capabilities.ownership
+    };
     if publication {
         capabilities.zygisk = crate::payloads::device::zygisk_loader(std::path::Path::new("/proc"));
     }

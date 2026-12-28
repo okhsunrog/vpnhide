@@ -96,6 +96,10 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
             DashboardIssueReason("selinux_permissive")
         }
 
+        DashboardIssue.StandaloneMigrationRequired -> {
+            DashboardIssueReason("standalone_migration_required")
+        }
+
         is DashboardIssue.ObsoleteModulesInstalled -> {
             DashboardIssueReason("obsolete_modules_installed", mapOf("modules" to moduleIds.joinToString(",")))
         }

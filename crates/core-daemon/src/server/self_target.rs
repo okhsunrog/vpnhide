@@ -7,9 +7,21 @@ use vpnhide_migration_policy::{APP_PACKAGE, ImportMode, apply, has_user_apps, wi
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TargetSource {
-    Configured,
+    Canonical,
     Fresh,
     Legacy,
+}
+
+impl ConfigStore {
+    /// A 1.x file can contain only the managed role and still need a first
+    /// import. Once Core has committed settings, an empty selection is also
+    /// user intent. Never rebuild it from retained 0.x files on restart.
+    fn canonical_targets(&self) -> bool {
+        self.config.as_ref().is_some_and(|config| {
+            self.bootstrap_revision != Some(self.config_revision)
+                || has_user_apps(config, APP_PACKAGE)
+        })
+    }
 }
 
 impl CoreState {
@@ -23,12 +35,8 @@ impl CoreState {
                     field: "future self-target base".into(),
                 });
             }
-            if store
-                .config
-                .as_ref()
-                .is_some_and(|c| has_user_apps(c, APP_PACKAGE))
-            {
-                return Ok(TargetSource::Configured);
+            if store.canonical_targets() {
+                return Ok(TargetSource::Canonical);
             }
         }
         let paths = self
@@ -63,7 +71,9 @@ impl CoreState {
         let current = snapshot.config.as_ref().unwrap_or(&empty);
         if !has_user_apps(current, APP_PACKAGE) {
             // A concurrent reset must win over the old preparation.
-            if source == TargetSource::Configured || base.revision != snapshot.config_revision {
+            if (source == TargetSource::Canonical && snapshot.config.is_none())
+                || base.revision != snapshot.config_revision
+            {
                 return Err(SubmitError::Conflict {
                     field: "self-target base".into(),
                 }
@@ -114,8 +124,17 @@ impl CoreState {
                         != next.apps.get(APP_PACKAGE).map(|app| &app.native),
             }
         };
-        self.reconcile(next, snapshot.config_revision, cause)
-            .map(Some)
+        let result = self.reconcile(next, snapshot.config_revision, cause)?;
+        if source == TargetSource::Fresh {
+            // Creating just the managed role does not consume a late source.
+            // Any subsequent edit or import moves past this revision.
+            self.engine
+                .store
+                .lock()
+                .expect("config mutex")
+                .bootstrap_revision = Some(result.revision);
+        }
+        Ok(Some(result))
     }
 
     /// Run after PM readiness. Boot selects and applies the recipients later.
@@ -176,7 +195,7 @@ impl CoreState {
                 reason: "ordinary_preparation_requires_reconcile".into(),
             })?;
         let current = store.config.clone().unwrap_or_default();
-        let next = if has_user_apps(&current, APP_PACKAGE) {
+        let next = if store.canonical_targets() {
             with_self_target(current.clone(), APP_PACKAGE)
         } else {
             let candidate = &prepared.candidate;
@@ -243,6 +262,52 @@ mod tests {
         assert!(!state.has_config());
         assert!(!root.path().join("config.json").exists());
         state.shutdown();
+    }
+
+    #[test]
+    fn retained_legacy_sources_cannot_reactivate_the_last_removed_app() {
+        use vpnhide_core_rpc::{AppConfig, ConfigAppField, SaveRequest};
+        for existing_self in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            if existing_self {
+                // Some 1.x releases created the managed role without importing 0.x.
+                let config = with_self_target(CanonicalConfig::default(), APP_PACKAGE);
+                fs::write(
+                    root.path().join("config.json"),
+                    crate::config_file::to_json_string(&config),
+                )
+                .unwrap();
+            }
+            let source = root.path().join("legacy/data/adb/vpnhide_kmod/targets.txt");
+            let s = state(root.path());
+            fs::write(&source, "com.old.app\n").unwrap();
+            assert!(s.prepare_boot_self_targets().unwrap().is_some());
+            assert!(
+                s.snapshot().config.as_ref().unwrap().apps["com.old.app"]
+                    .native
+                    .enabled
+            );
+            s.save(SaveRequest {
+                epoch: s.publisher.epoch(),
+                base: BaseRef {
+                    revision: s.config_revision(),
+                },
+                edit: ConfigEdit::App {
+                    pkg: "com.old.app".into(),
+                    field: ConfigAppField::Native,
+                    value: AppConfig::default(),
+                },
+            })
+            .unwrap();
+            let expected = s.snapshot().config.clone().unwrap();
+            assert!(!has_user_apps(&expected, APP_PACKAGE));
+            assert_eq!(fs::read_to_string(source).unwrap(), "com.old.app\n");
+            s.shutdown();
+            let restored = state(root.path());
+            assert_eq!(restored.prepare_boot_self_targets().unwrap(), None);
+            assert_eq!(restored.snapshot().config, Some(expected));
+            restored.shutdown();
+        }
     }
 
     #[test]

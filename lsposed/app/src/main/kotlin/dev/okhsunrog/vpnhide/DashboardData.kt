@@ -756,6 +756,7 @@ internal suspend fun deriveDashboardRootFacts(
                 sections,
                 targetsSnapshot.packageUids,
                 targetsSnapshot.nativeInventoryComplete,
+                current = (rootSnapshot.canonical as? RootCanonicalRead.Available)?.config,
             )?.toPrompt(),
         coreUpdate = rootSnapshot.core,
     )
@@ -801,6 +802,11 @@ private fun assembleDashboardState(
             protection,
             facts.appVersion,
             developer,
+            standaloneMigrationRequired =
+                coreUpdate.current &&
+                    coreUpdate.state?.backendChoice?.migrationOffer?.let {
+                        it.kind != uniffi.vpnhide_core_ffi.CoreMigrationKind.MANAGED_UPGRADE
+                    } == true,
         )
     val messages =
         dashboardIssues(dashboardFacts).map { issue ->

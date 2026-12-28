@@ -62,6 +62,8 @@ const RPC_FUTURES_PER_CONNECTION: usize = 32;
 pub(crate) struct ConfigStore {
     config: Option<CanonicalConfig>,
     config_revision: u64,
+    /// The only revision eligible for a late first import. Never persisted.
+    bootstrap_revision: Option<u64>,
     journal: Journal,
     edits: config_edit::EditGuard,
 }
@@ -703,7 +705,10 @@ impl CoreState {
         update: impl FnOnce(&mut vpnhide_core_rpc::StateSnapshot),
     ) {
         self.publisher.update(|snapshot| {
-            snapshot.backend_choice = Some(backend_choice::status(&store.journal));
+            snapshot.backend_choice = Some(backend_choice::status(
+                &store.journal,
+                snapshot.runtime.native.boot.as_ref(),
+            ));
             snapshot.maintenance_guard = store.journal.maintenance_guard();
             snapshot.maintenance = store
                 .journal
@@ -1320,6 +1325,7 @@ impl CoreState {
             engine: crate::command_engine::CommandEngine::with_store(ConfigStore {
                 config: config.clone(),
                 config_revision,
+                bootstrap_revision: (journal.config_revision == 0).then_some(config_revision),
                 journal,
                 edits: config_edit::EditGuard::new(config_revision),
             }),
@@ -1549,6 +1555,26 @@ impl CoreState {
             && record.requested_in_boot != boot_id
         {
             env.backend_choice = record.request.choice.preference().into();
+        }
+        // The manager's retirement markers hide the old standalone module from
+        // ordinary selection. They cannot unload it from an existing process.
+        if store
+            .journal
+            .backend_choice
+            .as_ref()
+            .is_some_and(|choice| choice.requested_in_boot == boot_id)
+            && env
+                .modules
+                .as_deref()
+                .is_some_and(crate::maintenance::legacy_modules::LegacyInventory::present)
+            && store
+                .journal
+                .native_startup
+                .as_ref()
+                .is_none_or(|s| s.boot_id != boot_id)
+        {
+            blocked(&env, "standalone migration pending restart".into());
+            return;
         }
         if store
             .journal

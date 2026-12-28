@@ -283,7 +283,32 @@ a working installation. Explicit warned separate-module adoption is bounded as
 described below; it does not claim automatic continuation.
 
 
-Explicit warned adoption can replace a recognized old separate `vpnhide_zygisk`
+## Standalone upgrades
+
+The ordinary installer leaves standalone 0.x/1.x modules intact. On the
+first boot with the full package, the [migration planner](../crates/core-daemon/src/server/backend_choice/offer.rs)
+checks the actual running Core executable, manifest and installed files.
+One recognized standalone family can coexist with the old Ports module.
+Mixed independent families, competing staged modules, foreign owners and
+unverified replacements do not qualify for automatic retirement.
+
+For a compatible kernel destination, Core can prepare the move to Auto itself.
+An enabled standalone KPM keeps KPM when eligible. An active Builtin takes
+priority. An enabled standalone Zygisk installation needs a user decision.
+The APK presents an eligible kernel alternative when available. Remaining
+on Zygisk requires the injection warning. The offer itself only records that
+the dialog was displayed. The choice goes through the regular writer.
+
+The [pending switch](../crates/core-daemon/src/maintenance/zygisk_projection/bundled.rs)
+holds the exact old inventory until verification. A kernel destination leaves
+Core discovery passive. A Zygisk destination publishes the verified pair.
+Only the captured old entries receive manager retirement markers. A worker
+restart checks the same request and cannot turn a prepared handoff into
+current Native delivery. The next device boot still has to establish the
+actual recipient. This commonly takes two boots from 1.x, one for Core
+and one for manager retirement. Configuration import is [independent](migration.md).
+
+The earlier paired path also supports explicit warned adoption of a recognized old separate `vpnhide_zygisk`
 module when the current Core source is passive. The prepared token retains the
 exact owned live/staged legacy tree and file descriptors. The existing command
 writer verifies the newly staged ABI pair from current Core payloads before a

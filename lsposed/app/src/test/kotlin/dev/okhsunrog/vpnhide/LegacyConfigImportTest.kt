@@ -222,4 +222,16 @@ class LegacyConfigImportTest {
         assertTrue(complete.roles.values.all { it.appHiding })
         assertFalse(parseLegacyConfigCandidate(source, packages, false)!!.canCleanupSources)
     }
+
+    @Test
+    fun `only a complete already imported preview disappears from dashboard and remains in settings`() {
+        val source = sections("legacy_observer_uids" to "10123\n", "legacy_ports_observers" to "com.first.app\n")
+        val packages = mapOf("com.first.app" to listOf(10123))
+        val current = CanonicalConfig(apps = mapOf("com.first.app" to CanonicalApp(appHiding = true, ports = true)))
+        assertNull(parseLegacyConfigCandidate(source, packages, true, current))
+        assertTrue(parseLegacyConfigCandidate(source, packages, true)!!.canCleanupSources)
+        assertFalse(parseLegacyConfigCandidate(source, packages, false, current)!!.canCleanupSources)
+        assertFalse(parseLegacyConfigCandidate(source, emptyMap(), true, current)!!.canCleanupSources)
+        assertTrue(parseLegacyConfigCandidate(source, packages, true, CanonicalConfig())!!.canCleanupSources)
+    }
 }

@@ -648,6 +648,10 @@
     <string name="backend_choice_zygisk_warning_title">使用 Zygisk？</string>
     <string name="backend_choice_zygisk_warning">Zygisk 会向应用进程注入代码，游戏和银行应用可能会检测到它。Core 会准备切换，无需再安装 ZIP。重启设备后切换生效。</string>
     <string name="backend_migration_offer_title">内核保护可用</string>
+    <string name="standalone_migration_title">完成 VPN Hide 升级</string>
+    <string name="standalone_migration_required">请在设置中选择原生后端，然后重启设备。Core 将替换旧版 VPN Hide 模块并保留你的设置。</string>
+    <string name="standalone_migration_choice">设置已保存。你可以切换至 %1$s 使用内核级保护，也可以继续使用 Zygisk。Zygisk 会向应用进程注入代码，部分游戏和银行应用可能会检测到。选择后请重启设备，Core 将替换旧版 VPN Hide 模块。</string>
+    <string name="standalone_migration_zygisk">设置已保存。如需继续使用 Zygisk，请确认并重启设备。Core 将替换旧版 VPN Hide 模块。Zygisk 会向应用进程注入代码，部分游戏和银行应用可能会检测到。</string>
     <string name="backend_migration_offer_body">此次更新后，有兼容的内核后端可用。您可以保留 Zygisk，或自愿准备切换。当前后端将继续工作，直到您重启设备；Core 不会自动重启。</string>
     <string name="backend_migration_offer_switch">准备切换</string>
     <string name="backend_migration_offer_keep">保留 Zygisk</string>

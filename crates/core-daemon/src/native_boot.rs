@@ -138,6 +138,11 @@ impl NativeEnv {
         }
     }
 
+    pub(crate) fn standalone_enabled(&self, backend: NativeBackend) -> bool {
+        self.standalone_dir(backend)
+            .is_some_and(|dir| eligible(&dir))
+    }
+
     fn inventory_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
         // Bundled selection pins a delivery directory. Rescanning that directory
         // as an independent module would reject our own recipient and miss a

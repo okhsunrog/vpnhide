@@ -13,6 +13,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+use vpnhide_core_rpc::NativeBackend;
 
 const IDS: [&str; 6] = [
     "vpnhide_kmod",
@@ -40,6 +41,29 @@ pub struct LegacyModuleFence {
 #[serde(deny_unknown_fields)]
 pub struct LegacyInventory {
     pub modules: Vec<LegacyModuleFence>,
+}
+
+/// A released standalone installation may have Ports alongside one Native
+/// family. A mixed or staged installation needs to be resolved separately.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Standalone {
+    Ports,
+    Native(NativeBackend),
+}
+
+impl LegacyModuleFence {
+    pub(super) fn valid_snapshot(&self) -> bool {
+        self.root.1 > 0
+            && self.files.len() <= 256
+            && self.directories.len() <= 256
+            && self.files.contains_key("module.prop")
+            && self.files.iter().all(|(name, file)| {
+                Path::new(name)
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+                    && file.valid(64 * 1024 * 1024)
+            })
+    }
 }
 
 fn directory(path: &Path, uid: u32) -> io::Result<File> {
@@ -141,6 +165,43 @@ fn capture(root: &Path, relative: &str, uid: u32) -> io::Result<LegacyModuleFenc
     })
 }
 impl LegacyInventory {
+    pub(crate) fn present(modules: &Path) -> bool {
+        IDS.iter()
+            .any(|id| modules.join(id).symlink_metadata().is_ok())
+    }
+
+    pub(crate) fn standalone(&self) -> Option<Standalone> {
+        let mut native = None;
+        let mut ports = false;
+        for module in &self.modules {
+            let has = |name| module.files.contains_key(name);
+            if !module.valid_snapshot() || !has("service.sh") {
+                return None;
+            }
+            let family = match module.relative_path.as_str() {
+                "data/adb/modules/vpnhide_ports" if !ports => {
+                    ports = true;
+                    continue;
+                }
+                "data/adb/modules/vpnhide_zygisk"
+                    if has("zygisk/arm64-v8a.so") || has("zygisk/armeabi-v7a.so") =>
+                {
+                    NativeBackend::Zygisk
+                }
+                "data/adb/modules/vpnhide_kmod" if has("vpnhide_kmod.ko") => NativeBackend::Kmod,
+                "data/adb/modules/vpnhide_kpm" if has("vpnhide.kpm") => NativeBackend::Kpm,
+                "data/adb/modules/vpnhide_builtin" => NativeBackend::Builtin,
+                _ => return None,
+            };
+            if native.replace(family).is_some() {
+                return None;
+            }
+        }
+        native
+            .map(Standalone::Native)
+            .or(ports.then_some(Standalone::Ports))
+    }
+
     /// Post-boot readback, never a request to disable a newly discovered module.
     /// Known pre-boot retirement must be recorded separately by the executor.
     pub fn retirement_observed(&self, root: &Path) -> io::Result<bool> {

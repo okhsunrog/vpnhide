@@ -54,16 +54,7 @@ pub(super) fn valid_inventory(inventory: &LegacyInventory) -> bool {
             matches!(
                 module.relative_path.as_str(),
                 "data/adb/modules/vpnhide_zygisk" | "data/adb/modules_update/vpnhide_zygisk"
-            ) && module.root.1 > 0
-                && module.files.len() <= 256
-                && module.directories.len() <= 256
-                && module.files.contains_key("module.prop")
-                && module.files.iter().all(|(name, file)| {
-                    Path::new(name)
-                        .components()
-                        .all(|part| matches!(part, std::path::Component::Normal(_)))
-                        && file.valid(64 * 1024 * 1024)
-                })
+            ) && module.valid_snapshot()
         })
         && inventory
             .modules
@@ -77,11 +68,18 @@ pub(super) struct PreparedLegacyAdoption {
 }
 impl PreparedLegacyAdoption {
     pub(super) fn capture(root: &Path, uid: u32) -> io::Result<Option<Self>> {
+        Self::capture_for(root, uid, valid_inventory)
+    }
+    pub(super) fn capture_for(
+        root: &Path,
+        uid: u32,
+        valid: fn(&LegacyInventory) -> bool,
+    ) -> io::Result<Option<Self>> {
         let inventory = LegacyInventory::capture_owned(root, uid)?;
         if inventory.modules.is_empty() {
             return Ok(None);
         }
-        if !valid_inventory(&inventory) {
+        if !valid(&inventory) {
             return Err(invalid());
         }
         let mut leases = Vec::new();

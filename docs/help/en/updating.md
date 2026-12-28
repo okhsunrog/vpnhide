@@ -20,11 +20,21 @@ Do not download a separate kmod, KPM or Zygisk ZIP or choose a GKI payload manua
 
 ## Upgrading from 1.x
 
-Prepare and verify the replacement before removing old modules. Preserve your
-saved configuration and follow the migration instructions for the full Core
-package. Old Ports/Built-in modules and standalone backend boot scripts belong
-to the old layout; a prepared replacement must be ready before they are retired.
-The common automatic maintenance flow is still being implemented in this beta.
+Install the new APK over the existing app. Install the full Core ZIP in
+the root manager and reboot. Leave the old modules in place during installation.
+
+- With a compatible kernel backend, Core prepares the replacement automatically
+  after it starts. Ports is included in Core.
+- If you used the standalone Zygisk module, open VPN Hide and choose whether
+  to keep Zygisk or switch to an available kernel backend. If you closed the
+  dialog, use **Settings → Native backend**.
+- When the app asks for another restart, reboot once more. The root manager
+  removes the old modules and Core applies the saved rules. Check the Dashboard
+  after startup. The first boot can still have the old modules loaded.
+
+Core also reads settings from releases before 1.0. If the old files contain
+rules it could not import, review them in **Settings**. Do not discard them
+until you have checked your saved apps.
 
 ## Version-mismatch warnings
 

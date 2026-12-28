@@ -146,6 +146,9 @@ pub fn run_boot_with_native(
             crate::alog::info(&format!("boot: loader probe unverified: {reason}"));
         }
         state.start_native_boot(env, epoch);
+        if let Err(reason) = state.prepare_standalone_migration() {
+            crate::alog::info(&format!("standalone migration deferred: {reason}"));
+        }
     }
     let report = run_boot_passes(state, false);
     if let Err(reason) = state.prepare_backend_offer() {

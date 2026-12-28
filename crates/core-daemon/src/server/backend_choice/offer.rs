@@ -1,5 +1,7 @@
 //! Upgrade offer is a retained Core fact, never a diagnostic fallback or effect.
 use super::*;
+use crate::maintenance::legacy_modules::Standalone;
+use crate::payloads::selection;
 use vpnhide_core_rpc::{BackendChoice, BackendMigrationOffer, NativeBackend};
 
 pub(crate) fn valid_offer(journal: &Journal) -> bool {
@@ -35,12 +37,7 @@ pub(crate) fn valid_offer(journal: &Journal) -> bool {
             .source_commit
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        || !matches!(
-            offer.target,
-            BackendChoice::Fixed {
-                backend: NativeBackend::Builtin | NativeBackend::Kmod
-            }
-        )
+        || !matches!(offer.target, BackendChoice::Fixed { .. })
         || (offer.kept && !offer.displayed)
     {
         return false;
@@ -57,6 +54,91 @@ pub(crate) fn valid_offer(journal: &Journal) -> bool {
     })
 }
 impl CoreState {
+    /// Only the installed, running Core can replace independent 1.x modules.
+    /// A failed/aborted ZIP installation never gets here. Reuse the ordinary
+    /// choice writer, including its boot boundary and exact retirement proof.
+    pub(crate) fn prepare_standalone_migration(&self) -> Result<(), String> {
+        let Some(boot) = self.native_context() else {
+            return Ok(());
+        };
+        if boot.selected().is_some()
+            || !boot
+                .env
+                .modules
+                .as_deref()
+                .is_some_and(LegacyInventory::present)
+            || self.storage_unavailable()
+        {
+            return Ok(());
+        }
+        let store = self.engine.store.lock().expect("config mutex").clone();
+        let journal = &store.journal;
+        if journal.backend_choice.is_some()
+            || journal.has_unknown()
+            || journal.zygisk_projection.is_some()
+            || journal.zygisk_withdrawal.is_some()
+            || journal.replacement.as_ref().is_some_and(|r| r.retained())
+        {
+            return Ok(());
+        }
+        let paths = self.projection_paths().map_err(|e| format!("{e:?}"))?;
+        let change = PreparedSwitch::prepare(paths, false).map_err(|e| e.to_string())?;
+        let (root, inventory) = change.legacy_context().ok_or("no standalone modules")?;
+        let setup = inventory
+            .standalone()
+            .ok_or("ambiguous standalone installation")?;
+        let packages = vpnhide_activator::PackageUidMap::from_pm_before(
+            std::time::Instant::now() + vpnhide_core_rpc::CALL_DEADLINE,
+            || false,
+        )
+        .map_err(|e| e.to_string())?;
+        let config = store.config.as_ref().ok_or("no migrated configuration")?;
+        let preview = crate::native_boot::prepared::preview_projection_adoption_choice(
+            &boot.env, config, &packages, root, inventory,
+        )
+        .map_err(|e| e.reason)?;
+        let enabled =
+            matches!(setup, Standalone::Native(backend) if boot.env.standalone_enabled(backend));
+        let plan = standalone_plan(
+            setup,
+            enabled,
+            preview.ownership,
+            &preview.assessment.candidates,
+        )?;
+        match plan {
+            Migration::Offer(target) => {
+                let source = preview.binding.source_commit.clone();
+                self.save_backend_offer(store, boot.env, preview, source, target)
+            }
+            Migration::Stage(choice) => {
+                let request = BackendChoiceRequest {
+                    expected_revision: 0,
+                    choice,
+                    acknowledged_warning: None,
+                };
+                let base = BaseRef {
+                    revision: store.config_revision,
+                };
+                let prepared = PreparedBackendChoice {
+                    directory: Some(change),
+                    preview,
+                    config: config.clone(),
+                    bootstrap_resolution: None,
+                    publication: None,
+                    withdrawal: None,
+                };
+                prepared.check(&request).map_err(|e| format!("{e:?}"))?;
+                let op = self.issue_operation_id().map_err(|e| format!("{e:?}"))?;
+                self.call_writer(move |state| {
+                    state.execute_backend_choice(op, base, request, None, Some(prepared))
+                })
+                .and_then(|r| r)
+                .map(|_| ())
+                .map_err(|e| format!("{e:?}"))
+            }
+        }
+    }
+
     pub(crate) fn prepare_backend_offer(&self) -> Result<(), String> {
         if self.snapshot().startup_error.is_some() || self.snapshot().storage_fault.is_some() {
             return Ok(());
@@ -124,16 +206,21 @@ impl CoreState {
         let preview = crate::native_boot::prepared::preview_choice(&env, config, &packages)
             .map_err(|e| e.reason)?;
         let target =
-            [NativeBackend::Builtin, NativeBackend::Kmod]
-                .into_iter()
-                .find(|backend| {
-                    preview.assessment.candidates.iter().any(|candidate| {
-                        candidate.backend == *backend && candidate.eligibility.is_ok()
-                    })
-                });
+            selection::preferred(&preview.assessment.candidates, BackendChoice::Auto, None);
         let Some(backend) = target else {
             return Ok(());
         };
+        self.save_backend_offer(store, env, preview, source_commit, backend)
+    }
+
+    fn save_backend_offer(
+        &self,
+        store: ConfigStore,
+        env: crate::native_boot::NativeEnv,
+        preview: ChoicePreview,
+        source_commit: String,
+        backend: NativeBackend,
+    ) -> Result<(), String> {
         self.call_writer(move |state| {
             let mut current = state.engine.store.lock().expect("config mutex").clone();
             if current.config != store.config
@@ -153,7 +240,7 @@ impl CoreState {
                 return Ok(());
             }
             crate::native_boot::prepared::validate_bundle_binding(Some(&preview.binding))?;
-            if crate::native_boot::read_boot_id(&env.boot_id_path) != current_boot {
+            if crate::native_boot::read_boot_id(&env.boot_id_path) != preview.boot_id {
                 return Err("migration offer boot changed".into());
             }
             current.journal.backend_offer = Some(BackendMigrationOffer {
@@ -261,6 +348,49 @@ impl CoreState {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Migration {
+    Stage(BackendChoice),
+    Offer(NativeBackend),
+}
+
+fn standalone_plan(
+    setup: Standalone,
+    enabled: bool,
+    ownership: Ownership,
+    candidates: &[selection::Candidate],
+) -> Result<Migration, String> {
+    use NativeBackend::*;
+    let eligible = |backend| {
+        selection::preferred(candidates, BackendChoice::Fixed { backend }, None).is_some()
+    };
+    match ownership {
+        Ownership::Unknown | Ownership::Foreign => return Err("unresolved Native owner".into()),
+        Ownership::Resident(Builtin) if eligible(Builtin) => {
+            return Ok(Migration::Stage(BackendChoice::Auto));
+        }
+        Ownership::Resident(family) if setup != Standalone::Native(family) => {
+            return Err("unexpected live backend".into());
+        }
+        _ => {}
+    }
+    let kernel = selection::preferred(candidates, BackendChoice::Auto, None);
+    if setup == Standalone::Native(Zygisk) && enabled {
+        return kernel
+            .or_else(|| eligible(Zygisk).then_some(Zygisk))
+            .map(Migration::Offer)
+            .ok_or("no compatible migration target".into());
+    }
+    if kernel.is_none() {
+        return Err("no compatible kernel replacement".into());
+    }
+    // Preserve a deliberate 1.x KPM installation even if Auto would pick kmod.
+    if setup == Standalone::Native(Kpm) && enabled && eligible(Kpm) && kernel != Some(Builtin) {
+        return Ok(Migration::Stage(BackendChoice::Fixed { backend: Kpm }));
+    }
+    Ok(Migration::Stage(BackendChoice::Auto))
+}
+
 pub(crate) fn upgrade_source(journal: &Journal) -> Option<String> {
     let published = journal.zygisk_projection.as_ref()?;
     if let Some(replacement) = &journal.replacement {
@@ -279,6 +409,70 @@ pub(crate) fn upgrade_source(journal: &Journal) -> Option<String> {
 mod tests {
     use super::*;
     use vpnhide_core_rpc::{CoreCommand, StateSnapshot};
+
+    #[test]
+    fn active_standalone_zygisk_needs_a_choice_even_with_ports_and_a_usable_kernel() {
+        use NativeBackend::*;
+        let plan = |enabled, owner, available: &[NativeBackend]| {
+            let candidates = available
+                .iter()
+                .map(|&backend| selection::Candidate {
+                    backend,
+                    payload_indices: vec![],
+                    eligibility: Ok(()),
+                })
+                .collect::<Vec<_>>();
+            standalone_plan(Standalone::Native(Zygisk), enabled, owner, &candidates)
+        };
+        assert_eq!(
+            plan(true, Ownership::Clear, &[Kpm, Kmod, Zygisk]),
+            Ok(Migration::Offer(Kmod))
+        );
+        assert_eq!(
+            plan(true, Ownership::Clear, &[Zygisk, Kpm]),
+            Ok(Migration::Offer(Kpm))
+        );
+        assert_eq!(
+            plan(true, Ownership::Clear, &[Zygisk]),
+            Ok(Migration::Offer(Zygisk))
+        );
+        assert_eq!(
+            plan(false, Ownership::Clear, &[Kmod, Zygisk]),
+            Ok(Migration::Stage(BackendChoice::Auto))
+        );
+        assert_eq!(
+            plan(true, Ownership::Resident(Builtin), &[Builtin, Kmod, Zygisk]),
+            Ok(Migration::Stage(BackendChoice::Auto))
+        );
+        assert!(plan(true, Ownership::Resident(Kpm), &[Kpm]).is_err());
+        assert!(plan(true, Ownership::Unknown, &[Kmod, Zygisk]).is_err());
+        assert!(plan(true, Ownership::Clear, &[]).is_err());
+    }
+
+    #[test]
+    fn ordinary_upgrade_keeps_a_working_kpm_and_never_enables_injection_by_itself() {
+        use NativeBackend::*;
+        let candidates = [Kmod, Kpm, Zygisk].map(|backend| selection::Candidate {
+            backend,
+            payload_indices: vec![],
+            eligibility: Ok(()),
+        });
+        let kpm = Standalone::Native(Kpm);
+        assert_eq!(
+            standalone_plan(kpm, true, Ownership::Resident(Kpm), &candidates),
+            Ok(Migration::Stage(BackendChoice::Fixed { backend: Kpm }))
+        );
+        for (setup, owner) in [
+            (Standalone::Ports, Ownership::Clear),
+            (Standalone::Native(Kmod), Ownership::Resident(Kmod)),
+        ] {
+            assert_eq!(
+                standalone_plan(setup, true, owner, &candidates),
+                Ok(Migration::Stage(BackendChoice::Auto))
+            );
+            assert!(standalone_plan(setup, true, owner, &candidates[2..]).is_err());
+        }
+    }
     fn fixture() -> (tempfile::TempDir, Arc<CoreState>) {
         let root = tempfile::tempdir().unwrap();
         let state = CoreState::load_with_journal(

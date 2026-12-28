@@ -19,6 +19,7 @@ pub struct CoreLegacyCandidate {
     pub unresolved_observer_uids: u32,
     pub invalid_lines: u32,
     pub source_read_complete: bool,
+    pub already_covered: bool,
 }
 fn roles(v: Vec<CoreLegacyAppRoles>) -> BTreeMap<String, policy::LegacyRoles> {
     v.into_iter()
@@ -41,6 +42,7 @@ pub fn preview_legacy_config(
     sections: HashMap<String, String>,
     packages: HashMap<String, Vec<u32>>,
     inventory_complete: bool,
+    current: Option<CoreCanonicalConfig>,
 ) -> Result<CoreLegacyCandidate, CoreError> {
     if sections.len() > 32
         || sections.values().any(|s| s.len() > 64 * 1024)
@@ -61,6 +63,7 @@ pub fn preview_legacy_config(
         inventory_complete,
     );
     Ok(CoreLegacyCandidate {
+        already_covered: current.is_some_and(|config| parsed.covered_by(&config.into())),
         roles: parsed
             .roles
             .into_iter()

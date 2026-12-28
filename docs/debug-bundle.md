@@ -141,7 +141,12 @@ apps can still need a restart. See the separate delivery restart scope and
 the measured outcomes in `autonomousDiagnostics`.
 These facts must stay distinct. Legacy module directories in `backends` are
 inventory evidence; bundled alternatives are not independently active modules.
-`activeBackend` is a Core-derived display projection, not an APK priority selector.
+`activeBackend.id` comes from Core. The compatibility field
+`activeBackend.state` describes the old separate manager entry. For example,
+after a successful 1.x upgrade `id` can be `Zygisk` and `state.kind` can be
+`not_installed` because only Core remains installed. For current delivery
+consult `dashboard.nativeStatus` and for measured coverage consult
+`autonomousDiagnostics`.
 
 `statistics` is a point-in-time counter snapshot with source qualifications.
 Unsigned counts can exceed signed `Long`; decimal strings retain their bits.

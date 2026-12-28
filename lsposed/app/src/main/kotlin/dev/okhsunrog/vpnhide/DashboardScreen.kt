@@ -39,13 +39,11 @@ import dev.okhsunrog.vpnhide.maintenance.CoreMaintenanceCard
 import dev.okhsunrog.vpnhide.migration.LegacyImportPrompt
 import dev.okhsunrog.vpnhide.settings.LocalSettingsInteractor
 import dev.okhsunrog.vpnhide.settings.LocalSettingsState
-import dev.okhsunrog.vpnhide.settings.SettingsRepository
 import dev.okhsunrog.vpnhide.ui.components.EnhancedButton
 import dev.okhsunrog.vpnhide.ui.components.EnhancedCard
 import dev.okhsunrog.vpnhide.ui.components.EnhancedOutlinedButton
 import dev.okhsunrog.vpnhide.ui.theme.AppColors
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import dev.okhsunrog.vpnhide.ui.components.SectionHeader as SharedSectionHeader
 
@@ -63,8 +61,6 @@ fun DashboardScreen(
     val state = display.state
     val loadError by DashboardCache.error.collectAsStateWithLifecycle()
     val updateInfo by UpdateCheckCache.info.collectAsStateWithLifecycle()
-    var showChangelog by remember { mutableStateOf(false) }
-    var changelogData by remember { mutableStateOf<ChangelogData?>(null) }
     var showContact by remember { mutableStateOf(false) }
     // Captured when the banner is tapped, not read live: a successful import
     // refreshes the dashboard (prompt → null) while the dialog is still showing
@@ -86,33 +82,6 @@ fun DashboardScreen(
             DashboardCache.ensureLoaded(context, selfNeedsRestart)
         }
         UpdateCheckCache.ensureFresh(scope, BuildConfig.VERSION_NAME)
-    }
-    LaunchedEffect(Unit) {
-        // Read the persisted flag directly rather than LocalSettingsState: the
-        // ambient snapshot is the default (false) until DataStore loads, which
-        // would race this cold-start effect and pop the changelog anyway. When
-        // suppressed we also skip markChangelogSeen, so turning the toggle back
-        // off still shows the changelog for the current version.
-        val suppress =
-            SettingsRepository(context.applicationContext).settings.first().suppressChangelog
-        if (!suppress && shouldShowChangelog(context)) {
-            val data = withContext(Dispatchers.IO) { loadChangelog(context) }
-            // Only raise the dialog when there's something to show — the
-            // emptiness guard lives here (a side-effect scope) rather than
-            // inside ChangelogDialog's composition body.
-            if (data != null && data.history.isNotEmpty()) {
-                changelogData = data
-                showChangelog = true
-            }
-            markChangelogSeen(context)
-        }
-    }
-
-    if (showChangelog && changelogData != null) {
-        ChangelogDialog(
-            data = changelogData!!,
-            onDismiss = { showChangelog = false },
-        )
     }
 
     Column(
@@ -583,6 +552,29 @@ private fun UpdateAvailableCard(info: UpdateInfo) {
             }
         }
     }
+}
+
+/** Compose the next startup prompt only after this one has been resolved. */
+@Composable
+internal fun StartupChangelog(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val suppressed = LocalSettingsState.current.suppressChangelog
+    var pending by remember { mutableStateOf(!suppressed && shouldShowChangelog(context)) }
+    if (!pending) {
+        content()
+        return
+    }
+    var data by remember { mutableStateOf<ChangelogData?>(null) }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) { loadChangelog(context) }
+        if (loaded == null || loaded.history.isEmpty()) {
+            pending = false
+        } else {
+            data = loaded
+        }
+        markChangelogSeen(context)
+    }
+    data?.let { ChangelogDialog(it) { pending = false } }
 }
 
 @Composable

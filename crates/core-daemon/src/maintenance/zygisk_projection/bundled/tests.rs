@@ -51,6 +51,14 @@ fn prepare(paths: &ProjectionPaths, on: bool) -> io::Result<PreparedSwitch> {
 fn begin(paths: &ProjectionPaths, change: &PreparedSwitch, store: &mut Journal) {
     let revision = store.backend_choice.as_ref().map_or(0, |r| r.revision);
     let request = choice(!change.withdrawing(), revision);
+    begin_request(paths, change, store, request)
+}
+fn begin_request(
+    paths: &ProjectionPaths,
+    change: &PreparedSwitch,
+    store: &mut Journal,
+    request: BackendChoiceRequest,
+) {
     let op = OperationId(store.issued_through + 1);
     store.issued_through = op.0;
     store.upsert(JournalEntry {
@@ -83,6 +91,120 @@ fn begin(paths: &ProjectionPaths, change: &PreparedSwitch, store: &mut Journal) 
         native_intent: None,
     });
     journal::write_atomic(&paths.persistent.join("operations.json"), store).unwrap();
+}
+
+fn old_module(paths: &ProjectionPaths, id: &str) -> PathBuf {
+    let dir = paths.root.join("data/adb/modules").join(id);
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("module.prop"),
+        format!("id={id}\nauthor=okhsunrog\nversion=v1.3.1\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("service.sh"), "old boot service").unwrap();
+    if id == "vpnhide_zygisk" {
+        fs::create_dir(dir.join(LIVE)).unwrap();
+        fs::write(dir.join("zygisk/arm64-v8a.so"), "old library").unwrap();
+    }
+    dir
+}
+
+#[test]
+fn standalone_zygisk_with_ports_can_move_to_either_destination_after_verification() {
+    for enable in [true, false] {
+        let (_root, paths) = source();
+        let old = old_module(&paths, "vpnhide_zygisk");
+        let ports = old_module(&paths, "vpnhide_ports");
+        let switch = prepare(&paths, enable).unwrap();
+        let mut journal = Journal::default();
+        let request = choice(enable, 0);
+        begin_request(&paths, &switch, &mut journal, request.clone());
+        assert!(!old.join("remove").exists() && !ports.join("disable").exists());
+        switch.apply(&mut journal).unwrap();
+        assert_eq!(journal.backend_choice.as_ref().unwrap().request, request);
+        assert_eq!(paths.source().join(LIVE).is_dir(), enable);
+        for d in [old, ports] {
+            assert!(d.join("remove").is_file() && d.join("disable").is_file());
+            assert_eq!(
+                fs::read_to_string(d.join("service.sh")).unwrap(),
+                "old boot service"
+            );
+        }
+        assert!(journal::backend_choice::validate_entries(&journal));
+    }
+}
+
+#[test]
+fn legacy_markers_resume_from_a_persisted_intent_without_changing_discovery() {
+    let (_root, paths) = source();
+    let old = old_module(&paths, "vpnhide_zygisk");
+    let ports = old_module(&paths, "vpnhide_ports");
+    let switch = prepare(&paths, false).unwrap();
+    let mut journal = Journal::default();
+    begin_request(&paths, &switch, &mut journal, choice(false, 0));
+    let file = paths.persistent.join("operations.json");
+    drop(switch);
+    fs::write(old.join("disable"), "").unwrap();
+    let mut restored = journal::read(&file).unwrap();
+    reconcile_directory(&mut restored, Some(&paths.root), uid()).unwrap();
+    assert_eq!(
+        restored.backend_choice.as_ref().unwrap().request,
+        choice(false, 0)
+    );
+    assert!(!paths.source().join(LIVE).exists());
+    for dir in [old, ports] {
+        assert!(dir.join("remove").exists() && dir.join("disable").exists());
+    }
+    journal::write_atomic(&file, &restored).unwrap();
+    let mut again = journal::read(&file).unwrap();
+    reconcile_directory(&mut again, Some(&paths.root), uid()).unwrap();
+    assert_eq!(again, restored);
+}
+
+#[test]
+fn ambiguous_or_changed_standalone_installations_are_left_alone() {
+    for fault in ["mixed", "staged", "foreign", "changed", "replaced-core"] {
+        let (_root, paths) = source();
+        let old = old_module(&paths, "vpnhide_zygisk");
+        let ports = old_module(&paths, "vpnhide_ports");
+        match fault {
+            "mixed" => {
+                let other = old_module(&paths, "vpnhide_kmod");
+                fs::write(other.join("vpnhide_kmod.ko"), "old kernel module").unwrap();
+            }
+            "staged" => {
+                let dest = paths.root.join("data/adb/modules_update/vpnhide_ports");
+                fs::create_dir_all(&dest).unwrap();
+                fs::copy(ports.join("module.prop"), dest.join("module.prop")).unwrap();
+            }
+            "foreign" => fs::write(
+                ports.join("module.prop"),
+                "id=vpnhide_ports\nauthor=other\n",
+            )
+            .unwrap(),
+            _ => {
+                let mut journal = Journal::default();
+                let switch = prepare(&paths, false).unwrap();
+                begin_request(&paths, &switch, &mut journal, choice(false, 0));
+                let path = if fault == "changed" {
+                    ports.join("service.sh")
+                } else {
+                    paths.source().join("vpnhide-core")
+                };
+                fs::write(path, "modified").unwrap();
+                assert!(switch.require_fresh().is_err());
+                assert!(reconcile_directory(&mut journal, Some(&paths.root), uid()).is_err());
+                assert!(journal.backend_choice.is_none());
+            }
+        }
+        if matches!(fault, "mixed" | "staged" | "foreign") {
+            assert!(prepare(&paths, true).is_err());
+            assert!(prepare(&paths, false).is_err());
+        }
+        for dir in [old, ports] {
+            assert!(!dir.join("remove").exists() && !dir.join("disable").exists());
+        }
+    }
 }
 
 #[test]

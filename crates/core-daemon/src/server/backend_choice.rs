@@ -1,6 +1,7 @@
 //! Next-boot device-local family intent on the existing durable writer. Recording
 //! an intent does not claim runtime delivery or bypass a native lifecycle hold.
 use super::*;
+use crate::maintenance::legacy_modules::LegacyInventory;
 use crate::maintenance::zygisk_projection::bundled::PreparedSwitch;
 use crate::native_boot::prepared::{ChoicePreview, preview_choice};
 use crate::payloads::selection::Ownership;
@@ -19,20 +20,28 @@ pub(crate) struct PreparedBackendChoice {
         Option<crate::maintenance::zygisk_projection::withdrawal::PreparedWithdrawal>,
 }
 
-pub(super) fn status(journal: &Journal) -> BackendChoiceStatus {
+pub(super) fn status(
+    journal: &Journal,
+    boot: Option<&vpnhide_core_rpc::NativeBootStatus>,
+) -> BackendChoiceStatus {
     let record = journal.backend_choice.as_ref();
     BackendChoiceStatus {
         migration_offer: journal.backend_offer.clone().filter(|offer| {
-            !journal.has_unknown()
-                && journal
-                    .replacement
-                    .as_ref()
-                    .is_none_or(|replacement| !replacement.retained())
-                && journal
-                    .projection_identity()
-                    .is_some_and(|(descriptor, _, _)| {
-                        descriptor.source_commit == offer.source_commit
-                    })
+            if journal.has_unknown() || journal.replacement.as_ref().is_some_and(|r| r.retained()) {
+                return false;
+            }
+            if record.is_none() {
+                return boot
+                    .and_then(|s| s.selection_evidence.as_ref())
+                    .is_some_and(|e| {
+                        e.source_commit == offer.source_commit
+                            && e.decision
+                                == vpnhide_core_rpc::NativeSelectionDecision::BlockedOwnership
+                    });
+            }
+            journal
+                .projection_identity()
+                .is_some_and(|(descriptor, _, _)| descriptor.source_commit == offer.source_commit)
                 && record.is_some_and(|record| {
                     record.request.choice
                         == (BackendChoice::Fixed {
@@ -107,6 +116,11 @@ impl CoreState {
         let combined = !following
             && !withdrawing
             && (publishing
+                || boot
+                    .env
+                    .modules
+                    .as_deref()
+                    .is_some_and(LegacyInventory::present)
                 || boot.selected() == Some(NativeBackend::Zygisk)
                 || journal.backend_choice.as_ref().is_some_and(|choice| {
                     choice.request.choice.preference() == BackendPreference::Zygisk

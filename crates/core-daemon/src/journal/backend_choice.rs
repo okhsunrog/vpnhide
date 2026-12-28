@@ -143,6 +143,7 @@ pub(crate) fn reconcile_directory(
         let result = change.observe(
             root.ok_or_else(|| std::io::Error::other("missing Core installation root"))?,
             uid,
+            request,
         )?;
         if result == vpnhide_core_rpc::PhaseOutcome::Confirmed {
             journal.backend_choice = Some(BackendChoiceRecord {

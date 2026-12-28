@@ -23,6 +23,17 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
         assertEquals(emptyList<DashboardIssue>(), dashboardIssues(facts()))
     }
 
+    @Test
+    fun `a pending choice supersedes manual removal advice for standalone Ports`() {
+        val normal = facts()
+        val old = normal.copy(environment = normal.environment.copy(obsoleteModules = listOf("vpnhide_ports")))
+        assertEquals(listOf(DashboardIssue.ObsoleteModulesInstalled(listOf("vpnhide_ports"))), dashboardIssues(old))
+        assertEquals(
+            listOf(DashboardIssue.StandaloneMigrationRequired),
+            dashboardIssues(old.copy(standaloneMigrationRequired = true)),
+        )
+    }
+
     // ── Native presence ──
 
     @Test

@@ -136,7 +136,7 @@ private fun BackendChoiceDialog(
 }
 
 @Composable
-private fun backendChoiceLabel(choice: CoreBackendPreference): String =
+internal fun backendChoiceLabel(choice: CoreBackendPreference): String =
     stringResource(
         when (choice) {
             CoreBackendPreference.AUTO -> R.string.backend_choice_auto

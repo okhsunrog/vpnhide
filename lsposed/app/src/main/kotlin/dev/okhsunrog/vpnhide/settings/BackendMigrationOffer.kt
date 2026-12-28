@@ -20,6 +20,9 @@ import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
 import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreBackendChoiceRequest
+import uniffi.vpnhide_core_ffi.CoreBackendPreference
+import uniffi.vpnhide_core_ffi.CoreMigrationKind
+import uniffi.vpnhide_core_ffi.CoreZygiskChoiceWarning
 
 /** Core supplies eligibility and upgrade deduplication; this only presents it. */
 @Composable
@@ -35,28 +38,72 @@ internal fun BackendMigrationOffer() {
     LaunchedEffect(offer.sourceCommit) {
         submitBackendOfferEffect(CoreRootEffect.AcknowledgeBackendOffer(offer.sourceCommit, false))
     }
-    val keep = {
+    val dismiss = {
         visible = false
-        scope.launch { submitBackendOfferEffect(CoreRootEffect.AcknowledgeBackendOffer(offer.sourceCommit, true)) }
+        if (offer.kind == CoreMigrationKind.MANAGED_UPGRADE) {
+            scope.launch { submitBackendOfferEffect(CoreRootEffect.AcknowledgeBackendOffer(offer.sourceCommit, true)) }
+        }
         Unit
     }
+    val choose: (CoreBackendPreference) -> Unit = { target ->
+        if (checkWrite()) {
+            visible = false
+            val warning = CoreZygiskChoiceWarning.PROCESS_INJECTION_V1.takeIf { target == CoreBackendPreference.ZYGISK }
+            scope.launch {
+                submitBackendOfferEffect(
+                    CoreRootEffect.StageBackendChoice(CoreBackendChoiceRequest(status.revision, target, warning)),
+                )
+            }
+        }
+    }
+    val standalone = offer.kind != CoreMigrationKind.MANAGED_UPGRADE
     AlertDialog(
-        onDismissRequest = keep,
-        title = { Text(stringResource(R.string.backend_migration_offer_title)) },
-        text = { Text(stringResource(R.string.backend_migration_offer_body)) },
-        confirmButton = {
-            TextButton(onClick = {
-                if (checkWrite()) {
-                    visible = false
-                    scope.launch {
-                        submitBackendOfferEffect(
-                            CoreRootEffect.StageBackendChoice(CoreBackendChoiceRequest(status.revision, offer.target, null)),
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(if (standalone) R.string.standalone_migration_title else R.string.backend_migration_offer_title)) },
+        text = {
+            Text(
+                when (offer.kind) {
+                    CoreMigrationKind.MANAGED_UPGRADE -> {
+                        stringResource(R.string.backend_migration_offer_body)
+                    }
+
+                    CoreMigrationKind.STANDALONE_CHOICE -> {
+                        stringResource(
+                            R.string.standalone_migration_choice,
+                            backendChoiceLabel(offer.target),
                         )
                     }
-                }
-            }) { Text(stringResource(R.string.backend_migration_offer_switch)) }
+
+                    CoreMigrationKind.ZYGISK_CONSENT -> {
+                        stringResource(R.string.standalone_migration_zygisk)
+                    }
+                },
+            )
         },
-        dismissButton = { TextButton(onClick = keep) { Text(stringResource(R.string.backend_migration_offer_keep)) } },
+        confirmButton = {
+            TextButton(onClick = { choose(offer.target) }) {
+                Text(if (standalone) backendChoiceLabel(offer.target) else stringResource(R.string.backend_migration_offer_switch))
+            }
+        },
+        dismissButton = {
+            when (offer.kind) {
+                CoreMigrationKind.MANAGED_UPGRADE -> {
+                    TextButton(
+                        onClick = dismiss,
+                    ) { Text(stringResource(R.string.backend_migration_offer_keep)) }
+                }
+
+                CoreMigrationKind.STANDALONE_CHOICE -> {
+                    TextButton(onClick = {
+                        choose(CoreBackendPreference.ZYGISK)
+                    }) { Text(stringResource(R.string.backend_migration_offer_keep)) }
+                }
+
+                CoreMigrationKind.ZYGISK_CONSENT -> {
+                    TextButton(onClick = dismiss) { Text(stringResource(R.string.btn_cancel)) }
+                }
+            }
+        },
     )
 }
 

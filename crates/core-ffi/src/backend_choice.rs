@@ -111,7 +111,9 @@ impl CoreBackendChoiceStatus {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
-            migration_offer: value.migration_offer.map(Into::into),
+            migration_offer: value.migration_offer.map(|offer| {
+                CoreBackendMigrationOffer::from_intent(offer, value.operation.is_none())
+            }),
             revision: value.revision,
             operation: value.operation.map(|op| op.0),
             desired: value.desired.into(),
@@ -136,22 +138,80 @@ pub fn backend_choice_request_confirmed(
         && status.desired == request.choice
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreMigrationKind {
+    ManagedUpgrade,
+    StandaloneChoice,
+    ZygiskConsent,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreBackendMigrationOffer {
+    pub kind: CoreMigrationKind,
     pub source_commit: String,
     pub target: CoreBackendPreference,
     pub displayed: bool,
     pub kept: bool,
     pub operation: Option<u64>,
 }
-impl From<rpc::BackendMigrationOffer> for CoreBackendMigrationOffer {
-    fn from(value: rpc::BackendMigrationOffer) -> Self {
+impl CoreBackendMigrationOffer {
+    fn from_intent(value: rpc::BackendMigrationOffer, first_choice: bool) -> Self {
+        // A managed upgrade already has a confirmed choice. For a standalone
+        // installation, dismissing the offer can never authorize injection.
+        let target = value.target.preference().into();
+        let kind = match (first_choice, target) {
+            (false, _) => CoreMigrationKind::ManagedUpgrade,
+            (true, CoreBackendPreference::Zygisk) => CoreMigrationKind::ZygiskConsent,
+            (true, _) => CoreMigrationKind::StandaloneChoice,
+        };
         Self {
+            kind,
             source_commit: value.source_commit,
-            target: value.target.preference().into(),
+            target,
             displayed: value.displayed,
             kept: value.kept,
             operation: value.operation.map(|op| op.0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeping_standalone_zygisk_is_an_explicit_choice_not_an_acknowledgement() {
+        use rpc::NativeBackend::{Kmod, Kpm, Zygisk};
+        for (previous, target, expected) in [
+            (None, Kmod, CoreMigrationKind::StandaloneChoice),
+            (None, Kpm, CoreMigrationKind::StandaloneChoice),
+            (None, Zygisk, CoreMigrationKind::ZygiskConsent),
+            (
+                Some(rpc::OperationId(5)),
+                Kmod,
+                CoreMigrationKind::ManagedUpgrade,
+            ),
+        ] {
+            let status = rpc::BackendChoiceStatus {
+                operation: previous,
+                revision: u64::from(previous.is_some()),
+                desired: if previous.is_some() {
+                    rpc::BackendPreference::Zygisk
+                } else {
+                    rpc::BackendPreference::Auto
+                },
+                requested_in_boot: None,
+                migration_offer: Some(rpc::BackendMigrationOffer {
+                    target: rpc::BackendChoice::Fixed { backend: target },
+                    source_commit: "a".repeat(40),
+                    displayed: true,
+                    kept: false,
+                    operation: Some(rpc::OperationId(7)),
+                }),
+            };
+            let rendered =
+                CoreBackendChoiceStatus::from_intent(status, &rpc::NativeRuntime::default());
+            assert_eq!(rendered.migration_offer.unwrap().kind, expected);
         }
     }
 }

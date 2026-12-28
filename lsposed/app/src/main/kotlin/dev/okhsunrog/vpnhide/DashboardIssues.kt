@@ -126,6 +126,8 @@ internal sealed interface DashboardIssue {
         val moduleIds: List<String>,
     ) : Environment
 
+    data object StandaloneMigrationRequired : Environment
+
     /** Installed in more than one user profile; a Save from the wrong one drops targets. */
     data class InstalledInMultipleProfiles(
         val profileCount: Int,
@@ -233,6 +235,7 @@ internal data class DashboardFacts(
     val protection: ProtectionFacts,
     val appVersion: String,
     val developer: DeveloperFlags = DeveloperFlags(),
+    val standaloneMigrationRequired: Boolean = false,
 )
 
 // ── The guard list ────────────────────────────────────────────────────────
@@ -339,7 +342,11 @@ private fun targetIssues(facts: DashboardFacts): List<DashboardIssue> =
 private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
     buildList {
         val env = facts.environment
-        if (env.obsoleteModules.isNotEmpty()) add(DashboardIssue.ObsoleteModulesInstalled(env.obsoleteModules))
+        if (facts.standaloneMigrationRequired) {
+            add(DashboardIssue.StandaloneMigrationRequired)
+        } else if (env.obsoleteModules.isNotEmpty()) {
+            add(DashboardIssue.ObsoleteModulesInstalled(env.obsoleteModules))
+        }
         addAll(filesystemHidingIssues(env.filesystemHiding))
         // Only adb/root can read the verbose lines, so this is a neutral note
         // rather than a problem.

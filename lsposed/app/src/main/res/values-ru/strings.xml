@@ -660,6 +660,10 @@
     <string name="backend_choice_zygisk_warning_title">Использовать Zygisk?</string>
     <string name="backend_choice_zygisk_warning">Zygisk внедряет код в процессы приложений. Игры и банковские приложения могут это обнаружить. Core подготовит переход без установки дополнительного ZIP. Для переключения перезагрузите устройство.</string>
     <string name="backend_migration_offer_title">Доступна защита на уровне ядра</string>
+    <string name="standalone_migration_title">Завершите обновление VPN Hide</string>
+    <string name="standalone_migration_required">В настройках выберите нативный бэкенд и перезагрузите устройство. Core заменит старые модули VPN Hide и сохранит ваши настройки.</string>
+    <string name="standalone_migration_choice">Настройки сохранены. Можно перейти на %1$s для защиты на уровне ядра или оставить Zygisk. Zygisk внедряет код в приложения. Некоторые игры и банки могут это обнаружить. После выбора перезагрузите устройство, чтобы Core заменил старые модули VPN Hide.</string>
+    <string name="standalone_migration_zygisk">Настройки сохранены. Чтобы продолжить использовать Zygisk, подтвердите выбор и перезагрузите устройство. Core заменит старые модули VPN Hide. Zygisk внедряет код в приложения. Некоторые игры и банки могут это обнаружить.</string>
     <string name="backend_migration_offer_body">После обновления доступен совместимый backend ядра. Можно сохранить Zygisk или подготовить добровольный переход. Текущий backend продолжит работать до перезагрузки; Core не перезагружает устройство автоматически.</string>
     <string name="backend_migration_offer_switch">Подготовить переход</string>
     <string name="backend_migration_offer_keep">Оставить Zygisk</string>

@@ -1,6 +1,8 @@
 # Configuration migration boundary
 
-> The current adapters below cover settings. The complete [installation and migration flow](rfcs/0009-release-and-compatibility.md#installation-and-migration) still needs verification, including direct upgrades long after 2.0.0.
+> Settings and module migration are separate. See [installation and migration](rfcs/0009-release-and-compatibility.md#installation-and-migration)
+> and [standalone module replacement](core-maintenance.md#standalone-upgrades).
+> Maintain direct upgrades in later 2.x releases.
 
 Support direct upgrades from both 0.x and 1.x. Do not remove an adapter merely
 because intermediate releases have existed for a long time.
@@ -56,10 +58,16 @@ input; bootstrap refuses an existing user-configured setup. Merge may preserve
 partial/unresolved sources for a later complete reconciliation. Ordinary schema-1
 file imports continue to use the strict canonical codec and `Import` command.
 Production boot prepares the managed target directly for configured users
-and fresh installations. If there are no configured user apps, Core checks
-the known legacy sources. Nonempty or unreadable inputs take the dedicated
+and fresh installations. On first adoption a released schema-1 file may contain
+only VPN Hide itself. If there are no configured user apps and Core has yet
+to commit settings, Core checks the known legacy sources. A present canonical
+file with a committed Core revision remains authoritative even if the user
+removes the final target. This uses the current revision and survives pruning
+of earlier receipts. Nonempty or unreadable inputs take the dedicated
 import path, which requires complete observations before merging. It never
 retires legacy files. APK preparation supplies neither a replacement config
-nor a legacy candidate.
+nor a legacy candidate. The Dashboard suppresses an import prompt only
+when the current configuration covers the complete preview. Settings still
+allows inspection of retained files. Neither action grants cleanup permission.
 The compatibility `Import(cleanup_legacy=true)` path also independently checks
 Core-read source coverage; caller eligibility alone cannot delete anything.

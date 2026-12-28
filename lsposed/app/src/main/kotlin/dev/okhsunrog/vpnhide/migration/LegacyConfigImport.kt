@@ -28,9 +28,9 @@ import kotlinx.serialization.Serializable
 //  - Dashboard banner / Settings: the canonical JSON already carries roles, so
 //    the user picks merge / replace / skip.
 //
-// Either way the legacy files are deleted in the same root transaction as the
-// config write. "Files gone" IS the imported marker, so no extra state is
-// needed; a skip keeps them (and the Settings entry) available.
+// Boot preserves the old sources. Only the dashboard suppresses a redundant
+// prompt when all roles are already covered. Settings keeps explicit import
+// and discard available. Only Core can decide whether it is safe to retire files.
 
 /** Package lists, one name per line (v0.7.x and earlier). */
 internal const val LEGACY_KMOD_TARGETS = "/data/adb/vpnhide_kmod/targets.txt"
@@ -136,18 +136,23 @@ internal fun parseLegacyConfigCandidate(
     sections: Map<String, String>,
     packageUids: Map<String, List<Int>>,
     inventoryComplete: Boolean,
+    current: CanonicalConfig? = null,
 ): LegacyConfigCandidate? {
+    val sources =
+        sections.filter { (key, value) ->
+            key in LEGACY_CONFIG_SECTIONS &&
+                value.toByteArray().size <= 64 * 1024
+        }
+    if (sources.values.all { it.isBlank() }) return null
     val packages = packageUids.mapValues { (_, uids) -> uids.filter { it >= 0 }.map(Int::toUInt) }
     val candidate =
         uniffi.vpnhide_core_ffi.previewLegacyConfig(
-            sections.filter { (key, value) ->
-                key in LEGACY_CONFIG_SECTIONS &&
-                    value.toByteArray().size <= 64 * 1024
-            },
+            sources,
             packages,
             inventoryComplete,
+            current?.toCore(),
         )
-    if (candidate.roles.isEmpty()) return null
+    if (candidate.roles.isEmpty() || candidate.alreadyCovered) return null
     return LegacyConfigCandidate(
         roles = candidate.roles.associate { it.`package` to LegacyRoles(it.java, it.native, it.appHiding, it.ports, it.hidden) },
         unresolvedObserverUids = candidate.unresolvedObserverUids.toInt(),

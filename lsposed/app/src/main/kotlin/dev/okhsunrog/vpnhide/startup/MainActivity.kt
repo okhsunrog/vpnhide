@@ -61,6 +61,7 @@ import dev.okhsunrog.vpnhide.ModuleDownloadButton
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.RootSnapshotCache
 import dev.okhsunrog.vpnhide.SelfTargetFailureKind
+import dev.okhsunrog.vpnhide.StartupChangelog
 import dev.okhsunrog.vpnhide.VpnHideLog
 import dev.okhsunrog.vpnhide.core.CoreRoot
 import dev.okhsunrog.vpnhide.help.HelpScreen
@@ -73,6 +74,7 @@ import dev.okhsunrog.vpnhide.picker.isMainAppProfile
 import dev.okhsunrog.vpnhide.rememberCanonicalEditor
 import dev.okhsunrog.vpnhide.reportConfigSnackbarInset
 import dev.okhsunrog.vpnhide.settings.AppLanguageContext
+import dev.okhsunrog.vpnhide.settings.BackendMigrationOffer
 import dev.okhsunrog.vpnhide.settings.DiagnosticsSettingsScreen
 import dev.okhsunrog.vpnhide.settings.LocalSettingsInteractor
 import dev.okhsunrog.vpnhide.settings.LocalSettingsState
@@ -255,32 +257,24 @@ fun VpnHideApp(mainProfile: Boolean = isMainAppProfile(Process.myUid())) {
                 // so the header and the tab bar do not jump once data arrives, and
                 // navigation stays available during the startup preparation. One
                 // call site for both states keeps the screen's saved state intact.
-                val granted = rootState == RootState.Granted
-                // Only prompt about background update checks once the app is
-                // actually usable (root granted) — never over the no-root gate.
-                var showBackgroundUpdatePrompt by remember { mutableStateOf(false) }
-                LaunchedEffect(granted, settings.backgroundUpdateChecksConfigured) {
-                    showBackgroundUpdatePrompt =
-                        granted && !settings.backgroundUpdateChecksConfigured
-                }
-                if (showBackgroundUpdatePrompt) {
-                    BackgroundUpdatePromptDialog(
-                        onEnable = {
-                            showBackgroundUpdatePrompt = false
-                            settingsInteractor.setBackgroundUpdateChecksEnabled(true)
-                            requestUpdateNotificationsIfNeeded()
-                        },
-                        onDismiss = {
-                            showBackgroundUpdatePrompt = false
-                            settingsInteractor.setBackgroundUpdateChecksEnabled(false)
-                        },
-                    )
-                }
                 ConfigFeedbackProvider {
                     MainScreen()
-                    if (granted && !showBackgroundUpdatePrompt) {
-                        dev.okhsunrog.vpnhide.settings
-                            .BackendMigrationOffer()
+                    if (rootState == RootState.Granted) {
+                        StartupChangelog {
+                            // The migration offer acknowledges display on composition.
+                            // Never compose it underneath a different dialog.
+                            if (settings.backgroundUpdateChecksConfigured) {
+                                BackendMigrationOffer()
+                            } else {
+                                BackgroundUpdatePromptDialog(
+                                    onEnable = {
+                                        settingsInteractor.setBackgroundUpdateChecksEnabled(true)
+                                        requestUpdateNotificationsIfNeeded()
+                                    },
+                                    onDismiss = { settingsInteractor.setBackgroundUpdateChecksEnabled(false) },
+                                )
+                            }
+                        }
                     }
                 }
             }
