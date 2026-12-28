@@ -158,8 +158,11 @@ feature fails closed to disabled and the baseline KPM still loads.
 Late-start config delivery reports the parse failure and refuses to apply a
 partial target snapshot.
 
-The argument requests four global hooks: `filename_lookup`, `do_filp_open`,
-`vfs_getattr`, and `iterate_dir`. They install as one optional group; any failure
+The argument requests `filename_lookup`, `do_filp_open` and `vfs_getattr`.
+Through 6.6, directory filtering uses `iterate_dir`. On 6.12 the module
+uses `kernfs_fop_readdir` and `proc_sys_readdir` for listings and also
+checks `user_path_at` for access requests. The compiler can inline the
+generic entry points on that kernel. They install as one optional group. Any failure
 rolls the group back, clears hook bit 27 from the installed mask, and produces
 `partial_hooks` telemetry while leaving the always-on KPM hooks available. The
 control-v2 `filesystem_iface_paths` bit remains the independent per-UID gate.
@@ -256,3 +259,8 @@ backends. The KPM harness also accepts `VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin`
 with `VPNHIDE_NATIVE_FIXTURE_BIN` set to the Core fixture oracle. The baseline
 and protected boots verify leakage and concealment respectively, including
 IPv6 RTM_GETADDR. Both boots still run the standard vector suite.
+On the 6.12.74 Cuttlefish kernel, the earlier four hooks installed successfully
+even when access and directory listing checks exposed the fixture. With the
+6.12 entry points the two-boot test passed on that image and the 6.12.89
+reference kernel under Linux ARM64 QEMU. The equivalent test on Android
+also requires an active Core and an appropriate KPM runtime.

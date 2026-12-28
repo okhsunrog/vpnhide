@@ -145,12 +145,12 @@ at once. Zygisk additionally unlinks entries from the `getifaddrs` result list
 directly, so it works even if a future bionic stops using netlink.
 
 kmod and KPM can install optional VFS entry redirects at boot. Both use
-`filename_lookup`, `do_filp_open`, and `vfs_getattr`. kmod also covers the
-`user_path_at` access path on 6.12 and newer, and intercepts listings in the
+`filename_lookup`, `do_filp_open`, and `vfs_getattr`. Both cover
+`user_path_at` on 6.12. kmod and 6.12 KPM intercept listings in the
 `kernfs_fop_readdir` and `proc_sys_readdir` filesystem callbacks. These
 entry points remain in the tested Android kernel when Clang inlines
-`filename_lookup` or `iterate_dir` into a syscall path. KPM uses
-`iterate_dir` for listings.
+`filename_lookup` or `iterate_dir` into a syscall path. On older supported
+kernels KPM uses `iterate_dir` for listings.
 
 The filters recognize resolved sysfs/procfs dentries, so relative `openat`,
 symlink-following, bind-mount, stat/access/readlink, open/fstat, and directory

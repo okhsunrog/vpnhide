@@ -127,10 +127,9 @@ static uint32_t last_error;
 /* Exact registrations owned by this KPM. Teardown must unwrap the same
  * compiler clone that install_hook resolved, and only after hook_wrap actually
  * succeeded; resolving names again during exit cannot guarantee either. */
-/* Upper bound on install_hook() calls in one init. The worst case is a 6.1+ GKI
- * tree: 13 enumeration hooks + 2 bind hooks (sock_setsockopt AND the LTO-inlined
- * sk_setsockopt, which 5.10/5.15 don't both need) + the 4-hook optional
- * filesystem group = 19. The group installs last and rolls back atomically if it
+/* Upper bound on install_hook() calls in one init. A 6.12 GKI can use
+ * 13 enumeration hooks + up to 3 bind helpers + 6 optional filesystem hooks
+ * = 22. The group installs last and rolls back atomically if it
  * can't fit, so the cap must clear the full total with headroom — 16 silently
  * dropped filesystem hiding on 6.1/6.6 once devinet_ioctl became the 13th
  * non-fs hook. Each entry is 3 pointers (24 B), so this array is well under the
@@ -1524,18 +1523,26 @@ static int filesystem_filter_active(void)
 	       hook_active(VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS);
 }
 
-static void filename_lookup_after(hook_fargs5_t *fargs, void *udata)
+static void filter_resolved_lookup(void *path, uint64_t *result)
 {
-	void *path = (void *)fargs->arg3;
-
-	if ((long)fargs->ret != 0 || !filesystem_filter_active() ||
+	if (*result != 0 || !filesystem_filter_active() ||
 	    !hidden_iface_path(path))
 		return;
 	_path_put(path);
 	*(uint64_t *)path = 0;
 	*(uint64_t *)((char *)path + vfs_off->path_dentry) = 0;
-	fargs->ret = VPNHIDE_ENOENT;
+	*result = VPNHIDE_ENOENT;
 	record_hook_hit(VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS);
+}
+
+static void filename_lookup_after(hook_fargs5_t *fargs, void *udata)
+{
+	filter_resolved_lookup((void *)fargs->arg3, &fargs->ret);
+}
+
+static void user_path_at_after(hook_fargs4_t *fargs, void *udata)
+{
+	filter_resolved_lookup((void *)fargs->arg3, &fargs->ret);
 }
 
 static void do_filp_open_after(hook_fargs3_t *fargs, void *udata)
@@ -1942,6 +1949,26 @@ static void rollback_hook_registrations(unsigned int keep)
 /* Shared with the host regression harness. */
 #include "socket_bind_index.h"
 
+static int install_directory_hook(const char *name)
+{
+	return install_hook(name, 2, (void *)iterate_dir_before,
+			    (void *)iterate_dir_after,
+			    VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS);
+}
+
+/* Android 16 LTO can inline filename_lookup in user_path_at and iterate_dir
+ * in getdents64. As in kmod, cover the former's caller and the directory
+ * operations themselves. Never wrap the same directory context twice. */
+static int install_filesystem_entrypoints(void)
+{
+	if ((unsigned int)kver < VPNHIDE_KVER(6, 12, 0))
+		return install_directory_hook("iterate_dir");
+	return install_hook("user_path_at", 4, 0, (void *)user_path_at_after,
+			    VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS) &&
+	       install_directory_hook("kernfs_fop_readdir") &&
+	       install_directory_hook("proc_sys_readdir");
+}
+
 static int install_filesystem_hooks(void)
 {
 	unsigned int registration_start = nr_hook_registrations;
@@ -1957,9 +1984,7 @@ static int install_filesystem_hooks(void)
 	    !install_hook("vfs_getattr", getattr_argno, 0,
 			  (void *)vfs_getattr_after,
 			  VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS) ||
-	    !install_hook("iterate_dir", 2, (void *)iterate_dir_before,
-			  (void *)iterate_dir_after,
-			  VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS)) {
+	    !install_filesystem_entrypoints()) {
 		rollback_hook_registrations(registration_start);
 		installed_hooks &=
 			~vpnhide_hook_bit(VPNHIDE_HOOK_FILESYSTEM_IFACE_PATHS);
