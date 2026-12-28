@@ -399,6 +399,13 @@ preference. The preference, its revision and any required capacity check
 survive. The next boot uses the saved choice if Builtin is absent and it is
 safe and compatible. An explicit return to Auto clears a manual preference.
 
+A Core-authorized Zygisk recipient can be withdrawn by choosing Auto.
+The writer checks the exact installed component and stages its inert
+replacement through the root manager. This opt-out remains available when
+the kernel has no eligible backend. The same ownership checks apply, and a
+kernel load still requires a new boot and verified withdrawal. An adopted
+legacy module is outside this managed operation.
+
 The existing internal `BackendChoice` encoding still represents exact pins
 for restoration in the same boot, including Builtin. Old development records
 pinning Builtin map to Auto for future choices. Their original receipt is

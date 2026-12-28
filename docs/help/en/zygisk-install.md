@@ -30,6 +30,11 @@ LSPosed alone does not prove that the VPN Hide payload is ready.
 A restart-pending or unverified backend is not active protection. Follow the
 Dashboard's action and retain diagnostic errors when asking for support.
 
+To stop using the managed Zygisk component, select **Auto (kernel)** in
+**Settings → Native backend**, save and restart the device. This leaves the
+Zygisk provider and its other modules in place. Without a compatible kernel
+backend, VPN Hide will show that Native protection is unavailable.
+
 ## Applying changes
 
 Already-running apps can retain an older hook policy. Force-stop and reopen a

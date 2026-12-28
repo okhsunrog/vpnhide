@@ -581,6 +581,12 @@ impl PreparedBackendChoice {
                 reason: "builtin_backend_requires_kernel_change".into(),
             });
         }
+        // Opting out of process injection is useful even with no compatible
+        // kernel backend. The writer still verifies the exact managed runtime
+        // and its staged withdrawal before committing this choice.
+        if self.withdrawal.is_some() && request.choice == BackendChoice::Auto {
+            return Ok(());
+        }
         if crate::payloads::selection::preferred(
             &self.preview.assessment.candidates,
             request.choice,

@@ -118,6 +118,28 @@ fn auto_accepts_a_kpm_only_preview_but_never_overrides_an_ownership_hold() {
     state.shutdown();
 }
 
+#[test]
+fn only_an_explicit_managed_withdrawal_can_choose_auto_with_no_alternative() {
+    let (_root, state, mut prepared) = fixture();
+    let auto = BackendChoiceRequest {
+        choice: BackendChoice::Auto,
+        ..request()
+    };
+    prepared.preview.assessment.candidates.clear();
+    prepared.preview.assessment.decision = Decision::NoEligibleCandidate;
+    assert!(prepared.check(&auto).is_err());
+    let (_source, withdrawal) =
+        crate::maintenance::zygisk_projection::withdrawal::tests::fixture(true);
+    prepared.withdrawal = Some(withdrawal);
+    prepared.check(&auto).unwrap();
+    assert!(prepared.check(&request()).is_err());
+    for ownership in [Ownership::Unknown, Ownership::Foreign] {
+        prepared.preview.ownership = ownership;
+        assert!(prepared.check(&auto).is_err());
+    }
+    state.shutdown();
+}
+
 fn execute(
     state: &Arc<CoreState>,
     op: OperationId,

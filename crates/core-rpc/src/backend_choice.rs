@@ -159,10 +159,18 @@ impl BackendChoiceStatus {
 
     pub fn options(&self, native: &crate::NativeRuntime) -> &'static [BackendPreference] {
         match native.selected() {
-            // Existing injection requires a managed withdrawal. A built-in
-            // kernel never accepts a competing load. Allow an explicit return
-            // to Auto while a saved preference is overridden.
+            // Only a Core-authorized runtime can use managed withdrawal.
+            // Keep the current session until the user restarts the device.
+            Some(NativeBackend::Zygisk)
+                if self.desired == BackendPreference::Zygisk
+                    && native.receiver().is_some_and(|r| {
+                        r.implementation.mode == crate::SelectionMode::Authorized
+                    }) =>
+            {
+                &[BackendPreference::Auto]
+            }
             Some(NativeBackend::Zygisk) => &[],
+            // A built-in kernel never accepts a competing load.
             Some(NativeBackend::Builtin) if self.desired == BackendPreference::Auto => &[],
             Some(NativeBackend::Builtin) => &[BackendPreference::Auto],
             _ => &BackendPreference::OPTIONS,
@@ -184,6 +192,33 @@ impl BackendChoiceStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_managed_zygisk_choice_can_return_to_auto_once() {
+        use crate::{NativeRuntime, NativeSelection, SelectionMode};
+        let mut native = NativeRuntime::default();
+        let mut status = BackendChoiceStatus {
+            desired: BackendPreference::Zygisk,
+            requested_in_boot: None,
+            migration_offer: None,
+            operation: None,
+            revision: 3,
+        };
+        let legacy = NativeSelection {
+            backend: NativeBackend::Zygisk,
+            mode: SelectionMode::Adopted,
+            filesystem_hiding: None,
+        };
+        native.bind(Some(legacy));
+        assert!(status.options(&native).is_empty());
+        native.bind(Some(NativeSelection {
+            mode: SelectionMode::Authorized,
+            ..legacy
+        }));
+        assert_eq!(status.options(&native), [BackendPreference::Auto]);
+        status.desired = BackendPreference::Auto;
+        assert!(status.options(&native).is_empty());
+    }
 
     #[test]
     fn client_preferences_exclude_builtin_and_durable_pins_roundtrip() {

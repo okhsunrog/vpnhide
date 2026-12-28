@@ -89,7 +89,13 @@ private fun BackendChoiceDialog(
         title = { Text(stringResource(R.string.backend_choice_title)) },
         text = {
             Column {
-                Text(stringResource(R.string.backend_choice_explanation))
+                val explanation =
+                    if (status.desired == CoreBackendPreference.ZYGISK && status.options.singleOrNull() == CoreBackendPreference.AUTO) {
+                        R.string.backend_choice_leave_zygisk
+                    } else {
+                        R.string.backend_choice_explanation
+                    }
+                Text(stringResource(explanation))
                 status.options.forEach { option ->
                     Row(Modifier.clickable { selected = option }) {
                         RadioButton(selected = selected == option, onClick = { selected = option })
