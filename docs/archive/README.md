@@ -1,5 +1,9 @@
 # Historical evidence and proposals
 
+## December 2026 experiments
+
+- [Zygisk directory and Core service startup](2026-12-28-zygisk-service-startup.md)
+
 ## Pre-review snapshot · 15 December 2026
 
 These source-pinned records preserve earlier details and historical limitations.
