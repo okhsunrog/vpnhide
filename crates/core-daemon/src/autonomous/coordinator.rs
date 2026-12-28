@@ -327,18 +327,24 @@ struct NativeEvidence {
 }
 struct MeasurementFailure {
     transient: bool,
-    kernel_filters: Option<KernelFilterResult>,
-    bind_request_denied: bool,
-    link_request_denial: Option<LinkRequestDenial>,
-    routes: Option<ScopedRouteResult>,
-    filesystem: Option<vpnhide_diagnostic_model::ScopedFilesystemResult>,
-    sys_interfaces: Option<vpnhide_diagnostic_model::ScopedSysInterfaceResult>,
-    proc_interfaces: Option<ScopedProcInterfaceResult>,
-    addresses: Option<ScopedAddressResult>,
-    binding: Option<ScopedBindResult>,
+    evidence: NativeEvidence,
     failure: DiagnosticFailure,
-    native: Option<ScopedNativeResult>,
     cleanup_confirmed: Option<bool>,
+}
+
+impl NativeEvidence {
+    fn record(self, run: &mut DiagnosticRun) -> Option<ScopedNativeResult> {
+        run.kernel_filters = self.kernel_filters;
+        run.bind_request_denied = self.bind_request_denied;
+        run.link_request_denial = self.link_request_denial;
+        run.routes = self.routes;
+        run.filesystem = self.filesystem;
+        run.sys_interfaces = self.sys_interfaces;
+        run.proc_interfaces = self.proc_interfaces;
+        run.addresses = self.addresses;
+        run.binding = self.binding;
+        self.native
+    }
 }
 
 fn transient_worker_error(error: &io::Error) -> bool {
@@ -567,17 +573,8 @@ impl Coordinator {
             Ok(_) => self.measure(&state, session),
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(detail),
-                kernel_filters: None,
-                bind_request_denied: false,
-                link_request_denial: None,
-                routes: None,
-                filesystem: None,
-                sys_interfaces: None,
-                proc_interfaces: None,
-                addresses: None,
-                binding: None,
+                evidence: NativeEvidence::default(),
                 failure: diagnostic_io_failure(DiagnosticStage::WorkerStart, detail),
-                native: None,
                 cleanup_confirmed: Some(true),
             })),
         };
@@ -624,38 +621,16 @@ impl Coordinator {
         let Some(run) = inner.last.as_mut() else {
             return;
         };
-        match result {
-            Ok(evidence) => {
-                run.kernel_filters = evidence.kernel_filters;
-                run.bind_request_denied = evidence.bind_request_denied;
-                run.link_request_denial = evidence.link_request_denial;
-                run.routes = evidence.routes;
-                run.filesystem = evidence.filesystem;
-                run.sys_interfaces = evidence.sys_interfaces;
-                run.proc_interfaces = evidence.proc_interfaces;
-                run.addresses = evidence.addresses;
-                run.binding = evidence.binding;
-                run.outcome = DiagnosticOutcome::Finished {
-                    native: evidence.native,
-                };
-            }
-            Err(failure) => {
-                run.kernel_filters = failure.kernel_filters;
-                run.bind_request_denied = failure.bind_request_denied;
-                run.link_request_denial = failure.link_request_denial;
-                run.routes = failure.routes;
-                run.filesystem = failure.filesystem;
-                run.sys_interfaces = failure.sys_interfaces;
-                run.proc_interfaces = failure.proc_interfaces;
-                run.addresses = failure.addresses;
-                run.binding = failure.binding;
-                run.outcome = DiagnosticOutcome::Infrastructure {
-                    failure: failure.failure,
-                    native: failure.native,
-                    cleanup_confirmed: failure.cleanup_confirmed,
-                }
-            }
-        }
+        run.outcome = match result {
+            Ok(evidence) => DiagnosticOutcome::Finished {
+                native: evidence.record(run),
+            },
+            Err(failure) => DiagnosticOutcome::Infrastructure {
+                failure: failure.failure,
+                native: failure.evidence.record(run),
+                cleanup_confirmed: failure.cleanup_confirmed,
+            },
+        };
         if let Some((framework, _)) = framework {
             run.record_framework(framework);
         }
@@ -729,16 +704,7 @@ impl Coordinator {
                 .map_err(|(stage, error)| {
                     Box::new(MeasurementFailure {
                         transient: transient_worker_error(&error),
-                        kernel_filters: None,
-                        bind_request_denied: false,
-                        link_request_denial: None,
-                        routes: None,
-                        filesystem: None,
-                        sys_interfaces: None,
-                        proc_interfaces: None,
-                        addresses: None,
-                        binding: None,
-                        native: None,
+                        evidence: NativeEvidence::default(),
                         failure: diagnostic_io_failure(stage, &error),
                         cleanup_confirmed: Some(true),
                     })
@@ -767,17 +733,8 @@ impl Coordinator {
                 let (_, route_cleaned) = self.finish_route_fixture(routes, &unavailable);
                 return Err(Box::new(MeasurementFailure {
                     transient: transient_worker_error(&failure.error),
-                    kernel_filters: None,
-                    bind_request_denied: false,
-                    link_request_denial: None,
-                    routes: None,
-                    filesystem: None,
-                    sys_interfaces: None,
-                    proc_interfaces: None,
-                    addresses: None,
-                    binding: None,
+                    evidence: NativeEvidence::default(),
                     failure: diagnostic_io_failure(DiagnosticStage::NativeFixture, &failure.error),
-                    native: None,
                     cleanup_confirmed: if route_cleaned && twin_clean {
                         cleaned
                     } else {
@@ -896,31 +853,24 @@ impl Coordinator {
             )
         });
         let cleaned = native_clean && route_clean;
+        let evidence = NativeEvidence {
+            address_snapshot_unstable,
+            kernel_filters,
+            bind_request_denied: completion.bind_request_denied,
+            link_request_denial: completion.link_request_denial,
+            routes: Some(routes),
+            filesystem: Some(completion.filesystem),
+            sys_interfaces: Some(completion.sys_interfaces),
+            proc_interfaces: Some(completion.proc_interfaces),
+            addresses: Some(completion.addresses),
+            native: Some(completion.result),
+            binding: Some(completion.binding),
+        };
         match report {
-            Ok(_) if cleaned => Ok(NativeEvidence {
-                address_snapshot_unstable,
-                kernel_filters,
-                bind_request_denied: completion.bind_request_denied,
-                link_request_denial: completion.link_request_denial,
-                routes: Some(routes),
-                filesystem: Some(completion.filesystem),
-                sys_interfaces: Some(completion.sys_interfaces),
-                proc_interfaces: Some(completion.proc_interfaces),
-                addresses: Some(completion.addresses),
-                native: Some(completion.result),
-                binding: Some(completion.binding),
-            }),
+            Ok(_) if cleaned => Ok(evidence),
             Ok(_) => Err(Box::new(MeasurementFailure {
                 transient: false,
-                kernel_filters,
-                bind_request_denied: completion.bind_request_denied,
-                link_request_denial: completion.link_request_denial,
-                routes: Some(routes),
-                filesystem: Some(completion.filesystem),
-                sys_interfaces: Some(completion.sys_interfaces),
-                proc_interfaces: Some(completion.proc_interfaces),
-                addresses: Some(completion.addresses),
-                binding: Some(completion.binding),
+                evidence,
                 failure: DiagnosticFailure {
                     stage: DiagnosticStage::Cleanup,
                     kind: DiagnosticFailureKind::CleanupUnconfirmed,
@@ -931,22 +881,12 @@ impl Coordinator {
                     }
                     .into(),
                 },
-                native: Some(completion.result),
                 cleanup_confirmed: Some(false),
             })),
             Err(detail) => Err(Box::new(MeasurementFailure {
                 transient: transient_worker_error(&detail),
-                kernel_filters,
-                bind_request_denied: completion.bind_request_denied,
-                link_request_denial: completion.link_request_denial,
-                routes: Some(routes),
-                filesystem: Some(completion.filesystem),
-                sys_interfaces: Some(completion.sys_interfaces),
-                proc_interfaces: Some(completion.proc_interfaces),
-                addresses: Some(completion.addresses),
-                binding: Some(completion.binding),
+                evidence,
                 failure: diagnostic_io_failure(worker_stage, &detail),
-                native: Some(completion.result),
                 cleanup_confirmed: Some(cleaned),
             })),
         }
@@ -1894,7 +1834,7 @@ mod tests {
         // rather than opening /dev/net/tun or manufacturing native observations.
         let failure = coordinator.measure(&state, run.session).err().unwrap();
         assert_eq!(failure.failure.stage, DiagnosticStage::WorkerStart);
-        assert!(failure.native.is_none());
+        assert!(failure.evidence.native.is_none());
         assert_eq!(failure.cleanup_confirmed, Some(true));
     }
     #[test]
