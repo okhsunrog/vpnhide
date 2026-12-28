@@ -200,6 +200,11 @@ An unsuccessful manager call leaves the operation uncertain. Record only
 exit status, timeout, output truncation or an I/O error category. Never infer
 success from output. Verify both manager destinations on the recovery path.
 
+On [Magisk 31.1 in Android ARM64 QEMU](archive/2026-12-28-zygisk-runtime.md#magisk-311-on-arm64)
+the manager accepted the ZIP and created a writable metadata placeholder
+and staging parent. The current readback rejects those modes. Matching
+library hashes alone cannot turn this into a confirmed installation.
+
 The shared Rust host tooling now forms descriptor schema2 from the exact final
 package bytes and typed compatibility constants. It includes service, sepolicy
 and module.prop identities. Core's post-customize image fence checks the selected
@@ -238,10 +243,13 @@ restart keeps the old code and current journal-owned policy. Signed source and
 exact promoted companion are checked before new-boot bootstrap; no silent live
 refresh or reboot occurs.
 
-A confirmed inert withdrawal stays withdrawn during a later Core source update.
+A confirmed inert withdrawal stays withdrawn during a later paired Core source update.
 The retained tombstone and signed new source bind the subsequent negative proof;
 old source evidence cannot authorize new kernel admission. Historical publication,
 withdrawal and Unknown receipts are preserved. The manager install hook supports bounded old-Core continuity below.
+The [manual ZIP experiment](archive/2026-12-28-zygisk-runtime.md#returning-to-auto)
+shows that the remaining withdrawal directory still prevents a standalone
+Core upgrade, even after Auto has successfully selected KPM.
 Core replacement still refuses incidental legacy retirement instead of deleting
 a working installation. Explicit warned separate-module adoption is bounded as
 described below; it does not claim automatic continuation.

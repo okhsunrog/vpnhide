@@ -4,6 +4,7 @@
 
 - [Android self-test coverage and timing since 1.3.1](2026-12-28-android-network-self-test.md)
 - [Zygisk directory and Core service startup](2026-12-28-zygisk-service-startup.md)
+- [Managed Zygisk activation, updates and self-tests](2026-12-28-zygisk-runtime.md)
 
 ## Pre-review snapshot · 15 December 2026
 

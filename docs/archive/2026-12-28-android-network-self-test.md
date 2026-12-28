@@ -61,3 +61,27 @@ additional series with VPN Hide itself routed, the autonomous suite passed
 22 of 22 five times with an empty underlying list and four times in airplane
 mode without Wi-Fi. Those nine results cover the synthetic suite. The
 active legacy comparison remains part of the separate network view.
+
+## Final Pixel series
+
+Installed the ordinary development APK and full Core ZIP from `1118fc87`,
+verified their installed hashes and kept the original provider, KPM and
+settings. The automatic run and the next 76 requests all finished with 22/22.
+The automatic run was already published when read, so only requests were timed.
+
+| Conditions | Requests | Median, ms |
+| --- | ---: | ---: |
+| Wi-Fi with worker timing logs | 12 | 3214 |
+| Warm-up | 2 | 3236 |
+| Wi-Fi without VPN | 20 | 3272 |
+| Airplane mode without Wi-Fi | 10 | 3214 |
+| Wi-Fi restored | 2 | 3191 |
+| Test VPN excludes VPN Hide | 10 | 3176 |
+| Test VPN includes VPN Hide | 20 | 3202 |
+
+In separate twelve-run Wi-Fi series the median duration from the first
+Java phase to the final response went from 2337 ms on APK `6a0a24f4` and
+Core `d984b991` to 1947 ms on the final pair. The full request went from
+3554 to 3214 ms. Identical fixture text now reuses its decoded value,
+with independent checks of the current file and lease on each use.
+These numbers describe one phone and include normal run-to-run variation.

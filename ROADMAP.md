@@ -76,7 +76,7 @@ or E is settled. Keep the 32-bit device experiment deferred.
 | [Package settings](docs/config-coordinator.md) | Shared edits, role previews and UID capacity accounting. | Keep settings editable while a receiver is unavailable. Reconcile package/UID changes. Fix clearing an absent package in a draft ([377](https://github.com/okhsunrog/vpnhide/issues/377)). Preserve partial-profile selections. |
 | [Native selection](docs/rfcs/0007-native-lifecycle.md) | Auto prefers Builtin, then eligible kmod or KPM, retaining the previous compatible kernel choice. A proven no-effect refusal allows one alternative at boot. Manual choices exclude Builtin. | Verify Builtin takeover on a real kernel change. Verify fresh Auto when only KPM is eligible. Explain automatic changes and KPM prerequisites. |
 | [KMI resolution](docs/rfcs/0001-automatic-gki-kmi-selection.md) | Signed catalog checks, passive evidence, isolated QEMU preflight. | Verify production resolution of ambiguous cases on final bytes. Do not treat the experimental oracle as production dispatch. |
-| [Zygisk](docs/rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) | Core stages a managed component. Auto allows withdrawal even without a kernel alternative. [Service experiments](docs/archive/2026-12-28-zygisk-service-startup.md) cover Magisk and KernelSU Next. | Verify loader readiness, updates and a full switch on devices. Resolve packaging, mixed ABI and interrupted installs. Remove dependence on all-process history. |
+| [Zygisk](docs/rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) | [Service trials](docs/archive/2026-12-28-zygisk-service-startup.md) and [managed runtime trials](docs/archive/2026-12-28-zygisk-runtime.md) cover different questions. A confirmed policy and matching publication complete setup for new processes. Auto allows withdrawal without a kernel alternative. | Resolve provider compatibility, the upgrade path, mixed ABI and interrupted installs before choosing a release layout. |
 | [Diagnostics](#diagnostic-self-test-simplification) | Core owns an autonomous run, typed outcomes and publication. | Finish controls and released coverage comparison. Keep overall readiness separate from individual successes. |
 | [Migration and recovery](docs/rfcs/0009-release-and-compatibility.md#installation-and-migration) | Import adapters, manager handoff and some guarded maintenance flows exist. | Prove complete upgrades, including old Zygisk with Ports. Recover an uncertain manager result without a persistent global Busy. Define reset versus removal. |
 | [Versions and updates](docs/rfcs/0009-release-and-compatibility.md) | Lockstep release scripts, exact RPC equality, APK WorkManager checks latest tag. | Split component updates under one numeric release sequence. Keep both files available, verify signed reuse and either manual upgrade order. |
@@ -139,8 +139,9 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [x] Kernel reads owned by Core. Root plus TUN twin in normal kmod/Builtin code. [Linux comparison](docs/archive/2026-11-29-native-twin-qualification.md), [Android kmod comparison](docs/archive/2026-11-29-kmod-vfs-qualification.md) and [non-target regression](docs/archive/2026-11-28-qemu-non-target-and-route-twin.md) cover specific images.
 - [x] [Integrated Android ARM64 kmod](docs/archive/2026-11-29-core-tun-twin.md) confirmed 13 native groups with optional paths. Java and Ports timed out in those TCG sessions.
 - [x] KPM twin on Linux 6.1 and 6.6 with enabled and disabled filters. The control exposed an IPv6 RTM_GETADDR leak. Corrected the GKI layout and verified 22/22 across five Pixel runs on KPatch-Next.
+- [ ] Resolve the two [KPM interface path failures](docs/archive/2026-12-28-zygisk-runtime.md#optional-interface-paths-on-kpm) on the Cuttlefish 6.12.74 image. Both reproduce on Linux QEMU, while the reference 6.12.89 build passes.
 - [x] Removed Native RAW from the three kernel backends, Core, the worker protocol and debug exports. Java stimulus phases remain. On Pixel 7 Pro with KPatch-Next, RPC51 pair `0a6c5e46` passed the automatic run and ten consecutive 22/22 runs with filesystem paths enabled. Builtin passed compilation and integration-script tests only.
-- [ ] Qualify Zygisk. The Android worker now reads both TUN controls through the existing session. Verify enabled and deliberately disabled filtering, cleanup and supported reader scope on devices. Complete integrated Builtin qualification separately.
+- [ ] Finish [Zygisk qualification](docs/archive/2026-12-28-zygisk-runtime.md). On ARM64, the NeoZygisk test exposed an ioctl count discrepancy. Zygisk Next and ReZygisk did not establish loader readiness in this guest. Complete the physical Native Zygisk and integrated Builtin tests separately.
 - [x] Compared the 1.3.1 Java hook groups and autonomous self-test. The eight hook groups remain. The [network checks](docs/diagnostics.md#android-network-observations) now isolate three synchronous outcomes and cover NOT_VPN, LinkProperties routes and matching callbacks within the existing rows.
 - [x] Include the by-type handle ([144](https://github.com/okhsunrog/vpnhide/pull/144)) and `VpnTransportInfo` in the existing network list and capability checks. A missing control from the app is distinct from registration in system_server.
 - [x] [Pixel RPC53 comparison](docs/archive/2026-12-28-android-network-self-test.md) with and without routed VPN, and offline. The separate legacy active-network probe saw 31 matches and 27 missing pairs. The host model catches the contradiction in [368](https://github.com/okhsunrog/vpnhide/issues/368).
@@ -154,16 +155,21 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 and manager safeguards remain necessary until their replacements are verified.
 Reproduced `ManagerOutcomeUnknown` followed by `Busy` on the test Pixel.
 Verified recovery after a reboot with both runtime destinations absent.
-KernelSU Next 3.4.2 rejected an anonymous ZIP during path resolution on
-Android ARM64 QEMU. Verify the [private ZIP handoff](docs/core-maintenance.md#manager-readable-zygisk-zip)
-for installation, update and withdrawal, including the actual module contents
-and recovery options. Keep Magisk provider trials separate.
+KernelSU Next 3.4.2 rejected an anonymous ZIP during path resolution. The
+[private ZIP handoff](docs/core-maintenance.md#manager-readable-zygisk-zip)
+passed managed installation, paired updates including a lost client reply,
+and withdrawal on Android ARM64 QEMU. Resolve [manual Core upgrades after
+withdrawal](docs/archive/2026-12-28-zygisk-runtime.md#returning-to-auto).
+The inert manager entry still requires a paired update. Verify recovery
+separately from loader readiness on each manager. On [Magisk 31.1 ARM64](docs/archive/2026-12-28-zygisk-runtime.md#magisk-311-on-arm64)
+the initial staged files matched but the metadata directory permissions
+caused a readback failure.
 
 ## Open experiments
 
 - Compare one installed module with a managed runtime using the [provider matrix](docs/rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment).
 - **TODO · deferred ARM32 device experiment.** On the test Pixel 7 Pro, later check whether root can enable a 32-bit Zygote and, if feasible, verify Zygisk in a genuine 32-bit process. Android slot only. Leave the NixOS slot untouched. Record this separately from QEMU TCG. The phone experiment and the [secondary launcher proposal](https://github.com/okhsunrog/vpnhide/tree/research/secondary32-abi) do not block 2.0.
-- Validate the startup order ZIP → reboot → APK alongside both orders before one reboot. Do not equate socket rebind with completed activation.
+- ZIP → reboot → APK established RPC in the original Core epoch on Magisk 31.1 ARM64. Test full activation on a compatible backend and both orders before one reboot.
 - Automatic matching of new apps is designed in [0006](docs/rfcs/0006-core-state.md#package-changes-and-drafts). Delivery of the UI depends on schedule.
 
 ## Final build and acceptance gates
