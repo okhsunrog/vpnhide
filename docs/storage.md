@@ -132,8 +132,11 @@ manual and automatic hiding.
 
 The role/hidden-set transformation is shared Rust
 `core-rpc::config_selection`, called locally through generated UniFFI by the
-Android inventory adapter. A partial profile scan preserves unseen automatic
-members instead of treating absent observations as uninstall evidence. Kotlin
+Android inventory adapter. Each auto-hide update takes the signals and
+completeness from the same package scan. An incomplete user list or a failed
+profile scan preserves unseen automatic members, even without a named profile
+warning. An explicit exclusion or disabling both automatic rules takes
+precedence. A complete scan can remove missing automatic matches. Kotlin
 does not maintain a second role reconstruction or auto-hidden policy. Production
 boot also prepares the managed diagnostic target in Core before backend policy
 is frozen. Android observation/reconciliation scheduling remains an app adapter.

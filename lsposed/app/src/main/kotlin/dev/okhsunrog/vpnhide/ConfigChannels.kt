@@ -1,12 +1,12 @@
 package dev.okhsunrog.vpnhide
 
 import android.content.Context
-import dev.okhsunrog.vpnhide.picker.AppAutoHideSignal
+import dev.okhsunrog.vpnhide.picker.AutoHideScan
 import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
 
 /**
  * Re-materialize `settings.autoHiddenPackages` for the fresh on-disk config against
- * fresh VpnService [signals], and persist it iff the auto-hidden set changed.
+ * the latest package [scan], and persist it iff the auto-hidden set changed.
  * This keeps a newly-installed VPN app hidden from observers after a Hiding-tab
  * Refresh or a cold start, without the user having to open the picker and Save.
  *
@@ -18,13 +18,13 @@ import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
  */
 internal suspend fun reconcileAutoHiddenPackages(
     context: Context,
-    signals: Collection<AppAutoHideSignal>,
+    scan: AutoHideScan,
 ): Boolean {
     val selfPkg = context.packageName
     val result =
         CanonicalConfigRepository.commit(
             CanonicalMutation(emptyList(), source = OperationSource.System, transform = { fresh ->
-                applyAutoHiddenPackages(fresh, selfPkg, signals)
+                applyAutoHiddenPackages(fresh, selfPkg, scan)
             }),
         )
     if (!result.succeeded) {

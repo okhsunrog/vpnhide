@@ -148,14 +148,16 @@ pub fn reconcile_auto_hidden(
         .cloned()
         .collect();
     let mut automatic = auto_hidden(signals, &config.settings, self_pkg);
-    if partial {
+    if partial && (config.settings.auto_hide_vpn_services || config.settings.auto_hide_vpn_name) {
         let seen: BTreeSet<_> = signals.iter().map(|s| &s.package).collect();
         automatic.extend(
             config
                 .settings
                 .auto_hidden_packages
                 .iter()
-                .filter(|p| !seen.contains(p))
+                .filter(|p| {
+                    !seen.contains(p) && !config.settings.auto_hide_excluded_packages.contains(*p)
+                })
                 .cloned(),
         );
     }
@@ -170,6 +172,7 @@ pub fn update_manual_hidden(
     visible: &BTreeSet<String>,
     selected: &BTreeSet<String>,
     signals: &[AutoHideSignal],
+    partial: bool,
 ) -> CanonicalConfig {
     let next: BTreeSet<_> = manual_hidden(&config, self_pkg)
         .difference(visible)
@@ -179,7 +182,7 @@ pub fn update_manual_hidden(
     let mut roles = role_sets(&config);
     roles.hidden = hidden_packages(&next, self_pkg);
     let manual = build_roles(config.debug, None, &roles, Some(&config));
-    reconcile_auto_hidden(manual, self_pkg, signals, false)
+    reconcile_auto_hidden(manual, self_pkg, signals, partial)
 }
 
 /// Visible rows are explicit role selections. Missing rows keep their existing

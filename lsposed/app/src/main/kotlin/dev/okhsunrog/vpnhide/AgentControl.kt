@@ -33,9 +33,7 @@ import dev.okhsunrog.vpnhide.picker.labelWithUsers
 import dev.okhsunrog.vpnhide.picker.parseTargetsSnapshot
 import dev.okhsunrog.vpnhide.picker.resolveHookSelection
 import dev.okhsunrog.vpnhide.picker.resolveNativeHookSelection
-import dev.okhsunrog.vpnhide.picker.toAutoHideSignal
 import dev.okhsunrog.vpnhide.picker.updateManualHiddenPackages
-import dev.okhsunrog.vpnhide.settings.removeConfiguredPackages
 import dev.okhsunrog.vpnhide.statistics.BackendStatistics
 import dev.okhsunrog.vpnhide.statistics.StatisticsRow
 import dev.okhsunrog.vpnhide.statistics.StatisticsState
@@ -438,7 +436,7 @@ internal object AgentControl {
         autoHideVpnName: Boolean? = null,
     ): AgentMutationResult =
         withAppContext(context) { context ->
-            val apps = AppListCache.loadForAgent(context, force = true)
+            val snapshot = AppListCache.loadSnapshotForAgent(context, force = true)
             val edits =
                 listOfNotNull(
                     autoHideVpnServices?.let {
@@ -460,7 +458,7 @@ internal object AgentControl {
                             applyAutoHiddenPackages(
                                 config = base.copy(settings = nextSettings),
                                 selfPkg = context.packageName,
-                                signals = apps.map(AppSummary::toAutoHideSignal),
+                                scan = snapshot.autoHide,
                             )
                         canonicalConfigWithSelfTarget(next, context.packageName)
                     },
@@ -478,8 +476,8 @@ internal object AgentControl {
         packageNames: List<String>,
     ): AgentMutationResult =
         withAppContext(context) { context ->
-            val apps = AppListCache.loadForAgent(context, force = true)
-            val visiblePackages = apps.mapTo(mutableSetOf()) { it.packageName }
+            val snapshot = AppListCache.loadSnapshotForAgent(context, force = true)
+            val visiblePackages = snapshot.apps.mapTo(mutableSetOf()) { it.packageName }
             val selected = packageNames.map(::requirePackageName).toSortedSet()
             applyCanonicalMutationForAgent(
                 CanonicalMutation(
@@ -493,7 +491,7 @@ internal object AgentControl {
                                 selfPkg = context.packageName,
                                 visiblePackages = visiblePackages,
                                 selectedManualHiddenPackages = selected,
-                                signals = apps.map(AppSummary::toAutoHideSignal),
+                                scan = snapshot.autoHide,
                             )
                         canonicalConfigWithSelfTarget(next, context.packageName)
                     },

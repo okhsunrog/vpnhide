@@ -113,36 +113,22 @@ internal fun buildCanonicalConfigForAppPickerSave(
         partial,
     ).toCanonical()
 
-/**
- * [partial] is true when the picker's app-list scan (see
- * [PackageInventory.partial]) was partial — some profile other than user 0
- * didn't scan this run. [signals] then covers only the packages the picker
- * could see, so a package auto-hidden in a previous save but absent from
- * [signals] gets its `autoHiddenPackages` membership preserved (decision A:
- * a VPN app that lives only in an un-scanned profile must not get un-hidden
- * by a partial-scan Save) instead of being recomputed away.
- */
+/** Keep the signals together with the completeness of the exact scan that produced them.
+ * Missing apps in a partial scan may still be installed in another profile. */
+internal data class AutoHideScan(
+    val signals: List<AppAutoHideSignal>,
+    val partial: Boolean,
+) {
+    companion object {
+        val Unavailable = AutoHideScan(emptyList(), partial = true)
+    }
+}
+
 internal fun applyAutoHiddenPackages(
     config: CanonicalConfig,
     selfPkg: String,
-    signals: Collection<AppAutoHideSignal>,
-    partial: Boolean = false,
-): CanonicalConfig = previewAutoHidden(config.toCore(), selfPkg, signals.toCoreSignals(), partial).toCanonical()
-
-/**
- * Whether re-materializing the auto-hidden set against fresh [signals] would
- * change the set persisted for [config] — i.e. whether the startup / Refresh
- * reconcile needs to write. The reconcile write-guard: a newly-installed VPN
- * app that isn't in `autoHiddenPackages` yet flips this true; an unchanged set
- * keeps it false so the reconcile is a no-op.
- */
-internal fun autoHiddenPackagesNeedReconcile(
-    config: CanonicalConfig,
-    selfPkg: String,
-    signals: Collection<AppAutoHideSignal>,
-): Boolean =
-    applyAutoHiddenPackages(config, selfPkg, signals).settings.autoHiddenPackages !=
-        config.settings.autoHiddenPackages
+    scan: AutoHideScan,
+): CanonicalConfig = previewAutoHidden(config.toCore(), selfPkg, scan.signals.toCoreSignals(), scan.partial).toCanonical()
 
 internal fun manualHiddenPackages(
     config: CanonicalConfig,
@@ -154,14 +140,15 @@ internal fun updateManualHiddenPackages(
     selfPkg: String,
     visiblePackages: Set<String>,
     selectedManualHiddenPackages: Set<String>,
-    signals: Collection<AppAutoHideSignal>,
+    scan: AutoHideScan,
 ): CanonicalConfig =
     previewManualHiddenUpdate(
         config.toCore(),
         selfPkg,
         visiblePackages.toList(),
         selectedManualHiddenPackages.toList(),
-        signals.toCoreSignals(),
+        scan.signals.toCoreSignals(),
+        scan.partial,
     ).toCanonical()
 
 private fun canonicalBaseForSave(

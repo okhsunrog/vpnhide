@@ -143,6 +143,25 @@ fn partial_scan_preserves_unseen_auto_hidden_but_recomputes_observed_packages() 
     assert_eq!(partial.settings.auto_hidden_packages, set(&["unseen"]));
     assert_eq!(manual_hidden(&partial, "self"), set(&["manual"]));
     assert!(!partial.apps.contains_key("observed"));
+    let visible = set(&["manual", "other", "unseen"]);
+    let selected = set(&["other"]);
+    let mut edited = update_manual_hidden(partial, "self", &visible, &selected, &observed, true);
+    assert_eq!(edited.settings.auto_hidden_packages, set(&["unseen"]));
+    assert_eq!(manual_hidden(&edited, "self"), selected);
+    let mut disabled = edited.clone();
+    disabled.settings.auto_hide_vpn_services = false;
+    disabled.settings.auto_hide_vpn_name = false;
+    let disabled = reconcile_auto_hidden(disabled, "self", &observed, true);
+    assert!(!disabled.apps.contains_key("unseen"));
+    assert!(disabled.apps["other"].hidden);
+    edited
+        .settings
+        .auto_hide_excluded_packages
+        .insert("unseen".into());
+    let excluded = update_manual_hidden(edited, "self", &visible, &selected, &observed, true);
+    assert!(!excluded.apps.contains_key("unseen"));
+    assert!(excluded.settings.auto_hidden_packages.is_empty());
+    assert_eq!(manual_hidden(&excluded, "self"), selected);
     let complete = reconcile_auto_hidden(base, "self", &observed, false);
     assert!(complete.settings.auto_hidden_packages.is_empty());
     assert!(!complete.apps.contains_key("unseen"));
@@ -243,6 +262,7 @@ fn manual_hidden_replaces_only_visible_manual_members_and_keeps_other_roles() {
         &set(&["visible", "new"]),
         &set(&["new"]),
         &signals(),
+        false,
     );
     assert_eq!(manual_hidden(&result, "self"), set(&["missing", "new"]));
     assert!(result.apps["visible"].java && !result.apps["visible"].hidden);

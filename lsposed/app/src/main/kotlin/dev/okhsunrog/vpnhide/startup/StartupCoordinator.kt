@@ -16,10 +16,9 @@ import dev.okhsunrog.vpnhide.diagnostics.DiagnosticsCache
 import dev.okhsunrog.vpnhide.diagnostics.retryDiagnosticsAndDashboard
 import dev.okhsunrog.vpnhide.ensureSelfInTargets
 import dev.okhsunrog.vpnhide.next
-import dev.okhsunrog.vpnhide.picker.AppAutoHideSignal
 import dev.okhsunrog.vpnhide.picker.AppListCache
+import dev.okhsunrog.vpnhide.picker.AutoHideScan
 import dev.okhsunrog.vpnhide.picker.TargetsCache
-import dev.okhsunrog.vpnhide.picker.toAutoHideSignal
 import dev.okhsunrog.vpnhide.reconcileAutoHiddenPackages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -60,8 +59,8 @@ internal class StartupCoordinator(
     private val cleanupZygiskStatus: (Context, String?) -> Unit = ::cleanupStaleZygiskStatus,
     private val invalidateRootSnapshot: () -> Unit = { RootSnapshotCache.markStale(dev.okhsunrog.vpnhide.ReadReason.Explicit) },
     private val markStartupEvent: (String) -> Unit = StartupTrace::mark,
-    private val reconcileAutoHidden: suspend (List<AppAutoHideSignal>) -> Unit =
-        { signals -> reconcileAutoHiddenPackages(appContext, signals) },
+    private val reconcileAutoHidden: suspend (AutoHideScan) -> Unit =
+        { scan -> reconcileAutoHiddenPackages(appContext, scan) },
 ) {
     private val prepareMutex = Mutex()
     private var prepareTask: Deferred<Unit>? = null
@@ -162,9 +161,11 @@ internal class StartupCoordinator(
     private fun startAutoHideReconcile() {
         if (!autoHideReconcileStarted.compareAndSet(false, true)) return
         owner.launch(Dispatchers.IO) {
-            AppListCache.apps.filterNotNull().collect { apps ->
-                reconcileAutoHidden(apps.map { it.toAutoHideSignal() })
-            }
+            AppListCache.value
+                .filterNotNull()
+                .map { it.autoHide }
+                .distinctUntilChanged()
+                .collect(reconcileAutoHidden)
         }
     }
 

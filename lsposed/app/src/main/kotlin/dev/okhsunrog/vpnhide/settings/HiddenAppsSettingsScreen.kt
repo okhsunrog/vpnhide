@@ -62,12 +62,12 @@ import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.StatusColors
 import dev.okhsunrog.vpnhide.picker.AppListCache
 import dev.okhsunrog.vpnhide.picker.AppSummary
+import dev.okhsunrog.vpnhide.picker.AutoHideScan
 import dev.okhsunrog.vpnhide.picker.TargetActionBar
 import dev.okhsunrog.vpnhide.picker.TargetRowShell
 import dev.okhsunrog.vpnhide.picker.TargetsCache
 import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
 import dev.okhsunrog.vpnhide.picker.manualHiddenPackages
-import dev.okhsunrog.vpnhide.picker.toAutoHideSignal
 import dev.okhsunrog.vpnhide.rememberCanonicalEditor
 import dev.okhsunrog.vpnhide.ui.components.AppSearchTopBar
 import dev.okhsunrog.vpnhide.ui.theme.AppColors
@@ -76,8 +76,8 @@ import dev.okhsunrog.vpnhide.ui.theme.AppColors
 @Composable
 internal fun HiddenAppsSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val apps by AppListCache.apps.collectAsStateWithLifecycle()
-    val userNames by AppListCache.userNames.collectAsStateWithLifecycle()
+    val snapshot by AppListCache.value.collectAsStateWithLifecycle()
+    val userNames = snapshot?.userNames.orEmpty()
     val snackbarHostState = LocalConfigSnackbar.current
     val checkWrite = LocalConfigWriteAccess.current
     var filter by rememberSaveable { mutableStateOf(HiddenAppsFilter.All) }
@@ -106,10 +106,11 @@ internal fun HiddenAppsSettingsScreen(onBack: () -> Unit) {
 
     val canonical = editor.state.base
     val edited = editor.state.current
-    val appList = apps
+    val appList = snapshot?.apps
     val selectedManual = edited?.let { manualHiddenPackages(it, context.packageName) }.orEmpty()
     val excludedPackages = edited?.settings?.autoHideExcludedPackages.orEmpty() - context.packageName
-    val signals = remember(appList) { appList.orEmpty().map(AppSummary::toAutoHideSignal) }
+    val scan = snapshot?.autoHide ?: AutoHideScan.Unavailable
+    val signals = scan.signals
     val baseStates =
         remember(canonical, context.packageName, signals) {
             canonical?.let { hiddenAppStates(it, context.packageName, signals) }.orEmpty()
@@ -120,7 +121,7 @@ internal fun HiddenAppsSettingsScreen(onBack: () -> Unit) {
                 baseStates.mapTo(mutableSetOf()) { it.packageName }
         }
     val draftConfig =
-        remember(canonical, context.packageName, visiblePackageScope, selectedManual, excludedPackages, signals) {
+        remember(canonical, context.packageName, visiblePackageScope, selectedManual, excludedPackages, scan) {
             canonical?.let {
                 updateHiddenAppsConfig(
                     config = it,
@@ -128,7 +129,7 @@ internal fun HiddenAppsSettingsScreen(onBack: () -> Unit) {
                     visiblePackages = visiblePackageScope,
                     selectedManualHiddenPackages = selectedManual,
                     excludedPackages = excludedPackages,
-                    signals = signals,
+                    scan = scan,
                 )
             }
         }
@@ -215,7 +216,7 @@ internal fun HiddenAppsSettingsScreen(onBack: () -> Unit) {
                 onSave = save@{
                     if (!checkWrite()) return@save
                     val selfPkg = context.packageName
-                    editor.save { fresh -> applyAutoHiddenPackages(fresh, selfPkg, signals) }
+                    editor.save { fresh -> applyAutoHiddenPackages(fresh, selfPkg, scan) }
                 },
             )
         },
@@ -298,7 +299,7 @@ internal fun HiddenAppsSettingsScreen(onBack: () -> Unit) {
                                     }
                                 editor.change(
                                     before,
-                                    updateHiddenAppsConfig(before, context.packageName, visiblePackageScope, selected, excluded, signals),
+                                    updateHiddenAppsConfig(before, context.packageName, visiblePackageScope, selected, excluded, scan),
                                 )
                             },
                         )

@@ -87,6 +87,7 @@ pub fn preview_manual_hidden_update(
     visible: Vec<String>,
     selected: Vec<String>,
     observed: Vec<CoreAutoHideSignal>,
+    partial: bool,
 ) -> CoreCanonicalConfig {
     selection::update_manual_hidden(
         config.into(),
@@ -94,6 +95,7 @@ pub fn preview_manual_hidden_update(
         &visible.into_iter().collect(),
         &selected.into_iter().collect(),
         &signals(observed),
+        partial,
     )
     .into()
 }

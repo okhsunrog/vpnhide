@@ -37,7 +37,7 @@ internal data class AppSummary(
     val nameContainsVpn: Boolean = false,
 )
 
-internal fun AppSummary.toAutoHideSignal(): AppAutoHideSignal =
+private fun AppSummary.toAutoHideSignal(): AppAutoHideSignal =
     AppAutoHideSignal(
         packageName = packageName,
         declaresVpnService = declaresVpnService,
@@ -47,7 +47,7 @@ internal fun AppSummary.toAutoHideSignal(): AppAutoHideSignal =
 internal fun looksLikeVpnAppName(label: String): Boolean = label.uppercase(Locale.ROOT).contains("VPN")
 
 /**
- * Surfaced by [AppListCache.scanWarning] when the merged inventory is
+ * Surfaced by [AppListSnapshot.warning] when the merged inventory is
  * [PackageInventory.partial] — some profile other than user 0 (the
  * in-process backstop covers user 0) didn't scan cleanly. Distinct from
  * [StateCache.error]: the app list itself loaded fine, this only flags that
@@ -68,7 +68,7 @@ internal data class PackageScanWarning(
  * ("Work", "Cloned app") is used; otherwise we fall back to the raw
  * numeric ID. This keeps the helper usable even before the user-name
  * map is loaded (no root / parse failure) — see
- * [AppListCache.userNames] for how nameless profiles get a name.
+ * [AppListSnapshot.userNames] for how nameless profiles get a name.
  */
 internal fun labelWithUsers(
     label: String,
@@ -96,7 +96,10 @@ internal data class AppListSnapshot(
     val userNames: Map<Int, String>,
     val warning: PackageScanWarning?,
     val rootObservationId: Long,
-)
+    val partial: Boolean,
+) {
+    val autoHide = AutoHideScan(apps.map(AppSummary::toAutoHideSignal), partial)
+}
 
 internal object AppListCache : StateCache<AppListSnapshot>(
     traceName = "app_list_cache",
@@ -104,20 +107,6 @@ internal object AppListCache : StateCache<AppListSnapshot>(
     source = RootSnapshotCache.inventoryDependency,
 ) {
     val apps: StateFlow<List<AppSummary>?> = ProjectedStateFlow(value) { it?.apps }
-
-    /** user_id → display profile name (e.g. 10 → "Work"). Populated
-     * from `pm list users` alongside the package scan. Profiles the OS
-     * reports without a name — clone profiles are routinely nameless —
-     * get a name derived from their type ("Cloned app", "Private
-     * space") instead of leaking a bare user ID into the UI. Empty map
-     * if root isn't available or parsing failed — `labelWithUsers`
-     * falls back to numeric IDs in that case.
-     */
-    val userNames: StateFlow<Map<Int, String>> = ProjectedStateFlow(value) { it?.userNames.orEmpty() }
-
-    /** Partial inventory is successful data with a warning, published in the
-     * same packet as the app list. It is distinct from a failed observation. */
-    val scanWarning: StateFlow<PackageScanWarning?> = ProjectedStateFlow(value) { it?.warning }
 
     @Volatile private var appContext: Context? = null
     override val ready: Boolean get() = appContext != null
@@ -135,11 +124,6 @@ internal object AppListCache : StateCache<AppListSnapshot>(
         invalidate()
         ensure()
     }
-
-    suspend fun loadForAgent(
-        context: Context,
-        force: Boolean,
-    ): List<AppSummary> = loadSnapshotForAgent(context, force).apps
 
     suspend fun loadSnapshotForAgent(
         context: Context,
@@ -208,7 +192,7 @@ internal object AppListCache : StateCache<AppListSnapshot>(
                             nameContainsVpn = !isSystem && looksLikeVpnAppName(label),
                         )
                     }.sortedBy { it.label.lowercase() }
-            AppListSnapshot(apps, profileNames, warning, rootSnapshot.observationId)
+            AppListSnapshot(apps, profileNames, warning, rootSnapshot.observationId, inventory.partial)
         }
     }
 

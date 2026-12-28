@@ -2,9 +2,9 @@ package dev.okhsunrog.vpnhide
 
 import dev.okhsunrog.vpnhide.picker.AppAutoHideSignal
 import dev.okhsunrog.vpnhide.picker.AppRoleSelection
+import dev.okhsunrog.vpnhide.picker.AutoHideScan
 import dev.okhsunrog.vpnhide.picker.TargetsSnapshot
 import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
-import dev.okhsunrog.vpnhide.picker.autoHiddenPackagesNeedReconcile
 import dev.okhsunrog.vpnhide.picker.buildCanonicalConfigForAppPickerSave
 import dev.okhsunrog.vpnhide.picker.looksLikeVpnAppName
 import dev.okhsunrog.vpnhide.picker.manualHiddenPackages
@@ -15,6 +15,13 @@ import org.junit.Test
 
 class AppPickerDataTest {
     private val self = "dev.okhsunrog.vpnhide"
+
+    private fun autoHiddenPackagesNeedReconcile(
+        config: CanonicalConfig,
+        selfPkg: String,
+        signals: List<AppAutoHideSignal>,
+    ) = applyAutoHiddenPackages(config, selfPkg, AutoHideScan(signals, partial = false)).settings.autoHiddenPackages !=
+        config.settings.autoHiddenPackages
 
     @Test
     fun `save preserves selected apps missing from current picker list`() {
@@ -441,7 +448,7 @@ class AppPickerDataTest {
                 selfPkg = self,
                 visiblePackages = setOf("com.visible.old", "com.visible.new", "com.keep.role"),
                 selectedManualHiddenPackages = setOf("com.visible.new"),
-                signals = emptyList(),
+                scan = AutoHideScan(emptyList(), partial = false),
             )
 
         assertEquals(false, updated.apps.containsKey("com.visible.old"))
@@ -467,7 +474,7 @@ class AppPickerDataTest {
                 selfPkg = self,
                 visiblePackages = setOf("com.auto.hidden"),
                 selectedManualHiddenPackages = emptySet(),
-                signals = emptyList(),
+                scan = AutoHideScan(emptyList(), partial = false),
             )
 
         assertEquals(false, updated.apps.containsKey("com.auto.hidden"))
@@ -487,7 +494,7 @@ class AppPickerDataTest {
                 selfPkg = self,
                 visiblePackages = setOf("com.auto.hidden"),
                 selectedManualHiddenPackages = emptySet(),
-                signals = listOf(AppAutoHideSignal(packageName = "com.auto.hidden", declaresVpnService = true)),
+                scan = AutoHideScan(listOf(AppAutoHideSignal(packageName = "com.auto.hidden", declaresVpnService = true)), partial = false),
             )
 
         assertEquals(true, updated.apps.getValue("com.auto.hidden").hidden)
@@ -547,7 +554,7 @@ class AppPickerDataTest {
             )
         val signals = listOf(AppAutoHideSignal(packageName = "com.happproxy", declaresVpnService = true))
 
-        val result = applyAutoHiddenPackages(config, self, signals)
+        val result = applyAutoHiddenPackages(config, self, AutoHideScan(signals, partial = false))
 
         assertEquals(false, result.debugSwitch)
         assertEquals(true, result.debug)

@@ -108,11 +108,10 @@ import dev.okhsunrog.vpnhide.migration.readCanonicalImportText
 import dev.okhsunrog.vpnhide.migration.toPrompt
 import dev.okhsunrog.vpnhide.next
 import dev.okhsunrog.vpnhide.picker.AppListCache
-import dev.okhsunrog.vpnhide.picker.AppSummary
+import dev.okhsunrog.vpnhide.picker.AutoHideScan
 import dev.okhsunrog.vpnhide.picker.TargetsCache
 import dev.okhsunrog.vpnhide.picker.TargetsSnapshot
 import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
-import dev.okhsunrog.vpnhide.picker.toAutoHideSignal
 import dev.okhsunrog.vpnhide.settings.CornerStyle
 import dev.okhsunrog.vpnhide.settings.LocalSettingsInteractor
 import dev.okhsunrog.vpnhide.settings.LocalSettingsState
@@ -1040,7 +1039,9 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val targets by TargetsCache.snapshot.collectAsStateWithLifecycle()
-    val apps by AppListCache.apps.collectAsStateWithLifecycle()
+    val snapshot by AppListCache.value.collectAsStateWithLifecycle()
+    val apps = snapshot?.apps
+    val scan = snapshot?.autoHide ?: AutoHideScan.Unavailable
     var saving by remember { mutableStateOf<AutoHideSetting?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var unavailableDialogOpen by remember { mutableStateOf(false) }
@@ -1059,7 +1060,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
                     hiddenAppStates(
                         config = cfg,
                         selfPkg = context.packageName,
-                        signals = appList.map(AppSummary::toAutoHideSignal),
+                        signals = scan.signals,
                     ),
                 )
             }
@@ -1112,10 +1113,9 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
             enabled = apps != null,
             write = { enabled ->
                 val selfPkg = context.packageName
-                val signals = apps.orEmpty().map(AppSummary::toAutoHideSignal)
                 CanonicalConfigRepository.commit(
                     CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.AutoHideServices, enabled)), transform = { fresh ->
-                        applyAutoHiddenPackages(fresh, selfPkg, signals)
+                        applyAutoHiddenPackages(fresh, selfPkg, scan)
                     }),
                 )
             },
@@ -1130,10 +1130,9 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
             enabled = apps != null,
             write = { enabled ->
                 val selfPkg = context.packageName
-                val signals = apps.orEmpty().map(AppSummary::toAutoHideSignal)
                 CanonicalConfigRepository.commit(
                     CanonicalMutation(listOf(CanonicalEdit.Toggle(CanonicalToggle.AutoHideName, enabled)), transform = { fresh ->
-                        applyAutoHiddenPackages(fresh, selfPkg, signals)
+                        applyAutoHiddenPackages(fresh, selfPkg, scan)
                     }),
                 )
             },
