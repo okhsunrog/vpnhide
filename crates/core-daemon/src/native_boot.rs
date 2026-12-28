@@ -114,22 +114,44 @@ impl NativeEnv {
     }
 
     pub fn module_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
+        if backend == NativeBackend::Zygisk
+            && let Some(dir) = &self.zygisk_module
+        {
+            return Some(dir.clone());
+        }
+        self.standalone_dir(backend)
+    }
+
+    fn standalone_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
         match backend {
-            NativeBackend::Zygisk => self
-                .zygisk_module
-                .clone()
-                .or_else(|| self.modules.as_ref().map(|m| m.join("vpnhide_zygisk"))),
+            NativeBackend::Zygisk => self.modules.as_ref().map(|m| m.join("vpnhide_zygisk")),
             NativeBackend::Kmod => self.modules.as_ref().map(|m| m.join("vpnhide_kmod")),
             NativeBackend::Kpm => self.modules.as_ref().map(|m| m.join("vpnhide_kpm")),
             NativeBackend::Builtin => None,
         }
     }
 
-    fn staged_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
-        let dir = self.module_dir(backend)?;
-        let name = dir.file_name()?.to_owned();
-        let root = dir.parent()?;
-        Some(root.with_file_name("modules_update").join(name))
+    fn inventory_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
+        // Bundled selection pins a delivery directory. Rescanning that directory
+        // as an independent module would reject our own recipient and miss a
+        // newly installed standalone Zygisk module. Keep explicit legacy paths.
+        if backend == NativeBackend::Zygisk
+            && let Some(binding) = &self.bundle_identity
+            && self.modules.as_deref() == binding.root.parent()
+            && self.zygisk_module.as_deref() == Some(binding.recipient().0)
+        {
+            return self.standalone_dir(backend);
+        }
+        self.module_dir(backend)
+    }
+
+    /// The catalog lives with Core even when a separate module consumes policy.
+    fn zygisk_catalog_root<'a>(&'a self, recipient: &'a Path) -> Option<&'a Path> {
+        match &self.bundle_identity {
+            Some(binding) if binding.recipient().0 == recipient => Some(&binding.root),
+            Some(_) => None,
+            None => Some(recipient),
+        }
     }
 
     fn artifact(&self, backend: LoadableKernelBackend) -> Option<PathBuf> {
@@ -616,15 +638,18 @@ pub fn gather(env: &NativeEnv, kpm: KpmFact) -> ScanFacts {
         NativeBackend::Kpm,
         NativeBackend::Zygisk,
     ] {
-        let Some(dir) = env.module_dir(backend) else {
+        let Some(dir) = env.inventory_dir(backend) else {
             continue;
         };
         if eligible(&dir) {
             installed.push(backend);
         } else if !dir.exists()
-            && env
-                .staged_dir(backend)
-                .is_some_and(|s| s.join("module.prop").is_file())
+            && let (Some(root), Some(name)) = (dir.parent(), dir.file_name())
+            && root
+                .with_file_name("modules_update")
+                .join(name)
+                .join("module.prop")
+                .is_file()
         {
             staged.push(backend);
         }
@@ -740,21 +765,24 @@ impl NativeBoot {
                         };
                         match target.bundled() {
                             Ok(false) => true, // explicit separate-module compatibility
-                            Ok(true) => crate::payloads::Catalog::open(&dir).is_ok_and(|catalog| {
-                                let abi = if cfg!(target_arch = "aarch64") {
-                                    crate::payloads::Abi::Arm64
-                                } else {
-                                    crate::payloads::Abi::Arm32
-                                };
-                                let needs32 = crate::payloads::device::needs_arm32_zygisk(
-                                    Path::new("/proc"),
-                                    vpnhide_activator::sys::property("ro.zygote").as_deref(),
-                                );
-                                self.env
-                                    .loader
-                                    .as_ref()
-                                    .is_some_and(|loader| loader.available(&catalog, abi, needs32))
-                            }),
+                            Ok(true) => self
+                                .env
+                                .zygisk_catalog_root(&dir)
+                                .and_then(|root| crate::payloads::Catalog::open(root).ok())
+                                .is_some_and(|catalog| {
+                                    let abi = if cfg!(target_arch = "aarch64") {
+                                        crate::payloads::Abi::Arm64
+                                    } else {
+                                        crate::payloads::Abi::Arm32
+                                    };
+                                    let needs32 = crate::payloads::device::needs_arm32_zygisk(
+                                        Path::new("/proc"),
+                                        vpnhide_activator::sys::property("ro.zygote").as_deref(),
+                                    );
+                                    self.env.loader.as_ref().is_some_and(|loader| {
+                                        loader.available(&catalog, abi, needs32)
+                                    })
+                                }),
                             Err(_) => false,
                         }
                     })

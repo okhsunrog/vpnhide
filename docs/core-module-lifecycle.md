@@ -17,8 +17,8 @@ scaffold check enforces these boundaries; backend activation is not shell logic.
 
 The full package contains two daemon ABIs before customization, a verified
 payload manifest, seven kmod candidates, KPM and one passive Zygisk ABI pair.
-There is no top-level `zygisk/` in the main module. Current Auto considers
-Builtin and kmod. Explicit Zygisk selection goes through Core's managed
+There is no top-level `zygisk/` in the main module. Auto considers Builtin,
+kmod and KPM. Explicit Zygisk selection goes through Core's managed
 component. Backend switching and Core package replacement have distinct
 pending-restart states. Real provider behavior needs qualification.
 
@@ -37,6 +37,12 @@ selects eligible bundled candidates. Unknown loads, policy gaps and possible
 Zygisk hook exposure constrain any explicitly requested transition; installed alternatives are not conflicts
 merely because their files coexist. Legacy installed/runtime evidence remains
 isolated for migration/recovery.
+
+When Zygisk is selected, the Core module owns the catalog and the managed
+runtime receives the policy. Core verifies both identities on restoration.
+Independent module inventory still checks the standalone `vpnhide_zygisk`
+directory, including the last scan before dispatch. A late independent
+installation must still prevent conflicting activation.
 
 Native/Ports boot application and backend observation have their own bounded work.
 Autonomous diagnostics owns its fixtures and background admission; external VPN

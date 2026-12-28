@@ -229,19 +229,6 @@ fn preview_choice_kind(
             .installed
             .retain(|backend| *backend != NativeBackend::Zygisk);
     }
-    // The exact Core-owned recipient is already bound/read back. Its installed
-    // directory is not an unowned competing legacy installation. Other facts,
-    // including kernel/KPM conflicts, remain untouched.
-    if let Some(recipient) = env
-        .loader
-        .as_ref()
-        .and_then(|loader| loader.managed_recipient(&catalog).ok().flatten())
-        && env.module_dir(NativeBackend::Zygisk).as_ref() == Some(&recipient.path)
-    {
-        facts
-            .installed
-            .retain(|backend| *backend != NativeBackend::Zygisk);
-    }
     let (mut capabilities, support) = observe_support(env, &facts, probe.client.as_ref(), &catalog);
     let ownership = capabilities.ownership;
     if publication {
@@ -746,6 +733,30 @@ mod tests {
         );
         assert_ne!(binding.recipient().0, root);
         validate_binding_owned(Some(binding), unsafe { libc::geteuid() }).unwrap();
+        // Same-boot recovery revalidates the loader against the full catalog.
+        let environment = prepared.environment();
+        let catalog_root = environment
+            .zygisk_catalog_root(binding.recipient().0)
+            .unwrap();
+        assert_eq!(catalog_root, root);
+        assert_eq!(
+            Catalog::open(catalog_root).unwrap().manifest_sha256,
+            binding.manifest_file_sha256.clone().unwrap()
+        );
+        assert!(environment.zygisk_catalog_root(&root).is_none());
+        // The final inventory runs after preparation has selected the managed
+        // policy directory. It must still look for independent installations.
+        assert!(prepared.dispatch_ownership_clear());
+        let modules = root.parent().unwrap();
+        for id in ["vpnhide_zygisk", "vpnhide_kmod", "vpnhide_kpm"] {
+            let legacy = modules.join(id);
+            fs::create_dir(&legacy).unwrap();
+            fs::write(legacy.join("module.prop"), format!("id={id}\n")).unwrap();
+            assert!(!prepared.dispatch_ownership_clear(), "{id}");
+            fs::remove_file(legacy.join("module.prop")).unwrap();
+            fs::remove_dir(&legacy).unwrap();
+        }
+        assert!(prepared.dispatch_ownership_clear());
         assert!(
             !binding
                 .recipient()
