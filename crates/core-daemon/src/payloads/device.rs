@@ -117,19 +117,9 @@ fn needs_arm32_owned_by(proc_root: &Path, property: Option<&str>, owner: u32) ->
         {
             continue;
         }
-        let Ok(metadata) = entry.metadata() else {
+        let Ok(prefix) = process_prefix(&entry, owner) else {
             return true;
         };
-        if metadata.uid() != owner || !metadata.is_dir() {
-            continue;
-        }
-        let Ok(file) = File::open(entry.path().join("cmdline")) else {
-            return true;
-        };
-        let mut prefix = Vec::new();
-        if file.take(256).read_to_end(&mut prefix).is_err() {
-            return true;
-        }
         if prefix.is_empty() {
             continue;
         }
@@ -143,6 +133,31 @@ fn needs_arm32_owned_by(proc_root: &Path, property: Option<&str>, owner: u32) ->
         }
     }
     !seen64
+}
+
+// Processes frequently exit between readdir and the cmdline read at boot.
+// Only ignore a vanished PID. A still-present process with an unreadable
+// cmdline can be a secondary zygote and must keep the conservative result.
+fn process_prefix(entry: &fs::DirEntry, owner: u32) -> std::io::Result<Vec<u8>> {
+    let read = || {
+        let metadata = entry.metadata()?;
+        let mut prefix = Vec::new();
+        if metadata.uid() == owner && metadata.is_dir() {
+            File::open(entry.path().join("cmdline"))?
+                .take(256)
+                .read_to_end(&mut prefix)?;
+        }
+        Ok(prefix)
+    };
+    match read() {
+        Err(_)
+            if fs::symlink_metadata(entry.path())
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(Vec::new())
+        }
+        result => result,
+    }
 }
 
 fn zygisk_loader_owned_by(proc_root: &Path, owner: u32) -> Runtime {
@@ -350,6 +365,27 @@ mod tests {
         assert!(needs_arm32_owned_by(root.path(), Some("zygote64"), owner));
         fs::remove_file(root.path().join("124/cmdline")).unwrap();
         assert!(needs_arm32_owned_by(root.path(), Some("zygote64"), owner));
+    }
+    #[test]
+    fn exited_pid_is_not_evidence_of_a_secondary_zygote() {
+        let root = tempfile::tempdir().unwrap();
+        let pid = root.path().join("234");
+        fs::create_dir(&pid).unwrap();
+        let owner = fs::metadata(&pid).unwrap().uid();
+        let entry = fs::read_dir(root.path()).unwrap().next().unwrap().unwrap();
+        assert!(
+            process_prefix(&entry, owner).is_err(),
+            "missing cmdline on a live PID"
+        );
+        fs::remove_dir(&pid).unwrap();
+        assert!(process_prefix(&entry, owner).unwrap().is_empty());
+        assert!(
+            needs_arm32_owned_by(root.path(), Some("zygote64"), owner),
+            "still need positive evidence of a 64-bit zygote"
+        );
+        fs::create_dir(&pid).unwrap();
+        fs::write(pid.join("cmdline"), b"zygote32\0").unwrap();
+        assert_eq!(process_prefix(&entry, owner).unwrap(), b"zygote32\0");
     }
     #[test]
     fn loader_evidence_requires_owned_zygote_mapping_not_manager_files() {
