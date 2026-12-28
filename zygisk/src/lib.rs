@@ -432,6 +432,24 @@ struct HookDesc {
     store_orig: fn(*const ()),
 }
 
+// Some bionic builds export the same implementation under both names.
+// Shadowhook in unique mode rejects a second registration at the same
+// address. Only coalesce a known ABI spelling of an earlier, installed entry.
+fn installed_alias<'a>(
+    name: &CStr,
+    mut installed: impl Iterator<Item = &'a CStr>,
+    resolve: impl Fn(&CStr) -> *mut c_void,
+) -> bool {
+    let Some(base) = name.to_bytes().strip_suffix(b"64") else {
+        return false;
+    };
+    let Some(original) = installed.find(|symbol| symbol.to_bytes() == base) else {
+        return false;
+    };
+    let address = resolve(original);
+    !address.is_null() && address == resolve(name)
+}
+
 #[derive(Debug)]
 struct HookInstallReport {
     requested_mask: u32,
@@ -684,7 +702,22 @@ fn install_hooks(hookmask: u32) -> Result<HookInstallReport, String> {
 
     let mut filesystem_stubs = Vec::with_capacity(filesystem_table.len());
     if filesystem_requested && filesystem_error.is_none() {
-        for desc in filesystem_table {
+        // Resolve only in the already loaded libc. A missing symbol still
+        // follows normal registration and rollback, including on 32-bit.
+        // SAFETY: static, NUL-terminated library name and a read-only lookup.
+        let library =
+            unsafe { libc::dlopen(c"libc.so".as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD) };
+        for (index, desc) in filesystem_table.iter().enumerate() {
+            let previous = std::iter::once(c"openat")
+                .chain(filesystem_table[..index].iter().map(|entry| entry.sym));
+            if !library.is_null()
+                && installed_alias(desc.sym, previous, |symbol| {
+                    // SAFETY: the handle stays open for this loop and all names are static.
+                    unsafe { libc::dlsym(library, symbol.as_ptr()) }
+                })
+            {
+                continue;
+            }
             match hook_libc_sym(desc.sym, desc.replacement, desc.store_orig) {
                 Ok(stub) => filesystem_stubs.push(stub),
                 Err(err) => {
@@ -696,6 +729,10 @@ fn install_hooks(hookmask: u32) -> Result<HookInstallReport, String> {
                     break;
                 }
             }
+        }
+        if !library.is_null() {
+            // SAFETY: release exactly the reference acquired by dlopen above.
+            unsafe { libc::dlclose(library) };
         }
         // getdents64 is a best-effort addition on top of readdir*: some bionic
         // versions do not export it as a dynamic symbol, and its absence must NOT
@@ -915,6 +952,40 @@ mod target_lookup_tests {
         assert_eq!(hookmask_for_uid(&targets, 10_000), 0);
         assert_eq!(hookmask_for_uid(&targets, 10_101), 0);
         assert_eq!(hookmask_for_uid(&[], 10_001), 0);
+    }
+}
+
+#[cfg(test)]
+mod symbol_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_already_registered_matching_abi_alias_can_share_an_entry() {
+        let address = ptr::dangling_mut::<u8>().cast::<c_void>();
+        let other = ptr::dangling_mut::<u64>().cast::<c_void>();
+        let same = |_: &CStr| address;
+        for (base, alias) in [
+            (c"open", c"open64"),
+            (c"openat", c"openat64"),
+            (c"stat", c"stat64"),
+            (c"fstat", c"fstat64"),
+            (c"lstat", c"lstat64"),
+            (c"fstatat", c"fstatat64"),
+            (c"readdir", c"readdir64"),
+        ] {
+            assert!(installed_alias(alias, [base].into_iter(), same));
+            assert!(!installed_alias(alias, [base].into_iter(), |s| {
+                if s == base { address } else { other }
+            }));
+            assert!(!installed_alias(alias, [base].into_iter(), |_| {
+                ptr::null_mut()
+            }));
+            assert!(!installed_alias(alias, [base].into_iter(), |s| {
+                if s == base { address } else { ptr::null_mut() }
+            }));
+            assert!(!installed_alias(alias, [c"other"].into_iter(), same));
+        }
+        assert!(!installed_alias(c"open", [c"openat"].into_iter(), same));
     }
 }
 

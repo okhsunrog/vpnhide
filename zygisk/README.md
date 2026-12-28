@@ -29,6 +29,12 @@ required libc symbol cannot be hooked, its stubs are rolled back, bit 27 is
 omitted from the heartbeat's `installed_hooks`, and the ordinary network hooks
 continue working.
 
+Some bionic releases export a base name and its `64` variant at the same
+address. The filesystem group registers that implementation once when
+both names resolve to the same non-null address in the loaded libc and
+the first registration succeeded. Distinct entry points on other ABIs
+still need independent registration. A lookup failure cannot confirm an alias.
+
 ## Architecture
 
 ### Why inline hooks instead of PLT

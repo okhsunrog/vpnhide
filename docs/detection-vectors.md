@@ -422,9 +422,10 @@ detectors actually probe:
   yet; add hooks if it appears.
 - **Kernel-backend procfs gap:** no `tcp` / `tcp6` seq-file hooks
   in `.ko` or KPM (3C).
-- **Filesystem hiding is optional in both kernel backends.** It must be selected
-  before reboot so the hot VFS probes are absent entirely on default boots.
-  Zygisk does not cover the sysfs/proc-sys interface-node vectors.
+- **Filesystem hiding is optional.** Kernel backends use a boot-time option.
+  For Zygisk the [libc group](../zygisk/README.md) applies when a selected
+  app restarts. Direct system calls and paths through unrelated aliases
+  remain outside that coverage.
 - **KPM SIOCGIFCONF qualification:** native ARM64 NULL-query projection requires
   a uniquely validated reference layout and helpers (3A). Unknown vendor layouts
   and 32-bit compat enumeration remain unverified.
