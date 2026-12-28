@@ -117,7 +117,9 @@ internal fun visibleHiddenAppStates(
             compareBy<HiddenAppState> { !it.hidden }
                 .thenBy { labelsByPackage[it.packageName]?.lowercase() ?: it.packageName },
         ).map { state ->
-            draftByPackage[state.packageName] ?: state
+            // Unchecking the last role of an absent package drops it from
+            // the draft index. Keep the saved row for undo, with no checks.
+            draftByPackage[state.packageName] ?: state.copy(manual = false, automatic = false, excluded = false)
         }
 }
 

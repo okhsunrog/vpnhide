@@ -17,6 +17,27 @@ class HiddenAppsDataTest {
     private val self = "dev.okhsunrog.vpnhide"
 
     @Test
+    fun `unchecking an uninstalled manual package stays visible and can be undone before saving`() {
+        val pkg = "com.removed.client"
+        val unseen = "com.other.profile"
+        val config =
+            CanonicalConfig(
+                apps = mapOf(pkg to CanonicalApp(hidden = true, java = true), unseen to CanonicalApp(hidden = true)),
+            )
+        val saved = hiddenAppStates(config, self, emptyList())
+        val cleared = updateHiddenAppsConfig(config, self, setOf(pkg), emptySet(), emptySet(), emptyList())
+        val visible =
+            visibleHiddenAppStates(saved, hiddenAppStates(cleared, self, emptyList()), HiddenAppsFilter.Manual, "removed", emptyMap())
+        assertTrue(visible.single().unavailable)
+        assertFalse(visible.single().hidden)
+        assertFalse(visible.single().manual)
+        assertTrue(cleared.apps.getValue(pkg).java)
+        assertTrue(cleared.apps.getValue(unseen).hidden)
+        val restored = updateHiddenAppsConfig(cleared, self, setOf(pkg), setOf(pkg), emptySet(), emptyList())
+        assertTrue(hiddenAppStates(restored, self, emptyList()).single { it.packageName == pkg }.manual)
+    }
+
+    @Test
     fun `auto hide exclusion prevents an auto matched package from being hidden`() {
         val config =
             CanonicalConfig(
