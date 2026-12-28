@@ -1103,6 +1103,26 @@ impl LoaderRegistry {
         expected: Option<&vpnhide_protocol::zygisk_activation::Authorization>,
         excluded: &[ProcessIdentity],
     ) -> bool {
+        // Until the worker specializes, opening the catalog can only fail to
+        // prove readiness. It also competes for the same nonblocking cache
+        // lock as the incoming companion report. Repeat the predicate under
+        // the final records lock so the fast path can only reject.
+        let candidate = |o: &LoaderObservation| {
+            o.specialized
+                && o.process_name == WORKER_PROCESS
+                && o.epoch == context.epoch
+                && o.boot_id == context.boot_id
+                && !excluded.contains(&o.process)
+        };
+        if !self
+            .observations
+            .lock()
+            .expect("loader observations")
+            .iter()
+            .any(candidate)
+        {
+            return false;
+        }
         let Ok(directory) = open_directory(&context.recipient_root) else {
             return false;
         };
@@ -1131,8 +1151,7 @@ impl LoaderRegistry {
                     .iter()
                     .any(|t| t.uid == o.target_uid && t.hookmask != 0)
             });
-            !excluded.contains(&o.process)
-                && o.specialized
+            candidate(o)
                 && match expected {
                     Some(a) => {
                         (!mapping_required
@@ -1143,9 +1162,6 @@ impl LoaderRegistry {
                     }
                     None => o.generation.is_none() && o.policy_sha256.is_none(),
                 }
-                && o.process_name == WORKER_PROCESS
-                && o.boot_id == context.boot_id
-                && o.epoch == context.epoch
                 && o.directory_identity == sources.recipient_identity
                 && o.catalog_directory_identity == catalog.directory
                 && o.manifest_sha256 == catalog.sha256
@@ -1527,6 +1543,20 @@ mod tests {
             process(&f.proc_root, 4, 41, WORKER_PROCESS)
         });
         assert!(result.is_empty());
+    }
+
+    #[test]
+    fn polling_for_a_fresh_worker_does_not_open_the_catalog_before_its_callback() {
+        let f = fixture();
+        let registry = LoaderRegistry::default();
+        assert!(f.context.catalog.lock().unwrap().is_none());
+        assert!(!registry.live_worker_at(&f.context, &f.proc_root));
+        let mut old = f.observation.clone();
+        old.specialized = true;
+        let previous = [old.process];
+        registry.accept(old);
+        assert!(!registry.live_worker_for_at_filtered(&f.context, &f.proc_root, None, &previous));
+        assert!(f.context.catalog.lock().unwrap().is_none());
     }
 
     #[test]
