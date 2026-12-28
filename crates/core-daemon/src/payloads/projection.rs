@@ -30,14 +30,15 @@ pub(crate) fn project(
         .targets
         .iter()
         .fold(parsed.default_mask, |mask, target| mask | target.hookmask);
-    // For ko/KPM the existing projection retains the filesystem bit while the
-    // loader parameter gates it. It is not required coverage when explicitly off.
-    // Do not alter the wire, selected per-app masks or any other default bit.
-    if matches!(backend, NativeBackend::Kmod | NativeBackend::Kpm)
-        && !config
-            .settings
-            .optional_features
-            .contains(crate::config_edit::FILESYSTEM_FEATURE)
+    // Builtin reports the path bit only *after* a UID mask enables it. At
+    // boot the mask is empty. Keep the bit on the wire and check the resulting
+    // status in NativeFilesystemSetup. For kmod/KPM it is a load-time gate.
+    if backend == NativeBackend::Builtin
+        || (matches!(backend, NativeBackend::Kmod | NativeBackend::Kpm)
+            && !config
+                .settings
+                .optional_features
+                .contains(crate::config_edit::FILESYSTEM_FEATURE))
     {
         required_hooks &= !Hook::FilesystemIfacePaths.bit();
     }
@@ -98,6 +99,33 @@ mod tests {
             0
         );
         assert_eq!(kernel.requirements.default_mask, 0);
+    }
+
+    #[test]
+    fn builtin_boot_defers_only_the_runtime_path_bit_until_after_delivery() {
+        let (mut config, packages) = policy();
+        config
+            .settings
+            .optional_features
+            .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
+        let inputs = ProjectionInputs::new(&config);
+        let paths = Hook::FilesystemIfacePaths.bit();
+        for backend in [
+            NativeBackend::Builtin,
+            NativeBackend::Kmod,
+            NativeBackend::Kpm,
+        ] {
+            let projected = project(&inputs, backend, &packages).unwrap();
+            let wire = vpnhide_protocol::parse_config(projected.wire.as_bytes()).unwrap();
+            assert!(
+                wire.targets
+                    .iter()
+                    .all(|target| target.hookmask & paths != 0)
+            );
+            let required = projected.requirements.required_hooks;
+            assert_eq!(required & paths != 0, backend != NativeBackend::Builtin);
+            assert_ne!(required & Hook::DevIoctl.bit(), 0);
+        }
     }
 
     #[test]
