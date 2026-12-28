@@ -549,6 +549,7 @@ fn later_choice_has_a_scoped_receipt_without_rewriting_withdrawal_or_allowing_zy
             writes: vec![],
         }),
         command: Some(crate::journal::CommandIntent::StageBackendChoice {
+            directory: None,
             request: choice.request,
         }),
         maintenance: None,

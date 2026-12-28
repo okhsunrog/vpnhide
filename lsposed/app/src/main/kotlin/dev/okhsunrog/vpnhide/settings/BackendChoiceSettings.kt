@@ -90,7 +90,7 @@ private fun BackendChoiceDialog(
         text = {
             Column {
                 val explanation =
-                    if (status.desired == CoreBackendPreference.ZYGISK && status.options.singleOrNull() == CoreBackendPreference.AUTO) {
+                    if (status.desired == CoreBackendPreference.ZYGISK && CoreBackendPreference.ZYGISK !in status.options) {
                         R.string.backend_choice_leave_zygisk
                     } else {
                         R.string.backend_choice_explanation

@@ -16,6 +16,13 @@ use vpnhide_package_trust::{FileIdentity, VerifiedDescriptor};
 
 const IMAGE_BUDGET: Duration = Duration::from_secs(30);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Layout {
+    Source,
+    Passive,
+    Published,
+}
+
 /// Enumerate beneath the retained directory, never a manager-selected pathname.
 /// Exact files and their derived directory prefixes bound the traversal; no
 /// unknown subtree (including an empty one) or symlink can become executable
@@ -221,6 +228,29 @@ impl ImageFile {
     }
 }
 impl ImageFence {
+    pub(crate) fn published(&self) -> bool {
+        self.files.keys().any(|name| name.starts_with("zygisk/"))
+    }
+    /// A directory switch changes only the discovery copies. Retain the
+    /// source directory, executable, scripts, catalog and every passive inode.
+    pub(crate) fn same_installation(&self, other: &Self) -> bool {
+        self.root == other.root
+            && self
+                .files
+                .iter()
+                .filter(|(p, _)| !p.starts_with("zygisk/"))
+                .eq(other
+                    .files
+                    .iter()
+                    .filter(|(p, _)| !p.starts_with("zygisk/")))
+    }
+    pub(super) fn replacement_layout(&self) -> Layout {
+        if self.published() {
+            Layout::Published
+        } else {
+            Layout::Passive
+        }
+    }
     pub(crate) fn valid_source(&self, manifest_file_sha256: &str) -> bool {
         self.root.1 > 0
             && self.files.len() <= 32
@@ -253,6 +283,7 @@ impl ImageFence {
         root: &Path,
         descriptor: &VerifiedDescriptor,
         uid: u32,
+        layout: Layout,
     ) -> io::Result<Self> {
         let directory = OpenOptions::new()
             .read(true)
@@ -273,7 +304,10 @@ impl ImageFence {
             (false, true) => Abi::Arm32,
             _ => return Err(invalid()),
         };
-        Self::inspect(root, Some(descriptor), abi, uid)
+        if layout == Layout::Source {
+            return Err(invalid());
+        }
+        Self::inspect_layout(root, Some(descriptor), abi, uid, layout)
     }
     pub fn capture_active(root: &Path) -> io::Result<Self> {
         // Without a replacement descriptor, inspection hashes the actual
@@ -281,7 +315,7 @@ impl ImageFence {
         Self::inspect(root, None, Abi::Arm64, 0)
     }
     pub(crate) fn capture_manager_stage(root: &Path) -> io::Result<Self> {
-        Self::inspect_layout(root, None, Abi::Arm64, 0, true)
+        Self::inspect_layout(root, None, Abi::Arm64, 0, Layout::Passive)
     }
     pub fn verify_replacement(
         root: &Path,
@@ -294,7 +328,12 @@ impl ImageFence {
         self.require_unchanged_owned(root, 0)
     }
     pub(super) fn require_unchanged_owned(&self, root: &Path, uid: u32) -> io::Result<()> {
-        if self != &Self::inspect_layout(root, None, Abi::Arm64, uid, self.verified_layout)? {
+        let layout = if self.verified_layout {
+            self.replacement_layout()
+        } else {
+            Layout::Source
+        };
+        if self != &Self::inspect_layout(root, None, Abi::Arm64, uid, layout)? {
             return Err(invalid());
         }
         Ok(())
@@ -323,30 +362,46 @@ impl ImageFence {
         abi: Abi,
         uid: u32,
     ) -> io::Result<Self> {
-        Self::inspect_layout(root, descriptor, abi, uid, descriptor.is_some())
+        Self::inspect_layout(
+            root,
+            descriptor,
+            abi,
+            uid,
+            if descriptor.is_some() {
+                Layout::Passive
+            } else {
+                Layout::Source
+            },
+        )
     }
     /// Capture through the same verifier while retaining every inspected inode.
     pub(crate) fn lease_owned(root: &Path, uid: u32) -> io::Result<(Self, Vec<File>)> {
         let mut leases = Vec::new();
-        let image =
-            Self::inspect_layout_keep(root, None, Abi::Arm64, uid, false, Some(&mut leases))?;
+        let image = Self::inspect_layout_keep(
+            root,
+            None,
+            Abi::Arm64,
+            uid,
+            Layout::Source,
+            Some(&mut leases),
+        )?;
         Ok((image, leases))
     }
-    fn inspect_layout(
+    pub(super) fn inspect_layout(
         root: &Path,
         descriptor: Option<&VerifiedDescriptor>,
         abi: Abi,
         uid: u32,
-        verified_layout: bool,
+        layout: Layout,
     ) -> io::Result<Self> {
-        Self::inspect_layout_keep(root, descriptor, abi, uid, verified_layout, None)
+        Self::inspect_layout_keep(root, descriptor, abi, uid, layout, None)
     }
     fn inspect_layout_keep(
         root: &Path,
         descriptor: Option<&VerifiedDescriptor>,
         abi: Abi,
         uid: u32,
-        verified_layout: bool,
+        layout: Layout,
         mut leases: Option<&mut Vec<File>>,
     ) -> io::Result<Self> {
         let deadline = Instant::now() + IMAGE_BUDGET;
@@ -361,16 +416,18 @@ impl ImageFence {
         if metadata.uid() != uid || metadata.mode() & 0o022 != 0 {
             return Err(invalid());
         }
-        if descriptor.is_some() {
-            for marker in [c"remove", c"disable", c".ksu_hot_install", c"zygisk"] {
+        let verified_layout = layout != Layout::Source;
+        let published = entry_exists(&dir, c"zygisk")?;
+        if verified_layout {
+            if published != (layout == Layout::Published) {
+                return Err(invalid());
+            }
+            for marker in [c"remove", c"disable", c".ksu_hot_install"] {
                 if entry_exists(&dir, marker)? {
                     return Err(invalid());
                 }
             }
         }
-        // Existing old-layout source generations must remain fenced during
-        // migration; only a signed replacement is required to have no autoload.
-        let legacy_source = descriptor.is_none() && entry_exists(&dir, c"zygisk")?;
         // This internal parser verifies passive staging bytes. The resulting
         // catalog never enters backend selection or becomes active evidence.
         let catalog = Catalog::open_pinned_before(&dir, Some(deadline))?;
@@ -413,12 +470,11 @@ impl ImageFence {
                 payload.metadata.implementation.relative_path()?,
                 Some(identity.clone()),
             );
-            if legacy_source && let PayloadKind::Zygisk { abi } = payload.metadata.implementation {
-                let name = match abi {
-                    Abi::Arm64 => "arm64-v8a",
-                    Abi::Arm32 => "armeabi-v7a",
-                };
-                paths.insert(format!("zygisk/{name}.so"), Some(identity));
+            if published && let PayloadKind::Zygisk { abi } = payload.metadata.implementation {
+                paths.insert(
+                    format!("zygisk/{}", abi.zygisk_library_name()),
+                    Some(identity),
+                );
             }
         }
         let mut files = BTreeMap::new();
@@ -447,13 +503,22 @@ impl ImageFence {
             return Err(invalid());
         }
         if verified_layout {
+            use vpnhide_artifact_model::core_layout::CoreLayout;
+            let installed = if published {
+                CoreLayout::InstalledZygisk(&catalog.manifest)
+            } else {
+                CoreLayout::Installed(&catalog.manifest)
+            };
             require_layout(
                 &dir,
-                &vpnhide_artifact_model::core_layout::CoreLayout::Installed(&catalog.manifest)
-                    .allowed_files()?,
+                &installed.allowed_files()?,
                 &files
                     .keys()
-                    .filter(|name| name.as_str() == "vpnhide-core" || name.starts_with("payloads/"))
+                    .filter(|name| {
+                        name.as_str() == "vpnhide-core"
+                            || name.starts_with("payloads/")
+                            || name.starts_with("zygisk/")
+                    })
                     .cloned()
                     .collect(),
                 uid,

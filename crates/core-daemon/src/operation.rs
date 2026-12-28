@@ -383,7 +383,7 @@ impl RealPhaseRunner {
             uid,
         )
         .map_err(Failed)?;
-        let target = crate::zygisk::ZygiskTarget::open(&path).map_err(Failed)?;
+        let target = env.live_zygisk(&path).map_err(Failed)?;
         if let Some(binding) = &env.bundle_identity
             && (binding.recipient().0 != path
                 || binding.recipient().1 != Some(target.identity().map_err(Failed)?))

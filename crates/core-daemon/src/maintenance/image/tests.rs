@@ -154,7 +154,8 @@ fn arm32_post_customize_image_uses_its_own_signed_daemon_and_running_inode() {
     let fence = ImageFence::inspect(f.root.path(), Some(&f.descriptor), Abi::Arm32, f.uid).unwrap();
     assert_eq!(
         fence,
-        ImageFence::inspect_replacement(f.root.path(), &f.descriptor, f.uid).unwrap()
+        ImageFence::inspect_replacement(f.root.path(), &f.descriptor, f.uid, Layout::Passive)
+            .unwrap()
     );
     fence.require_unchanged_owned(f.root.path(), f.uid).unwrap();
     fence
@@ -345,4 +346,45 @@ fn old_source_autoload_images_stay_fenced_until_replacement_migration() {
             .require_unchanged_owned(f.root.path(), f.uid)
             .is_err()
     );
+}
+
+#[test]
+fn signed_combined_image_requires_exactly_the_expected_mirrors_and_no_grant() {
+    let f = fixture();
+    let inspect =
+        || ImageFence::inspect_replacement(f.root.path(), &f.descriptor, f.uid, Layout::Published);
+    assert!(inspect().is_err());
+    let live = f.root.path().join("zygisk");
+    fs::create_dir(&live).unwrap();
+    for abi in [Abi::Arm64, Abi::Arm32] {
+        assert!(inspect().is_err());
+        let name = abi.zygisk_library_name();
+        fs::copy(
+            f.root.path().join("payloads/zygisk").join(name),
+            live.join(name),
+        )
+        .unwrap();
+    }
+    assert!(f.inspect().is_err());
+    let verified = inspect().unwrap();
+    verified
+        .require_unchanged_owned(f.root.path(), f.uid)
+        .unwrap();
+    for name in [
+        "zygisk/extra.so",
+        "zygisk-activation.txt",
+        "post-fs-data.sh",
+    ] {
+        let path = f.root.path().join(name);
+        fs::write(&path, b"unexpected").unwrap();
+        assert!(inspect().is_err());
+        assert!(
+            verified
+                .require_unchanged_owned(f.root.path(), f.uid)
+                .is_err()
+        );
+        fs::remove_file(path).unwrap();
+    }
+    fs::write(live.join("arm64-v8a.so"), b"wrong image").unwrap();
+    assert!(inspect().is_err());
 }

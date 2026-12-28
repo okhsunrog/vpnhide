@@ -22,7 +22,18 @@ pub fn module_from_env() -> Option<PathBuf> {
 pub struct ZygiskTarget {
     path: PathBuf,
     directory: File,
-    revocation_only: bool,
+    access: Access,
+}
+
+enum Access {
+    Published,
+    /// Discovery was withdrawn in this boot. The existing provider must
+    /// still prove a mapped image and an exact current grant to the loader.
+    Withdrawing {
+        owner: (u64, u64),
+        boot: String,
+    },
+    Revoke,
 }
 
 #[derive(Debug)]
@@ -49,16 +60,25 @@ fn entry_exists(path: &Path) -> Result<bool, String> {
 
 impl ZygiskTarget {
     pub fn open(path: &Path) -> Result<Self, String> {
-        Self::open_mode(path, false)
+        Self::open_mode(path, Access::Published)
+    }
+    pub(crate) fn withdrawing(path: &Path, owner: (u64, u64), boot: &str) -> Result<Self, String> {
+        Self::open_mode(
+            path,
+            Access::Withdrawing {
+                owner,
+                boot: boot.into(),
+            },
+        )
     }
     pub(crate) fn for_revocation(path: &Path) -> Result<Self, String> {
-        Self::open_mode(path, true)
+        Self::open_mode(path, Access::Revoke)
     }
-    fn open_mode(path: &Path, revocation_only: bool) -> Result<Self, String> {
+    fn open_mode(path: &Path, access: Access) -> Result<Self, String> {
         let target = Self {
             path: path.to_owned(),
             directory: open_directory(path).map_err(|e| e.to_string())?,
-            revocation_only,
+            access,
         };
         target.verify()?;
         Ok(target)
@@ -93,7 +113,7 @@ impl ZygiskTarget {
             return Err("Zygisk module directory changed during activation".into());
         }
         let root = self.pinned_path();
-        if !self.revocation_only
+        if !matches!(self.access, Access::Revoke)
             && (entry_exists(&root.join("disable"))? || entry_exists(&root.join("remove"))?)
         {
             return Err("Zygisk module is disabled or scheduled for removal".into());
@@ -113,7 +133,7 @@ impl ZygiskTarget {
             .map_err(|e| e.to_string())?;
         let recipient = recipient_from_manifest(&bytes)
             .ok_or("Zygisk recipient identity or activation contract is incompatible")?;
-        if self.revocation_only {
+        if matches!(self.access, Access::Revoke) {
             return if matches!(recipient, Recipient::Authorized | Recipient::Managed) {
                 Ok(recipient)
             } else {
@@ -121,6 +141,16 @@ impl ZygiskTarget {
             };
         }
         let libraries = root.join("zygisk");
+        if let Access::Withdrawing { owner, boot } = &self.access {
+            if recipient != Recipient::Authorized
+                || self.identity()? != *owner
+                || entry_exists(&libraries)?
+                || self.read_grant(boot)?.is_none()
+            {
+                return Err("withdrawing Zygisk owner or boot grant changed".into());
+            }
+            return Ok(recipient);
+        }
         if !fs::symlink_metadata(&libraries)
             .map_err(|e| e.to_string())?
             .file_type()
@@ -170,10 +200,17 @@ impl ZygiskTarget {
         &self,
         boot: &str,
     ) -> Result<Option<vpnhide_protocol::zygisk_activation::Authorization>, String> {
-        use vpnhide_protocol::zygisk_activation::{Authorization, FILE_NAME, MAX_BYTES};
         if !self.is_bundled()? {
             return Err("not a bundled recipient".into());
         }
+        self.read_grant(boot)
+    }
+
+    fn read_grant(
+        &self,
+        boot: &str,
+    ) -> Result<Option<vpnhide_protocol::zygisk_activation::Authorization>, String> {
+        use vpnhide_protocol::zygisk_activation::{Authorization, FILE_NAME, MAX_BYTES};
         let file = match OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -193,6 +230,29 @@ impl ZygiskTarget {
         Authorization::decode(&bytes, boot)
             .map(Some)
             .ok_or_else(|| "invalid or stale authorization".into())
+    }
+
+    /// A known grant from an earlier boot is inert. A combined module may
+    /// probe a fresh worker without a policy before the writer grants one.
+    /// Unknown bytes, changed owners and separate runtimes still fail closed.
+    pub(crate) fn probe_authorization(
+        &self,
+        boot: &str,
+        previous: &[crate::journal::ZygiskAuthorityRecord],
+    ) -> Result<Option<vpnhide_protocol::zygisk_activation::Authorization>, String> {
+        match self.read_authorized(boot) {
+            Err(_)
+                if self.verify()? == Recipient::Authorized
+                    && previous.iter().any(|r| {
+                        r.intent.zygisk_module.as_ref() == Some(&self.path)
+                            && r.reference().is_some_and(|v| v.boot_id != boot)
+                            && self.require_authorization(r).is_ok()
+                    }) =>
+            {
+                Ok(None)
+            }
+            other => other,
+        }
     }
 
     pub(crate) fn authorization_absent(&self) -> Result<bool, String> {
@@ -320,9 +380,16 @@ impl ZygiskTarget {
         wire: &str,
         authorization: Option<&vpnhide_protocol::zygisk_activation::Authorization>,
     ) -> Result<(), PublishError> {
-        if self.revocation_only {
+        if matches!(self.access, Access::Revoke) {
             return Err(PublishError::BeforeWrite(
                 "revocation-only recipient cannot publish authorization".into(),
+            ));
+        }
+        if let Access::Withdrawing { boot, .. } = &self.access
+            && authorization.is_none_or(|a| a.boot_id != *boot)
+        {
+            return Err(PublishError::BeforeWrite(
+                "cannot change the boot of a withdrawing recipient".into(),
             ));
         }
         let encoded = authorization

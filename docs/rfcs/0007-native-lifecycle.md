@@ -119,11 +119,13 @@ libraries after their directory disappears. Preserve the current owner's
 policy until the boot boundary. Activation on the next boot still needs
 fresh evidence. A directory or a previous boot's grant cannot supply it.
 
-The current production path still stages a managed runtime (D). Replace
-it together with its install and update consumers once the combined
-module can preserve a working selection across upgrades and recover an
-interrupted transition. Keep manager-owned updates separate from ordinary
-backend selection.
+**Exit choice · 28 December 2026.** Offer Auto, kmod and KPM when leaving
+authorized Zygisk. Check an explicit destination before withdrawing the
+directory. Auto remains available without a compatible kernel. Returning
+specifically to KPM must not require a detour through kmod.
+
+New installations use B. The old paired path remains scoped to earlier
+managed installations and their recovery. See the [implementation](../core-maintenance.md#conditional-zygisk-directory).
 
 **Prerequisite decision · 28 December 2026.** Full operation requires a
 working Zygisk provider for the supported Java setup, including when the
@@ -140,7 +142,7 @@ The comparison considered these layouts.
 | Alternative | Value | Risk to measure |
 |---|---|---|
 | B · one installed module with conditional contents (chosen) | One version and one update/removal path | Core service startup, disablement, recovery and upgrade when the provider changes |
-| D · Core builds and stages a managed runtime locally (current code) | Core can remain independent of provider startup | Second manager entry and interrupted paired operations |
+| D · Core builds and stages a managed runtime locally (earlier installations) | Core can remain independent of provider startup | Second manager entry and interrupted paired operations |
 | E · CI packages a nested runtime ZIP | Same public download and possible manual recovery from the app | Pair compatibility, installation and recovery still require verification |
 
 An always-present top-level Zygisk directory has different startup and consent

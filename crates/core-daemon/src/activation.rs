@@ -159,7 +159,7 @@ fn send_policy(
             let dir = env
                 .module_dir(NativeBackend::Zygisk)
                 .ok_or_else(|| Rejected("no Zygisk module directory".into()))?;
-            let target = crate::zygisk::ZygiskTarget::open(&dir).map_err(Rejected)?;
+            let target = env.live_zygisk(&dir).map_err(Rejected)?;
             crate::backend::check_zygisk_dispatch(&env.ctl).map_err(Rejected)?;
             let result = if let Some(authorization) = authorization {
                 if target.identity().ok() != Some(authorization.directory_identity) {

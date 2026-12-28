@@ -901,6 +901,7 @@ fn explicit_withdrawal_settles_missing_or_old_bootstrap_grant_without_erasing_un
             "fixture".into(),
         ));
         let prepared = crate::server::backend_choice::PreparedBackendChoice {
+            directory: None,
             bootstrap_resolution: Some(readback),
             config,
             publication: None,

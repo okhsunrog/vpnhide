@@ -186,6 +186,8 @@ pub enum CommandIntent {
     },
     StageBackendChoice {
         request: vpnhide_core_rpc::BackendChoiceRequest,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        directory: Option<Box<crate::maintenance::zygisk_projection::bundled::PendingSwitch>>,
     },
     StageCoreReplacement {
         request_sha256: String,

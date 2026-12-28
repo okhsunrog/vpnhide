@@ -75,6 +75,7 @@ fn fixture() -> (tempfile::TempDir, Arc<CoreState>, PreparedBackendChoice) {
         "fixture".into(),
     ));
     let prepared = PreparedBackendChoice {
+        directory: None,
         bootstrap_resolution: None,
         publication: None,
         withdrawal: None,
@@ -295,7 +296,7 @@ fn stale_revision_and_replaced_bundle_are_refused_before_preference_commit() {
 }
 
 #[test]
-fn warning_acknowledgement_cannot_prepare_zygisk_without_its_projection_executor() {
+fn warning_acknowledgement_cannot_prepare_zygisk_without_a_core_bundle() {
     use vpnhide_core_rpc::ZygiskChoiceWarning;
     let (root, state, _) = fixture();
     for warning in [None, Some(ZygiskChoiceWarning::ProcessInjectionV1)] {
@@ -370,6 +371,7 @@ fn production_writer_dispatches_withdrawal_once_and_keeps_current_backend_files(
         "fixture".into(),
     ));
     let prepared = PreparedBackendChoice {
+        directory: None,
         bootstrap_resolution: None,
         config,
         preview: ChoicePreview {
@@ -438,7 +440,7 @@ fn production_writer_dispatches_withdrawal_once_and_keeps_current_backend_files(
 fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer() {
     use crate::maintenance::zygisk_projection::legacy::tests::fixture as legacy_fixture;
     use vpnhide_core_rpc::{SelectionMode, ZygiskChoiceWarning};
-    let (root, publication, old) = legacy_fixture();
+    let (root, _legacy_setup, old) = legacy_fixture();
     let persistent = root.path().join("persistent");
     let config = CanonicalConfig::default();
     std::fs::write(
@@ -509,9 +511,26 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
     assert!(!old.join("remove").exists());
     request.acknowledged_warning = Some(ZygiskChoiceWarning::ProcessInjectionV1);
     let catalog = Catalog::open(&root.path().join("data/adb/modules/vpnhide_core")).unwrap();
+    let source = root.path().join("data/adb/modules/vpnhide_core");
+    std::fs::write(
+        source.join("module.prop"),
+        "id=vpnhide_core\nvpnhideControl=2\nvpnhideActivation=1\n",
+    )
+    .unwrap();
+    let directory = PreparedSwitch::prepare_owned(
+        crate::maintenance::zygisk_projection::ProjectionPaths {
+            root: root.path().into(),
+            persistent: persistent.clone(),
+        },
+        true,
+        std::fs::File::open(source.join("vpnhide-core")).unwrap(),
+        unsafe { libc::geteuid() },
+    )
+    .unwrap();
     let prepared = PreparedBackendChoice {
+        directory: Some(directory),
         bootstrap_resolution: None,
-        publication: Some(publication),
+        publication: None,
         withdrawal: None,
         config,
         preview: ChoicePreview {
@@ -559,20 +578,34 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
         .unwrap()
         .unwrap();
     let saved = journal::read(&persistent.join("journal.json")).unwrap();
-    assert!(
-        saved
-            .zygisk_projection
-            .as_ref()
-            .unwrap()
-            .legacy_adoption
-            .as_ref()
-            .unwrap()
-            .retired
+    assert!(saved.zygisk_projection.is_none());
+    assert_eq!(
+        saved.get(OperationId(8)).unwrap().record.settled,
+        Some(PhaseOutcome::Confirmed)
     );
     assert_eq!(
-        saved.zygisk_projection.as_ref().unwrap().outcome,
-        PhaseOutcome::Confirmed
+        saved
+            .backend_choice
+            .as_ref()
+            .unwrap()
+            .request
+            .choice
+            .preference(),
+        BackendPreference::Zygisk
     );
+    assert!(old.join("remove").is_file() && old.join("disable").is_file());
+    assert!(
+        !root
+            .path()
+            .join("data/adb/modules_update/vpnhide_zygisk_runtime")
+            .exists()
+    );
+    for name in ["arm64-v8a.so", "armeabi-v7a.so"] {
+        assert_eq!(
+            std::fs::read(source.join("zygisk").join(name)).unwrap(),
+            std::fs::read(source.join("payloads/zygisk").join(name)).unwrap()
+        );
+    }
     assert_eq!(
         state.native_context().unwrap().selected(),
         Some(NativeBackend::Zygisk)
@@ -584,9 +617,6 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
     );
     assert!(saved.zygisk_authority.is_none());
     state.submit_command(OperationId(8), duplicate).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(root.path().join("data/adb/dispatch-count")).unwrap(),
-        "1"
-    );
+    assert!(!root.path().join("data/adb/dispatch-count").exists());
     state.shutdown();
 }

@@ -484,6 +484,21 @@ pub fn run(incoming: &Path) -> io::Result<()> {
         root: "/".into(),
         persistent: crate::service::PERSIST_DIR.into(),
     };
+    let journal = crate::journal::read(&paths.persistent.join("operations.json"))?;
+    if bundled::switch_pending(&journal) {
+        return Err(io::Error::other(
+            "finish the Native backend change before updating Core",
+        ));
+    }
+    if bundled::selected(&journal) {
+        return bundled::stage_update(
+            &paths,
+            incoming,
+            &File::open("/proc/self/exe")?,
+            &journal,
+            0,
+        );
+    }
     // Ordinary passive/fresh installs have no continuity effects or private
     // directory creation. Root autoload alone is not proof of prior use.
     if fs::symlink_metadata(paths.source().join("zygisk"))
@@ -492,7 +507,6 @@ pub fn run(incoming: &Path) -> io::Result<()> {
         if fs::symlink_metadata(paths.active()).is_ok()
             || fs::symlink_metadata(paths.staged()).is_ok()
         {
-            let journal = crate::journal::read(&paths.persistent.join("operations.json"))?;
             let source =
                 ImageFence::inspect(&paths.source(), None, crate::payloads::Abi::Arm64, 0)?;
             let incoming_image =
@@ -515,11 +529,15 @@ pub fn run(incoming: &Path) -> io::Result<()> {
             let verified = vpnhide_package_trust::TrustStore::compiled()
                 .and_then(|trust| trust.authenticate(&replacement.request.descriptor))
                 .map_err(io::Error::other)?;
-            ImageFence::inspect_replacement(incoming, &verified, 0)?;
+            ImageFence::inspect_replacement(
+                incoming,
+                &verified,
+                0,
+                replacement.before.replacement_layout(),
+            )?;
         }
         return Ok(());
     }
-    let journal = crate::journal::read(&paths.persistent.join("operations.json"))?;
     if unused_root_owned(&paths, &journal)? {
         return Ok(());
     }

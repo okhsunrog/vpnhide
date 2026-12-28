@@ -1,6 +1,7 @@
 //! Next-boot device-local family intent on the existing durable writer. Recording
 //! an intent does not claim runtime delivery or bypass a native lifecycle hold.
 use super::*;
+use crate::maintenance::zygisk_projection::bundled::PreparedSwitch;
 use crate::native_boot::prepared::{ChoicePreview, preview_choice};
 use crate::payloads::selection::Ownership;
 use vpnhide_core_rpc::{
@@ -8,6 +9,7 @@ use vpnhide_core_rpc::{
 };
 
 pub(crate) struct PreparedBackendChoice {
+    pub(super) directory: Option<PreparedSwitch>,
     pub(super) bootstrap_resolution:
         Option<super::projection_boot::resolution::withdrawal::PreparedBootstrapWithdrawal>,
     pub(super) preview: ChoicePreview,
@@ -102,13 +104,32 @@ impl CoreState {
                 .zygisk_projection
                 .as_ref()
                 .is_some_and(|work| work.outcome == PhaseOutcome::Confirmed);
-        if boot.selected() == Some(NativeBackend::Zygisk) && !withdrawing && !publishing {
-            return Err(SubmitError::Rejected {
-                reason: "zygisk_retirement_preparation_required".into(),
-            });
-        }
+        let combined = !following
+            && !withdrawing
+            && (publishing
+                || boot.selected() == Some(NativeBackend::Zygisk)
+                || journal.backend_choice.as_ref().is_some_and(|choice| {
+                    choice.request.choice.preference() == BackendPreference::Zygisk
+                }));
         let env = boot.env.clone();
         drop(boot);
+        let directory = if combined {
+            let paths = self.projection_paths().map_err(|_| SubmitError::Rejected {
+                reason: "backend_choice_requires_managed_core_bundle".into(),
+            })?;
+            if env.modules.as_deref() != Some(&paths.root.join("data/adb/modules")) {
+                return Err(SubmitError::Rejected {
+                    reason: "backend_choice_requires_managed_core_bundle".into(),
+                });
+            }
+            Some(PreparedSwitch::prepare(paths, publishing).map_err(|error| {
+                SubmitError::Rejected {
+                    reason: format!("zygisk_directory_preparation: {error}"),
+                }
+            })?)
+        } else {
+            None
+        };
         if following {
             crate::maintenance::zygisk_projection::withdrawal::followup::require_proof(
                 &journal, &env,
@@ -139,22 +160,11 @@ impl CoreState {
             .map_err(|reason| SubmitError::Rejected { reason })?;
             Some(crate::maintenance::zygisk_projection::PreparedProjection::prepare_after_withdrawal(self.projection_paths()?, op.0, &proof)
                 .map_err(|error| SubmitError::Rejected { reason: format!("zygisk_reentry_preparation: {error}") })?)
-        } else if publishing {
-            Some(
-                crate::maintenance::zygisk_projection::PreparedProjection::prepare(
-                    self.projection_paths()?,
-                    op.0,
-                )
-                .map_err(|e| SubmitError::Rejected {
-                    reason: format!("zygisk_publication_preparation: {e}"),
-                })?,
-            )
         } else {
             None
         };
-        let preview = if let Some((root, legacy)) = publication
-            .as_ref()
-            .and_then(|publication| publication.legacy_context())
+        let preview = if let Some((root, legacy)) =
+            directory.as_ref().and_then(PreparedSwitch::legacy_context)
         {
             crate::native_boot::prepared::preview_projection_adoption_choice(
                 &env, &config, &packages, root, legacy,
@@ -185,6 +195,7 @@ impl CoreState {
             None
         };
         let prepared = PreparedBackendChoice {
+            directory,
             bootstrap_resolution,
             preview,
             config,
@@ -323,6 +334,7 @@ impl CoreState {
         let mut store = self.engine.store.lock().expect("config mutex").clone();
         let intent = journal::CommandIntent::StageBackendChoice {
             request: request.clone(),
+            directory: None,
         };
         if let Some(entry) = store.journal.get(op) {
             return if entry.base == base && entry.command.as_ref() == Some(&intent) {
@@ -343,6 +355,7 @@ impl CoreState {
         }
         let boot = self.native_context().ok_or(SubmitError::Unavailable)?;
         if (boot.selected() == Some(NativeBackend::Zygisk)
+            && prepared.directory.is_none()
             && prepared.withdrawal.is_none()
             && prepared
                 .publication
@@ -386,6 +399,19 @@ impl CoreState {
                 reason: "backend_choice_bundle_changed".into(),
             })?;
         let path = self.journal_path.as_ref().ok_or(SubmitError::Unavailable)?;
+        if let Some(change) = &prepared.directory {
+            change.require_fresh().map_err(|_| SubmitError::Rejected {
+                reason: "zygisk_directory_changed".into(),
+            })?;
+            if change.pending.boot_id != prepared.preview.boot_id
+                || !change.pending.valid(&request)
+                || change.source() != prepared.preview.binding.root
+            {
+                return Err(SubmitError::Rejected {
+                    reason: "zygisk_directory_recipient_changed".into(),
+                });
+            }
+        }
         // An imported canonical file starts at revision1 even when the journal
         // still has its initial revision0. Bind the already checked store base
         // in the same atomic document as this command, without rewriting config.
@@ -456,10 +482,11 @@ impl CoreState {
             }
             return Ok(Accepted { op });
         }
-        if request.choice
-            == (BackendChoice::Fixed {
-                backend: NativeBackend::Zygisk,
-            })
+        if prepared.directory.is_none()
+            && request.choice
+                == (BackendChoice::Fixed {
+                    backend: NativeBackend::Zygisk,
+                })
         {
             return Err(SubmitError::Rejected {
                 reason: "zygisk_projection_preparation_required".into(),
@@ -473,7 +500,13 @@ impl CoreState {
                 commit_revision: store.config_revision,
                 writes: vec![],
             }),
-            command: Some(intent),
+            command: Some(journal::CommandIntent::StageBackendChoice {
+                request: request.clone(),
+                directory: prepared
+                    .directory
+                    .as_ref()
+                    .map(|d| Box::new(d.pending.clone())),
+            }),
             superseded_by: None,
             superseded_phases: vec![],
             finalized_unknown: false,
@@ -526,16 +559,23 @@ impl CoreState {
             }
         }
         let accepted = store.clone();
-        store.journal.backend_choice = Some(journal::backend_choice::BackendChoiceRecord {
-            inherited: false,
-            revision: request.expected_revision + 1,
-            request,
-            operation: op,
-            requested_in_boot: prepared.preview.boot_id,
-        });
-        let entry = store.journal.get_mut(op).expect("choice intent admitted");
-        entry.record.phases[0].outcome = PhaseOutcome::Confirmed;
-        entry.record.settled = Some(PhaseOutcome::Confirmed);
+        if let Some(change) = prepared.directory {
+            if let Err(error) = change.apply(&mut store.journal) {
+                self.freeze_storage_fault(&accepted, op, &error);
+                return Ok(Accepted { op });
+            }
+        } else {
+            store.journal.backend_choice = Some(journal::backend_choice::BackendChoiceRecord {
+                inherited: false,
+                revision: request.expected_revision + 1,
+                request,
+                operation: op,
+                requested_in_boot: prepared.preview.boot_id,
+            });
+            let entry = store.journal.get_mut(op).expect("choice intent admitted");
+            entry.record.phases[0].outcome = PhaseOutcome::Confirmed;
+            entry.record.settled = Some(PhaseOutcome::Confirmed);
+        }
         if let Some(proof) = followup_proof {
             store.journal.withdrawal_followup = Some(
                 crate::maintenance::zygisk_projection::withdrawal::followup::WithdrawalFollowup {
@@ -558,6 +598,7 @@ impl CoreState {
             return Ok(Accepted { op });
         }
         crate::recovery::maybe_crash_for_test("backend-choice-commit");
+        self.loader.retain_withdrawing_owner(&store.journal);
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store(&store);
         Ok(Accepted { op })
@@ -582,9 +623,14 @@ impl PreparedBackendChoice {
             });
         }
         // Opting out of process injection is useful even with no compatible
-        // kernel backend. The writer still verifies the exact managed runtime
-        // and its staged withdrawal before committing this choice.
-        if self.withdrawal.is_some() && request.choice == BackendChoice::Auto {
+        // kernel backend. Fixed destinations still require positive eligibility.
+        if (self.withdrawal.is_some()
+            || self
+                .directory
+                .as_ref()
+                .is_some_and(PreparedSwitch::withdrawing))
+            && request.choice == BackendChoice::Auto
+        {
             return Ok(());
         }
         if crate::payloads::selection::preferred(

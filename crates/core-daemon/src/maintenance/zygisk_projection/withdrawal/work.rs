@@ -232,6 +232,7 @@ pub(crate) fn validate_journal(journal: &crate::journal::Journal) -> bool {
     };
     if entry.command
         != Some(crate::journal::CommandIntent::StageBackendChoice {
+            directory: None,
             request: work.request.clone(),
         })
         || entry.record.phases.len() != 1

@@ -55,6 +55,7 @@ pub(crate) fn valid(journal: &Journal) -> bool {
         && journal.get(next.choice.operation).is_some_and(|entry| {
             entry.command
                 == Some(crate::journal::CommandIntent::StageBackendChoice {
+                    directory: None,
                     request: next.choice.request.clone(),
                 })
                 && entry.record.settled == Some(PhaseOutcome::Confirmed)

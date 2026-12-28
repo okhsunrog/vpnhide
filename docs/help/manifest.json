@@ -153,7 +153,7 @@
         },
         {
           "id": "zygisk-install",
-          "title": { "en": "Install the Zygisk module", "ru": "Установка модуля Zygisk", "zh": "安装 Zygisk 模块" },
+          "title": { "en": "Switch to or from Zygisk", "ru": "Переход на Zygisk и обратно", "zh": "切换到 Zygisk 或切回内核后端" },
           "keywords": {
             "en": ["zygisk", "zygisknext", "neozygisk", "libc hooks", "userspace", "banking detects", "svc bypass", "force-stop", "install"],
             "ru": ["zygisk", "zygisknext", "neozygisk", "хуки libc", "пользовательское пространство", "банк видит", "обход svc", "force-stop", "установка"],

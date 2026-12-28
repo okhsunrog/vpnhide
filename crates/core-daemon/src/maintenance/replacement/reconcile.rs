@@ -97,8 +97,13 @@ impl ReplacementWork {
         {
             return Err(Failure::LegacyChanged);
         }
-        let active = ImageFence::inspect_replacement(&paths.active(), verified, uid)
-            .map_err(|_| Failure::StagedImageInvalid)?;
+        let active = ImageFence::inspect_replacement(
+            &paths.active(),
+            verified,
+            uid,
+            self.before.replacement_layout(),
+        )
+        .map_err(|_| Failure::StagedImageInvalid)?;
         if !self
             .staged
             .as_ref()

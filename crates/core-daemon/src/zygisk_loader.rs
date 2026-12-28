@@ -63,6 +63,18 @@ struct LoaderContext {
     epoch: u64,
     catalog: Arc<Mutex<Option<CatalogGeneration>>>,
     binding: Option<BindingExpectation>,
+    withdrawing: Option<(u64, u64)>,
+}
+
+impl LoaderContext {
+    fn live_target(&self) -> Result<crate::zygisk::ZygiskTarget, String> {
+        match self.withdrawing {
+            Some(owner) => {
+                crate::zygisk::ZygiskTarget::withdrawing(&self.recipient_root, owner, &self.boot_id)
+            }
+            None => crate::zygisk::ZygiskTarget::open(&self.recipient_root),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -194,7 +206,7 @@ impl LoaderSources {
     ) -> io::Result<Self> {
         let recipient_identity = directory_identity(received)?;
         let recipient = match access {
-            RecipientAccess::Live => crate::zygisk::ZygiskTarget::open(&context.recipient_root),
+            RecipientAccess::Live => context.live_target(),
             RecipientAccess::Retained => {
                 crate::zygisk::ZygiskTarget::for_revocation(&context.recipient_root)
             }
@@ -439,6 +451,58 @@ fn live_identity(o: &LoaderObservation, root: &Path, child_mapping: bool) -> boo
 }
 
 impl LoaderRegistry {
+    /// The provider can still specialize new processes from its cached image
+    /// after withdrawal. Only an explicit exit from this boot's actual owner
+    /// may use that path. A missing library directory alone grants nothing.
+    pub(crate) fn retain_withdrawing_owner(&self, journal: &crate::journal::Journal) {
+        let mut lock = self.context.lock().expect("loader context");
+        let Some(context) = lock.as_mut() else { return };
+        if context.binding.is_some()
+            || context.root != context.recipient_root
+            || journal.has_unknown()
+        {
+            return;
+        }
+        let Some(choice) = &journal.backend_choice else {
+            return;
+        };
+        let Some(grant) = &journal.zygisk_authority else {
+            return;
+        };
+        let Some(reference) = grant.reference() else {
+            return;
+        };
+        if choice.requested_in_boot != context.boot_id
+            || choice.request.choice.preference() == vpnhide_core_rpc::BackendPreference::Zygisk
+            || reference.boot_id != context.boot_id
+            || grant.intent.zygisk_module.as_ref() != Some(&context.root)
+            || !journal.native_startup.as_ref().is_some_and(|attempt| {
+                attempt.boot_id == context.boot_id
+                    && attempt
+                        .completed
+                        .as_ref()
+                        .and_then(|r| r.selection)
+                        .is_some_and(|s| s.backend == vpnhide_core_rpc::NativeBackend::Zygisk)
+            })
+        {
+            return;
+        }
+        let owner = (reference.directory_device, reference.directory_inode);
+        if crate::zygisk::ZygiskTarget::withdrawing(&context.root, owner, &context.boot_id)
+            .and_then(|target| target.require_authorization(grant))
+            .is_ok()
+        {
+            context.withdrawing = Some(owner);
+        }
+    }
+
+    pub(crate) fn target(&self, path: &Path) -> Result<crate::zygisk::ZygiskTarget, String> {
+        let current = self.context.lock().expect("loader context").clone();
+        match current {
+            Some(c) if c.recipient_root == path => c.live_target(),
+            _ => crate::zygisk::ZygiskTarget::open(path),
+        }
+    }
     #[cfg(test)]
     pub(crate) fn configure_test_context(&self, root: PathBuf, boot_id: String, epoch: u64) {
         *self.context.lock().expect("loader context") = Some(LoaderContext {
@@ -448,6 +512,7 @@ impl LoaderRegistry {
             epoch,
             catalog: Arc::new(Mutex::new(None)),
             binding: None,
+            withdrawing: None,
         });
     }
     pub(crate) fn bind_projection_owned(
@@ -512,6 +577,7 @@ impl LoaderRegistry {
             boot_id: previous.boot_id.clone(),
             epoch: previous.epoch,
             catalog: Arc::new(Mutex::new(None)),
+            withdrawing: None,
             binding: Some(BindingExpectation {
                 owner_uid: uid,
                 source: readback.source.root,
@@ -880,11 +946,13 @@ impl LoaderRegistry {
             return false;
         };
         let required_authorization = match sources.recipient.is_managed() {
-            Ok(true) => match sources.recipient.read_authorized(&context.boot_id) {
-                Ok(Some(authority)) => Some(authority),
-                _ => return false,
-            },
-            Ok(false) => None,
+            Ok(managed) if managed || context.withdrawing.is_some() => {
+                match sources.recipient.read_authorized(&context.boot_id) {
+                    Ok(Some(authority)) => Some(authority),
+                    _ => return false,
+                }
+            }
+            Ok(_) => None,
             Err(_) => return false,
         };
         let manifest = manifest_sha256(catalog);
@@ -1004,7 +1072,11 @@ impl LoaderRegistry {
     /// Off-writer adapter: fixed component, no caller-chosen commands/paths. A
     /// short allowlist may permit the background start on AOSP; ROM acceptance
     /// remains required. Its expiry is left intact for concurrent owners.
-    pub(crate) fn probe_worker(&self, wait_for_boot: bool) -> Result<(), String> {
+    pub(crate) fn probe_worker(
+        &self,
+        wait_for_boot: bool,
+        grants: &[crate::journal::ZygiskAuthorityRecord],
+    ) -> Result<(), String> {
         let _probe = self
             .probe
             .try_lock()
@@ -1015,8 +1087,9 @@ impl LoaderRegistry {
             .expect("loader context")
             .clone()
             .ok_or("loader listener unavailable")?;
-        let target = crate::zygisk::ZygiskTarget::open(&context.recipient_root)?;
-        let expected = target.read_authorized(&context.boot_id)?;
+        let target = context.live_target()?;
+        let probe_policy = || target.probe_authorization(&context.boot_id, grants);
+        let expected = probe_policy()?;
         if target.is_managed()? && expected.is_none() {
             return Err("managed projection requires journaled bootstrap authority".into());
         }
@@ -1045,7 +1118,7 @@ impl LoaderRegistry {
         {
             return Err("loader binding changed while waiting for Android worker".into());
         }
-        let expected = target.read_authorized(&context.boot_id)?;
+        let expected = probe_policy()?;
         if target.is_managed()? && expected.is_none() {
             return Err(
                 "managed bootstrap authority disappeared while waiting for Android worker".into(),
@@ -1069,7 +1142,7 @@ impl LoaderRegistry {
             self.reconcile(Path::new("/proc"));
             // The selected generation may change while Android dispatches. Do not
             // accept a stale callback merely because a new process appeared.
-            if target.read_authorized(&context.boot_id)? != expected {
+            if probe_policy()? != expected {
                 return Err("authorization changed during loader probe".into());
             }
             if self.live_worker_for_at_filtered(
@@ -1195,6 +1268,7 @@ pub fn start(
         epoch,
         catalog: Arc::new(Mutex::new(None)),
         binding: None,
+        withdrawing: None,
     };
     if context.boot_id.is_empty() || context.boot_id.len() > 128 {
         return Err(invalid("loader listener requires boot identity"));
@@ -1403,6 +1477,7 @@ mod tests {
             epoch: 7,
             catalog: Arc::new(Mutex::new(None)),
             binding: None,
+            withdrawing: None,
         };
         let observation = LoaderObservation {
             process: ProcessIdentity {
@@ -1961,7 +2036,7 @@ mod tests {
         registry.configure_test_context(missing.clone(), "boot".into(), 7);
         let expected = crate::zygisk::ZygiskTarget::open(&missing).err().unwrap();
         let _other_run = crate::autonomous::android_worker::lease().unwrap();
-        assert_eq!(registry.probe_worker(false).unwrap_err(), expected);
+        assert_eq!(registry.probe_worker(false, &[]).unwrap_err(), expected);
     }
     fn managed_image(
         f: &Fixture,

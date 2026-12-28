@@ -159,15 +159,19 @@ impl BackendChoiceStatus {
 
     pub fn options(&self, native: &crate::NativeRuntime) -> &'static [BackendPreference] {
         match native.selected() {
-            // Only a Core-authorized runtime can use managed withdrawal.
-            // Keep the current session until the user restarts the device.
+            // Leave a Core-authorized recipient in one reboot. The writer
+            // checks a fixed kernel destination before touching discovery.
             Some(NativeBackend::Zygisk)
                 if self.desired == BackendPreference::Zygisk
                     && native.receiver().is_some_and(|r| {
                         r.implementation.mode == crate::SelectionMode::Authorized
                     }) =>
             {
-                &[BackendPreference::Auto]
+                &[
+                    BackendPreference::Auto,
+                    BackendPreference::Kmod,
+                    BackendPreference::Kpm,
+                ]
             }
             Some(NativeBackend::Zygisk) => &[],
             // A built-in kernel never accepts a competing load.
@@ -194,7 +198,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_managed_zygisk_choice_can_return_to_auto_once() {
+    fn authorized_zygisk_can_exit_directly_to_either_kernel_or_auto() {
         use crate::{NativeRuntime, NativeSelection, SelectionMode};
         let mut native = NativeRuntime::default();
         let mut status = BackendChoiceStatus {
@@ -215,9 +219,16 @@ mod tests {
             mode: SelectionMode::Authorized,
             ..legacy
         }));
-        assert_eq!(status.options(&native), [BackendPreference::Auto]);
-        status.desired = BackendPreference::Auto;
-        assert!(status.options(&native).is_empty());
+        let exits = [
+            BackendPreference::Auto,
+            BackendPreference::Kmod,
+            BackendPreference::Kpm,
+        ];
+        assert_eq!(status.options(&native), exits);
+        for choice in exits {
+            status.desired = choice;
+            assert!(status.options(&native).is_empty());
+        }
     }
 
     #[test]

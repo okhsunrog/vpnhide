@@ -25,7 +25,7 @@ The offline help guide, shipped inside the app (**Settings → Help & guide**) a
 
 - [Install the kernel module](en/kmod-install.md)
 - [Install the KPM backend](en/kpm-install.md)
-- [Install the Zygisk module](en/zygisk-install.md)
+- [Switch to or from Zygisk](en/zygisk-install.md)
 
 ## Fix a problem
 

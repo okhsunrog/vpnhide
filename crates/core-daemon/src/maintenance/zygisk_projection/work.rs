@@ -440,6 +440,7 @@ pub(crate) fn validate_journal(journal: &crate::journal::Journal) -> bool {
             intent_sha256: origin.intent.digest(),
         },
         None => crate::journal::CommandIntent::StageBackendChoice {
+            directory: None,
             request: work.request.clone(),
         },
     };

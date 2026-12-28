@@ -1,0 +1,298 @@
+use super::*;
+use crate::journal::{
+    self, CommandIntent, Journal, JournalEntry,
+    backend_choice::{BackendChoiceRecord, reconcile_directory},
+};
+use std::os::unix::fs::symlink;
+use vpnhide_core_rpc::{
+    BackendChoice, BaseRef, ConfigPhase, NativeBackend, OperationId, OperationRecord, PhaseRecord,
+    ZygiskChoiceWarning,
+};
+
+fn uid() -> u32 {
+    unsafe { libc::geteuid() }
+}
+
+fn choice(enabled: bool, rev: u64) -> BackendChoiceRequest {
+    BackendChoiceRequest {
+        expected_revision: rev,
+        choice: if enabled {
+            BackendChoice::Fixed {
+                backend: NativeBackend::Zygisk,
+            }
+        } else {
+            BackendChoice::Fixed {
+                backend: NativeBackend::Kpm,
+            }
+        },
+        acknowledged_warning: enabled.then_some(ZygiskChoiceWarning::ProcessInjectionV1),
+    }
+}
+
+fn source() -> (tempfile::TempDir, ProjectionPaths) {
+    let (root, prepared) = super::super::tests::fixture();
+    let paths = prepared.paths.clone();
+    fs::remove_dir_all(paths.source().join("bin")).unwrap();
+    fs::write(
+        paths.source().join("module.prop"),
+        "id=vpnhide_core\nvpnhideControl=2\nvpnhideActivation=1\n",
+    )
+    .unwrap();
+    (root, paths)
+}
+fn prepare(paths: &ProjectionPaths, on: bool) -> io::Result<PreparedSwitch> {
+    PreparedSwitch::prepare_owned(
+        paths.clone(),
+        on,
+        File::open(paths.source().join("vpnhide-core"))?,
+        uid(),
+    )
+}
+fn begin(paths: &ProjectionPaths, change: &PreparedSwitch, store: &mut Journal) {
+    let revision = store.backend_choice.as_ref().map_or(0, |r| r.revision);
+    let request = choice(!change.withdrawing(), revision);
+    let op = OperationId(store.issued_through + 1);
+    store.issued_through = op.0;
+    store.upsert(JournalEntry {
+        base: BaseRef { revision: 0 },
+        admission: Some(journal::Admission {
+            from_revision: 0,
+            commit_revision: 0,
+            writes: vec![],
+        }),
+        command: Some(CommandIntent::StageBackendChoice {
+            request,
+            directory: Some(Box::new(change.pending.clone())),
+        }),
+        record: OperationRecord {
+            op,
+            phases: vec![PhaseRecord {
+                phase: ConfigPhase::Maintenance,
+                outcome: PhaseOutcome::Running,
+            }],
+            settled: None,
+            ports: None,
+        },
+        maintenance: None,
+        maintenance_report: None,
+        superseded_by: None,
+        superseded_phases: vec![],
+        finalized_unknown: false,
+        legacy_edit: None,
+        candidate: None,
+        native_intent: None,
+    });
+    journal::write_atomic(&paths.persistent.join("operations.json"), store).unwrap();
+}
+
+#[test]
+fn directory_crash_readback_uses_the_rename_in_both_directions() {
+    for enabled in [true, false] {
+        for phase in ["intent", "partial", "renamed", "confirmed"] {
+            let (_root, paths) = source();
+            let file = paths.persistent.join("operations.json");
+            let mut store = Journal::default();
+            if !enabled {
+                let first = prepare(&paths, true).unwrap();
+                begin(&paths, &first, &mut store);
+                first.apply(&mut store).unwrap();
+                assert!(selected(&store));
+            }
+            let switch = prepare(&paths, enabled).unwrap();
+            let original = store.backend_choice.clone();
+            begin(&paths, &switch, &mut store);
+            match phase {
+                "intent" => (),
+                "partial" if enabled => {
+                    fs::create_dir(paths.source().join(TEMP)).unwrap();
+                    fs::write(paths.source().join(TEMP).join("arm64-v8a.so"), b"partial").unwrap();
+                }
+                "partial" => {
+                    change(&switch.directory, uid(), false, || Ok(())).unwrap();
+                    fs::remove_file(paths.source().join(TEMP).join("arm64-v8a.so")).unwrap();
+                }
+                "renamed" => change(&switch.directory, uid(), enabled, || Ok(())).unwrap(),
+                "confirmed" => {
+                    switch.apply(&mut store).unwrap();
+                    journal::write_atomic(&file, &store).unwrap();
+                }
+                _ => unreachable!(),
+            }
+            let changed =
+                phase == "renamed" || phase == "confirmed" || (!enabled && phase == "partial");
+            let mut recovered = journal::read(&file).unwrap();
+            reconcile_directory(&mut recovered, Some(&paths.root), uid()).unwrap();
+            let op = OperationId(recovered.issued_through);
+            let status = recovered.get(op).unwrap().record.settled;
+            assert_eq!(
+                status,
+                Some(if changed {
+                    PhaseOutcome::Confirmed
+                } else {
+                    PhaseOutcome::FailedKnown
+                })
+            );
+            if !changed {
+                assert_eq!(recovered.backend_choice, original);
+            }
+            assert_eq!(
+                selected(&recovered),
+                if changed { enabled } else { !enabled }
+            );
+            assert_eq!(
+                pending_entry(&recovered, &paths.boot().unwrap()),
+                selected(&recovered)
+            );
+            assert!(!pending_entry(
+                &recovered,
+                "22222222-2222-2222-2222-222222222222"
+            ));
+            assert_eq!(selected(&recovered), paths.source().join(LIVE).exists());
+            assert!(!paths.source().join(TEMP).exists());
+            assert!(!switch_pending(&recovered));
+            assert!(!paths.active().exists() && !paths.staged().exists());
+            assert!(!paths.root.join("data/adb/dispatch-count").exists());
+            journal::write_atomic(&file, &recovered).unwrap();
+            let mut again = journal::read(&file).unwrap();
+            reconcile_directory(&mut again, Some(&paths.root), uid()).unwrap();
+            assert_eq!(again, recovered);
+        }
+    }
+}
+
+#[test]
+fn changed_installation_and_foreign_entries_cannot_confirm_or_be_removed() {
+    for fault in [
+        "binary", "tamper", "extra", "symlink", "manager", "disable", "unowned",
+    ] {
+        let (_root, paths) = source();
+        let mut store = Journal::default();
+        let switch = prepare(&paths, true).unwrap();
+        begin(&paths, &switch, &mut store);
+        let root = paths.source();
+        if matches!(fault, "manager" | "disable" | "unowned") {
+            match fault {
+                "manager" => {
+                    fs::create_dir_all(paths.root.join("data/adb/modules_update/vpnhide_core"))
+                        .unwrap()
+                }
+                "disable" => fs::write(root.join("disable"), "").unwrap(),
+                _ => fs::create_dir_all(paths.active()).unwrap(),
+            }
+            assert!(switch.require_fresh().is_err());
+            assert!(prepare(&paths, true).is_err());
+            continue;
+        }
+        change(&switch.directory, uid(), true, || Ok(())).unwrap();
+        let library = root.join("zygisk/arm64-v8a.so");
+        match fault {
+            "binary" => {
+                let bytes = fs::read(root.join("vpnhide-core")).unwrap();
+                fs::rename(root.join("vpnhide-core"), root.join("original")).unwrap();
+                fs::write(root.join("vpnhide-core"), bytes).unwrap();
+                fs::set_permissions(root.join("vpnhide-core"), fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+            "tamper" => fs::write(&library, "tampered").unwrap(),
+            "extra" => fs::write(root.join("zygisk/foreign.so"), "unknown").unwrap(),
+            "symlink" => {
+                fs::remove_file(&library).unwrap();
+                symlink(root.join("payloads/zygisk/arm64-v8a.so"), &library).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            reconcile_directory(&mut store, Some(&paths.root), uid()).is_err(),
+            "{fault}"
+        );
+        assert!(store.backend_choice.is_none() && switch_pending(&store));
+        assert!(root.join(LIVE).exists());
+        if fault != "binary" {
+            assert!(prepare(&paths, false).is_err(), "{fault}");
+        }
+    }
+}
+
+#[test]
+fn update_uses_only_incoming_bytes_and_carries_no_old_grant() {
+    use sha2::{Digest, Sha256};
+    let (_root, paths, mut journal, incoming) = super::super::install::tests::fixture();
+    let running = File::open(incoming.join("vpnhide-core")).unwrap();
+    let live = paths.source();
+    let auth = live.join(vpnhide_protocol::zygisk_activation::FILE_NAME);
+    let old_grant = fs::read(&auth).unwrap();
+    assert!(stage_update(&paths, &incoming, &running, &journal, uid()).is_err());
+    journal.backend_choice = Some(BackendChoiceRecord {
+        inherited: false,
+        revision: 1,
+        request: choice(true, 0),
+        operation: OperationId(7),
+        requested_in_boot: paths.boot().unwrap(),
+    });
+    let path = paths.persistent.join("operations.json");
+    journal::write_atomic(&path, &journal).unwrap();
+    assert!(
+        stage_update(
+            &paths,
+            &incoming,
+            &File::open(live.join("vpnhide-core")).unwrap(),
+            &journal,
+            uid()
+        )
+        .is_err()
+    );
+    let manifest = incoming.join("payloads/manifest.json");
+    let mut data = crate::payloads::Manifest::parse(&fs::read(&manifest).unwrap()).unwrap();
+    for payload in &mut data.payloads {
+        if let PayloadKind::Zygisk { .. } = payload.implementation {
+            let lib = incoming.join(payload.implementation.relative_path().unwrap());
+            let mut bytes = fs::read(&lib).unwrap();
+            bytes.extend_from_slice(b"updated");
+            payload.bytes = bytes.len() as u64;
+            payload.sha256 = format!("{:x}", Sha256::digest(&bytes));
+            fs::write(lib, bytes).unwrap();
+        }
+    }
+    fs::write(manifest, serde_json::to_vec(&data).unwrap()).unwrap();
+    stage_update(&paths, &incoming, &running, &journal, uid()).unwrap();
+    for name in names() {
+        let now = fs::read(incoming.join(LIVE).join(&name)).unwrap();
+        assert_eq!(
+            now,
+            fs::read(incoming.join("payloads/zygisk").join(&name)).unwrap()
+        );
+        assert_ne!(now, fs::read(live.join(LIVE).join(name)).unwrap());
+    }
+    assert_eq!(journal::read(&path).unwrap(), journal);
+    assert_eq!(fs::read(auth).unwrap(), old_grant);
+    assert!(
+        !incoming
+            .join(vpnhide_protocol::zygisk_activation::FILE_NAME)
+            .exists()
+    );
+    assert!(!paths.staged().exists());
+}
+
+#[test]
+fn expired_exact_grant_allows_only_an_unconfigured_probe() {
+    let (_root, paths, journal, _) = super::super::install::tests::fixture();
+    let target = crate::zygisk::ZygiskTarget::open(&paths.source()).unwrap();
+    let old = journal.zygisk_authority.unwrap();
+    let boot = "22222222-2222-2222-2222-222222222222";
+    assert!(target.probe_authorization(boot, &[]).is_err());
+    assert_eq!(
+        target
+            .probe_authorization(boot, std::slice::from_ref(&old))
+            .unwrap(),
+        None
+    );
+    assert!(target.read_authorized(boot).is_err());
+    fs::write(
+        paths
+            .source()
+            .join(vpnhide_protocol::zygisk_activation::FILE_NAME),
+        "bad",
+    )
+    .unwrap();
+    assert!(target.probe_authorization(boot, &[old]).is_err());
+}

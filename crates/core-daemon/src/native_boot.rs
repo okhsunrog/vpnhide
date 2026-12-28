@@ -122,6 +122,13 @@ impl NativeEnv {
         self.standalone_dir(backend)
     }
 
+    pub(crate) fn live_zygisk(&self, path: &Path) -> Result<crate::zygisk::ZygiskTarget, String> {
+        match &self.loader {
+            Some(loader) => loader.target(path),
+            None => crate::zygisk::ZygiskTarget::open(path),
+        }
+    }
+
     fn standalone_dir(&self, backend: NativeBackend) -> Option<PathBuf> {
         match backend {
             NativeBackend::Zygisk => self.modules.as_ref().map(|m| m.join("vpnhide_zygisk")),
@@ -760,7 +767,7 @@ impl NativeBoot {
                 facts.kernel == KernelFact::Absent
                     && kpm_clear
                     && self.env.module_dir(selected).is_some_and(|dir| {
-                        let Ok(target) = crate::zygisk::ZygiskTarget::open(&dir) else {
+                        let Ok(target) = self.env.live_zygisk(&dir) else {
                             return false;
                         };
                         match target.bundled() {
@@ -791,7 +798,7 @@ impl NativeBoot {
         if valid {
             if selected == NativeBackend::Zygisk
                 && self.env.module_dir(selected).is_some_and(|dir| {
-                    crate::zygisk::ZygiskTarget::open(&dir).and_then(|t| t.is_bundled()) == Ok(true)
+                    self.env.live_zygisk(&dir).and_then(|t| t.is_bundled()) == Ok(true)
                 })
             {
                 if let Some(selection) = self.selection.as_mut() {

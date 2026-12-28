@@ -17,7 +17,7 @@ impl BootstrapWithdrawalReadback {
                 grant == &resolution.observed.authority || resolution.observed.previous_authority.as_ref() == Some(grant)
             })
             && journal.get(resolution.operation).is_some_and(|entry| {
-                matches!(&entry.command, Some(crate::journal::CommandIntent::StageBackendChoice { request }) if request.choice != (BackendChoice::Fixed { backend: NativeBackend::Zygisk }))
+                matches!(&entry.command, Some(crate::journal::CommandIntent::StageBackendChoice { request, .. }) if request.choice != (BackendChoice::Fixed { backend: NativeBackend::Zygisk }))
                     && entry.record.phases.len() == 1 && entry.record.phases[0].phase == ConfigPhase::Maintenance
             })
             && journal.zygisk_withdrawal.iter().chain(journal.projection_history.iter().map(|cycle| &cycle.withdrawal)).any(|work| {

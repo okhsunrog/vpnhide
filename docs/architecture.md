@@ -32,7 +32,7 @@ flowchart TD
 A single public Core ZIP contains alternatives. One installed implementation owns
 Native at a time. [RFC0007](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
 selects one installed Core entry with a conditional `zygisk/` directory.
-The current implementation still stages a separate managed runtime.
+The separate managed runtime remains a compatibility path for earlier installations.
 
 ## Four questions for every screen
 

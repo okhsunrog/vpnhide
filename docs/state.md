@@ -114,15 +114,13 @@ Installer/recovery shims are not runtime activators. See
 | Module/layout | Contents and current scope |
 | --- | --- |
 | `vpnhide_core` | Daemon, service/policy/module metadata, manifest, seven ko candidates, KPM and passive Zygisk ABI pair |
-| Core `payloads/zygisk/` | One passive pair; no main-Core top-level `zygisk/` discovery directory |
+| Core `payloads/zygisk/` | One passive pair in the ZIP. An explicit Native Zygisk choice publishes matching copies under the installed Core's `zygisk/` directory. |
 | Legacy `vpnhide_kmod`, `vpnhide_kpm`, `vpnhide_zygisk` | Explicit inventory/migration/recovery compatibility; not required separate installs for the unified bundle |
 
-Core can stage `modules_update/vpnhide_zygisk_runtime` and verify
-`modules/vpnhide_zygisk_runtime` after promotion. This separate entry is
-managed by Core under [current lifecycle rules](core-module-lifecycle.md).
-The [chosen replacement](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
-uses a conditional directory inside Core. Never infer hook activity from
-either directory alone.
+Earlier installations may still have a managed `vpnhide_zygisk_runtime`
+entry. Its [compatibility path](core-maintenance.md#managed-zygisk-companion)
+is separate from [normal switching](core-maintenance.md#conditional-zygisk-directory).
+Never infer hook activity from directory presence.
 
 The in-tree (`CONFIG_VPNHIDE=y`) backend has no module: core adopts it when
 `/proc/vpnhide_ctl` reports backend `0x4`.

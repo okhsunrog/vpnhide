@@ -219,9 +219,9 @@ and refuses symlinks, special files and writable/unowned members. Known installe
 metadata may remain; an empty regular `update` marker is inert staging metadata.
 A verified image retains this layout requirement on subsequent unchanged-image
 checks, while historical source inspection remains available for migration.
-New signed replacements must have no main-Core autoload directory; old-source
-mirror files remain fenced for migration. The [conditional directory](rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment)
-needs a matching change to installed-image validation. Missing-Core bootstrap remains separate.
+The signed ZIP is always passive. Installed-image verification requires the
+expected discovery layout and authenticates both mirrors against the signed
+manifest when published. Missing-Core bootstrap remains separate.
 
 New GKI payload admission also checks the exact ELF's normal module-version
 records: `module_layout` and every imported symbol must have a CRC. Trusted
@@ -234,7 +234,27 @@ uses the same portable Rust inspector; generic non-MODVERSIONS test kernels have
 a separate scope and cannot qualify a new GKI replacement.
 
 
+## Conditional Zygisk directory
+
+For a new installation the [choice writer](../crates/core-daemon/src/server/backend_choice.rs)
+publishes or withdraws the ABI pair in `vpnhide_core/zygisk/` on the same
+filesystem. A [single rename](../crates/core-daemon/src/maintenance/zygisk_projection/bundled.rs)
+changes discovery. The pending choice records the current boot, installation
+identity and any recognized legacy inventory. On restart the writer checks
+the actual directory against the same image. An unchanged layout leaves the old
+choice intact. A completed rename confirms the requested choice. A changed
+installation or unexpected file cannot confirm it. The terminal receipt drops
+this extra data. Neither outcome requires a manager replay.
+
+The incoming installer's handoff uses the persisted, explicitly confirmed
+choice and the new ZIP's verified payloads. It never copies the previous
+grant. The manager promotes service and libraries together on reboot.
+The previous running module keeps its own files during staging. A concurrent
+directory switch refuses a pending manager update.
+
 ## Managed Zygisk companion
+
+This section describes compatibility with the earlier two-entry installation.
 
 Replacement of a confirmed managed recipient prepares its ABI pair only from
 authenticated incoming ZIP members. A separate durable marker precedes that

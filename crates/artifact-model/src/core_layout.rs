@@ -3,12 +3,14 @@
 //! claim that optional installer metadata must survive every root manager.
 use std::{collections::BTreeSet, io};
 
-use crate::manifest::Manifest;
+use crate::manifest::{Manifest, PayloadKind};
 
 pub enum CoreLayout<'a> {
     Producer,
     Bundle(&'a Manifest),
     Installed(&'a Manifest),
+    /// Only an installed, explicitly selected recipient may contain mirrors.
+    InstalledZygisk(&'a Manifest),
 }
 
 impl CoreLayout<'_> {
@@ -30,14 +32,21 @@ impl CoreLayout<'_> {
                 files.insert("bin/arm64/vpnhide-core".into());
                 files.insert("bin/arm/vpnhide-core".into());
             }
-            Self::Bundle(manifest) | Self::Installed(manifest) => {
+            Self::Bundle(manifest)
+            | Self::Installed(manifest)
+            | Self::InstalledZygisk(manifest) => {
                 manifest.require_complete()?;
                 files.insert("bundle-provenance.json".into());
                 files.insert("payloads/manifest.json".into());
                 for payload in &manifest.payloads {
                     files.insert(payload.implementation.relative_path()?);
+                    if matches!(self, Self::InstalledZygisk(_))
+                        && let PayloadKind::Zygisk { abi } = payload.implementation
+                    {
+                        files.insert(format!("zygisk/{}", abi.zygisk_library_name()));
+                    }
                 }
-                if matches!(self, Self::Installed(_)) {
+                if !matches!(self, Self::Bundle(_)) {
                     files.insert("vpnhide-core".into());
                     // This is inert manager staging metadata, not running-image
                     // proof. The device reader additionally requires an empty,

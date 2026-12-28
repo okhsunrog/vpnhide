@@ -229,6 +229,11 @@ impl PreparedReplacement {
         before
             .require_running(&running)
             .map_err(|e| e.to_string())?;
+        if super::zygisk_projection::bundled::switch_pending(journal)
+            || before.published() != super::zygisk_projection::bundled::selected(journal)
+        {
+            return Err("unverified Zygisk publication or pending switch".into());
+        }
         require_absent(&paths.staged()).map_err(|e| e.to_string())?;
         let manager = Manager::discover(&paths.root).map_err(|e| e.to_string())?;
         let withdrawn_source = if journal
@@ -317,18 +322,11 @@ impl PreparedReplacement {
     pub fn require_fresh(&self) -> io::Result<()> {
         // Legacy injection cannot disappear as an incidental Core replacement.
         // Its isolated continuity/adoption path must be completed first.
-        if self
-            .work
-            .before
-            .files
-            .keys()
-            .any(|name| name.starts_with("zygisk/"))
-            || self.work.legacy.modules.iter().any(|module| {
-                std::path::Path::new(&module.relative_path)
-                    .file_name()
-                    .is_some_and(|name| name == "vpnhide_zygisk")
-            })
-        {
+        if self.work.legacy.modules.iter().any(|module| {
+            std::path::Path::new(&module.relative_path)
+                .file_name()
+                .is_some_and(|name| name == "vpnhide_zygisk")
+        }) {
             return Err(io::Error::other(
                 "legacy_zygisk_continuity_preparation_required",
             ));
@@ -368,6 +366,7 @@ impl PreparedReplacement {
             &self.paths.staged(),
             self.package.verified(),
             self.owner_uid,
+            self.work.before.replacement_layout(),
         )
     }
     pub(crate) fn retire(&self, staged: &ImageFence) -> io::Result<()> {

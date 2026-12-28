@@ -36,13 +36,41 @@ impl BackendChoiceRecord {
 
 pub(crate) fn validate_entries(journal: &super::Journal) -> bool {
     use vpnhide_core_rpc::{ConfigPhase, PhaseOutcome};
+    let mut switching = false;
     for entry in &journal.operations {
         if !crate::maintenance::zygisk_projection::install::valid_receipt(entry) {
             return false;
         }
-        let Some(super::CommandIntent::StageBackendChoice { request }) = &entry.command else {
+        let Some(super::CommandIntent::StageBackendChoice { request, directory }) = &entry.command
+        else {
             continue;
         };
+        if let Some(change) = directory {
+            if switching
+                || !change.valid(request)
+                || journal.backend_choice.as_ref().map_or(0, |r| r.revision)
+                    != request.expected_revision
+                || request.expected_revision == u64::MAX
+                || entry.record.settled.is_some()
+                || entry.finalized_unknown
+                || entry
+                    .record
+                    .phases
+                    .first()
+                    .is_none_or(|p| p.outcome != PhaseOutcome::Running)
+                || journal
+                    .zygisk_projection
+                    .as_ref()
+                    .is_some_and(|w| w.retained())
+                || journal
+                    .zygisk_withdrawal
+                    .as_ref()
+                    .is_some_and(|w| w.retained())
+            {
+                return false;
+            }
+            switching = true;
+        }
         if request.validate().is_err()
             || entry.admission.as_ref().is_none_or(|a| {
                 a.from_revision != entry.base.revision
@@ -82,6 +110,7 @@ pub(crate) fn validate_entries(journal: &super::Journal) -> bool {
                 }
                 entry.command
                     == Some(super::CommandIntent::StageBackendChoice {
+                        directory: None,
                         request: record.request.clone(),
                     })
                     && entry.record.settled == Some(PhaseOutcome::Confirmed)
@@ -92,6 +121,43 @@ pub(crate) fn validate_entries(journal: &super::Journal) -> bool {
                         .all(|p| p.outcome == PhaseOutcome::Confirmed)
             })
     })
+}
+
+/// The rename is the commit point for in-place discovery. Before it, a
+/// stopped writer leaves the old choice intact. After it, the next reader
+/// finishes the same operation without issuing a second command.
+pub(crate) fn reconcile_directory(
+    journal: &mut super::Journal,
+    root: Option<&std::path::Path>,
+    uid: u32,
+) -> std::io::Result<()> {
+    for entry in &mut journal.operations {
+        let Some(super::CommandIntent::StageBackendChoice { request, directory }) =
+            &mut entry.command
+        else {
+            continue;
+        };
+        let Some(change) = directory.as_ref() else {
+            continue;
+        };
+        let result = change.observe(
+            root.ok_or_else(|| std::io::Error::other("missing Core installation root"))?,
+            uid,
+        )?;
+        if result == vpnhide_core_rpc::PhaseOutcome::Confirmed {
+            journal.backend_choice = Some(BackendChoiceRecord {
+                inherited: false,
+                revision: request.expected_revision + 1,
+                request: request.clone(),
+                operation: entry.record.op,
+                requested_in_boot: change.boot_id.clone(),
+            });
+        }
+        entry.record.phases[0].outcome = result;
+        entry.record.settled = Some(result);
+        *directory = None;
+    }
+    Ok(())
 }
 
 /// The existing writer's one recorder for managed preparation. It preserves the
@@ -184,6 +250,7 @@ pub fn record_projection(
             writes: vec![],
         }),
         command: Some(super::CommandIntent::StageBackendChoice {
+            directory: None,
             request: work.request.clone(),
         }),
         maintenance: None,
@@ -286,6 +353,7 @@ pub fn record_withdrawal(
             writes: vec![],
         }),
         command: Some(super::CommandIntent::StageBackendChoice {
+            directory: None,
             request: work.request.clone(),
         }),
         maintenance: None,
@@ -320,7 +388,10 @@ pub(crate) fn reconcile_unfinished(journal: &mut super::Journal) -> bool {
     for entry in &mut journal.operations {
         if !matches!(
             entry.command,
-            Some(super::CommandIntent::StageBackendChoice { .. })
+            Some(super::CommandIntent::StageBackendChoice {
+                directory: None,
+                ..
+            })
         ) || journal
             .zygisk_projection
             .as_ref()
@@ -383,7 +454,10 @@ mod tests {
                     commit_revision: 0,
                     writes: vec![],
                 }),
-                command: Some(CommandIntent::StageBackendChoice { request }),
+                command: Some(CommandIntent::StageBackendChoice {
+                    request,
+                    directory: None,
+                }),
                 maintenance: None,
                 maintenance_report: None,
                 superseded_by: None,

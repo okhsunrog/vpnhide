@@ -47,7 +47,7 @@ impl LegacyAdoption {
             )
     }
 }
-fn valid_inventory(inventory: &LegacyInventory) -> bool {
+pub(super) fn valid_inventory(inventory: &LegacyInventory) -> bool {
     !inventory.modules.is_empty()
         && inventory.modules.len() <= 2
         && inventory.modules.iter().all(|module| {

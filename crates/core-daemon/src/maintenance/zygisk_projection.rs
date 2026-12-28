@@ -20,6 +20,7 @@ use std::{
 use vpnhide_artifact_model::zygisk_projection::{Descriptor, FILE_NAME, MAX_DESCRIPTOR_BYTES};
 use vpnhide_protocol::zygisk_activation::{MANAGED_MODULE_ID, Recipient, recipient_from_manifest};
 
+pub(crate) mod bundled;
 pub(crate) mod history;
 pub mod install;
 pub(crate) mod legacy;

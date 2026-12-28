@@ -1245,6 +1245,13 @@ impl CoreState {
             Some(jp) => journal::read(jp)?,
             None => Journal::default(),
         };
+        journal::backend_choice::reconcile_directory(
+            &mut journal,
+            crate::effects::effect_paths_from_env()
+                .as_ref()
+                .map(|paths| paths.root.as_path()),
+            0,
+        )?;
         journal::backend_choice::reconcile_unfinished(&mut journal);
         // Fence before exposing operations: Running → Unknown; unfinished ops Held.
         // Effects are never replayed.
@@ -1349,6 +1356,34 @@ impl CoreState {
     /// True when a control node is configured (native management enabled).
     pub fn loader(&self) -> &Arc<crate::zygisk_loader::LoaderRegistry> {
         &self.loader
+    }
+
+    pub(crate) fn probe_native_loader(
+        &self,
+        env: &crate::native_boot::NativeEnv,
+    ) -> Result<(), String> {
+        let boot = crate::native_boot::read_boot_id(&env.boot_id_path);
+        let grants = {
+            let store = self.engine.store.lock().expect("config mutex");
+            let journal = &store.journal;
+            // A worker restart is not a provider restart. Waiting for a library
+            // published for the next boot delays the current kernel by 30 s.
+            if crate::maintenance::zygisk_projection::bundled::pending_entry(journal, &boot) {
+                return Ok(());
+            }
+            self.loader.retain_withdrawing_owner(journal);
+            if journal.has_unknown() {
+                Vec::new()
+            } else {
+                journal
+                    .zygisk_authority
+                    .iter()
+                    .chain(journal.prior_zygisk_authority.iter())
+                    .cloned()
+                    .collect()
+            }
+        };
+        self.loader.probe_worker(true, &grants)
     }
 
     pub fn native_enabled(&self) -> bool {
