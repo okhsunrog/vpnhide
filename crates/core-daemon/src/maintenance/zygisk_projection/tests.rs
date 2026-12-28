@@ -82,10 +82,13 @@ fn preparation_is_inert_and_real_manager_receives_the_sealed_pair() {
         0,
         "temporary archive is gone before admission"
     );
-    fs::write(root.path().join("data/adb/mode"), "projection-forge-zip").unwrap();
     prepared.require_fresh().unwrap();
     let result = prepared.manager.stage(prepared.package()).unwrap();
     assert!(result.output.status.success());
+    let observed = fs::read(root.path().join("data/adb/observed-package")).unwrap();
+    let mut expected = vec![0; prepared.package().metadata().unwrap().len() as usize];
+    std::os::unix::fs::FileExt::read_exact_at(prepared.package(), &mut expected, 0).unwrap();
+    assert_eq!(observed, expected);
     let staged = prepared.verify_staged().unwrap();
     assert_eq!(
         staged.staged.as_ref().unwrap().descriptor,
@@ -106,6 +109,25 @@ fn preparation_is_inert_and_real_manager_receives_the_sealed_pair() {
     staged
         .require_unchanged_owned(&prepared.paths, &prepared.descriptor, prepared.uid)
         .unwrap();
+}
+
+#[test]
+fn privileged_installer_cannot_silently_modify_the_named_projection_copy() {
+    let (root, prepared) = fixture();
+    let adb = root.path().join("data/adb");
+    fs::write(adb.join("mode"), "projection-forge-zip").unwrap();
+    let result = prepared.manager.stage(prepared.package());
+    assert_eq!(
+        fs::read(adb.join("forged-input")).unwrap(),
+        b"modified input"
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        fs::read_dir(root.path().join("data/adb/vpnhide/core"))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]

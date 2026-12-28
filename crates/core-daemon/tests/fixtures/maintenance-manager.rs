@@ -109,7 +109,15 @@ fn main() {
                 if mode == "projection-placeholder-only" { fs::remove_dir_all(&staged).unwrap(); }
             }
             if mode == "projection-forge-zip" {
-                assert!(fs::write(path, b"modified input").is_err());
+                // Root may write through mode 0400. Model that same adversary
+                // as the owner on unprivileged hosts, then restore the mode.
+                use std::os::unix::fs::PermissionsExt;
+                let original = fs::metadata(&resolved).unwrap().permissions();
+                assert_eq!(original.mode() & 0o777, 0o400);
+                fs::set_permissions(&resolved, fs::Permissions::from_mode(0o600)).unwrap();
+                fs::write(path, b"modified input").unwrap();
+                fs::set_permissions(&resolved, original).unwrap();
+                fs::write(adb.join("forged-input"), fs::read(&resolved).unwrap()).unwrap();
             }
             if mode == "projection-live-change" {
                 fs::write(adb.join("modules/vpnhide_core/vpnhide-core"), b"changed").unwrap();
