@@ -131,3 +131,16 @@ the observer still needs the **Apps** role and working LSPosed hooks.
 Changing the hidden-package list affects all Apps observers. Test the target after
 applying and restarting it. Use exclusions instead of disabling automatic discovery
 for everyone just to correct one false match.
+
+## Forget settings for an unavailable app
+
+VPN Hide keeps your manual settings and exclusions when you uninstall an app.
+They apply again if you reinstall it.
+
+To clear them, open **Settings → Unavailable apps**. Each package lists its
+roles and any auto-hide exclusion. Select packages and tap **Forget settings**.
+General rules will apply when you reinstall them. **Cancel** leaves the
+settings unchanged.
+
+If some profiles could not be checked, the list may include installed apps.
+Tap **Refresh**. **Select all** becomes available after a complete scan.

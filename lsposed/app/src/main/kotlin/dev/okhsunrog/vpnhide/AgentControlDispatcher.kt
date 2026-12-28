@@ -4,7 +4,6 @@ import android.content.Context
 import dev.okhsunrog.vpnhide.debug.StateContentOptions
 import dev.okhsunrog.vpnhide.debug.VpnHideState
 import dev.okhsunrog.vpnhide.diagnostics.DiagnosticsCache
-import dev.okhsunrog.vpnhide.settings.removeConfiguredPackages
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -226,7 +225,7 @@ internal object AgentControlDispatcher {
             },
             function<PackageNamesArgs, AgentMutationResult>(
                 name = "removeConfiguredPackages",
-                description = "Remove stale configured packages from canonical config.",
+                description = "Forget all settings for the named packages, including roles and auto-hide exclusions.",
                 inputSchema = schema(required("packageNames", stringArraySchema())),
             ) { context, args ->
                 AgentControl.removeConfiguredPackages(context, args.packageNames)

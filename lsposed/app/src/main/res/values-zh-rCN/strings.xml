@@ -477,15 +477,25 @@
     <string name="settings_hidden_chip_unavailable">不可用</string>
     <string name="settings_hidden_reason_vpn_service">VpnService</string>
     <string name="settings_hidden_reason_name">名称匹配</string>
-    <string name="settings_unavailable_configured_title">不可用的已配置应用</string>
-    <string name="settings_unavailable_configured_sub">%1$d 个已保存的应用当前不可见</string>
+    <string name="settings_unavailable_configured_title">不可用的应用</string>
     <string name="settings_unavailable_configured_loading">正在加载应用列表…</string>
-    <string name="settings_unavailable_configured_body">这些软件包 ID 仍保存在配置里，但当前未安装、或不在应用列表中可见。可移除不再需要的过期条目。</string>
-    <string name="settings_unavailable_configured_remove">移除</string>
-    <string name="settings_unavailable_configured_remove_all">全部移除</string>
-    <string name="settings_unavailable_configured_removed">已移除不可用的已配置应用。</string>
-    <string name="settings_unavailable_configured_failed">移除不可用应用失败。</string>
-    <string name="settings_role_hidden">已隐藏</string>
+    <string name="settings_unavailable_configured_empty">没有已保存设置的不可用应用</string>
+    <string name="settings_unavailable_configured_body">选择要清除设置和例外规则的应用。重新安装后将应用通用规则。</string>
+    <string name="settings_unavailable_configured_partial">无法检查所有用户资料。部分应用可能仍已安装。</string>
+    <string name="settings_unavailable_configured_failed">无法确认更改。请检查与 Core 的连接后重试。</string>
+    <string name="settings_forget">清除设置</string>
+    <string name="settings_forget_count">清除设置（%1$d）</string>
+    <string name="settings_forget_select_all">全选</string>
+    <string name="settings_forget_selected">%1$d / %2$d</string>
+    <string name="settings_role_hidden">手动隐藏</string>
+    <string name="settings_role_auto_hidden">自动隐藏</string>
+    <string name="settings_role_excluded">已排除自动隐藏</string>
+    <plurals name="settings_unavailable_configured_sub">
+        <item quantity="other">已保存 %1$d 个应用的设置</item>
+    </plurals>
+    <plurals name="settings_unavailable_configured_removed">
+        <item quantity="other">已清除 %1$d 个应用的设置</item>
+    </plurals>
     <string name="settings_auto_hide_saved">应用隐藏设置已保存。</string>
     <string name="settings_security">安全</string>
     <string name="settings_superkey_title">APatch/FolkPatch SuperKey</string>

@@ -51,6 +51,14 @@ current rules. Re-enabling a role resets stale hook overrides, while roles that
 stay enabled retain their overrides. These projections preserve `debugSwitch`
 independently of effective capture logging.
 
+The **Unavailable apps** dialog and `removeConfiguredPackages` share
+`forgetAppSettings`. The dialog keeps only a temporary set of package names
+and submits one batch on confirmation. The shared Rust reducer for
+`RemoveApp` removes the package from `apps`, `autoHiddenPackages` and
+`autoHideExcludedPackages`. Its write paths include each affected set
+member. Updating a single role never implies this action. See
+[Forget settings](rfcs/0006-core-state.md#forget-settings--28-december-2026).
+
 Ports rules, preset materialization and agent policy intents share
 `core-rpc::port_policy`. The disk codec uses the same checked range parser and
 normalizer; UI/agent adapters call it through local typed FFI. Normalization

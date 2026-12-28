@@ -236,6 +236,23 @@ Reject late results without blocking reads while a long operation runs.
   shared with Core. Auto-selecting observers is distinct from the existing
   auto-hidden VPN package list. Feature timing is open. No whitelist for 2.0.
 
+### Forget settings · 28 December 2026
+
+Keep manual rules and exclusions across Android uninstall and reinstall.
+Unchecking a role only changes that role. In **Settings → Unavailable apps**,
+show saved roles and exclusions, including a package with only an exclusion.
+Start with no selection. Selecting rows edits only the open dialog. On a
+partial scan, warn about missing profiles and offer refresh instead of
+selecting all. Cancel discards the selection.
+
+**Forget settings** removes all roles, overrides, automatic membership and
+exclusions for the selected package IDs in a single Save. General automatic
+rules apply on reinstall. This restores the explicit cleanup behavior from
+[1.2.5](https://github.com/okhsunrog/vpnhide/blob/v1.2.5/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/SettingsData.kt#L42-L54).
+The 1.3.1 UI had switched to a role-only removal while its tests still used
+the earlier helper. See [the retention request](https://github.com/okhsunrog/vpnhide/issues/128)
+and [manual unchecking](https://github.com/okhsunrog/vpnhide/issues/377).
+
 ## Retirement and acceptance
 
 Replace readers before removing their source. Inventory Native delivery, Ports

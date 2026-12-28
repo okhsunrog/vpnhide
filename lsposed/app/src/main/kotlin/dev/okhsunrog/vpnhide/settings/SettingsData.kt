@@ -2,6 +2,9 @@ package dev.okhsunrog.vpnhide.settings
 
 import dev.okhsunrog.vpnhide.CanonicalApp
 import dev.okhsunrog.vpnhide.CanonicalConfig
+import dev.okhsunrog.vpnhide.CanonicalEdit
+import dev.okhsunrog.vpnhide.CanonicalMutation
+import dev.okhsunrog.vpnhide.OperationSource
 
 internal enum class ConfiguredAppRole {
     Java,
@@ -9,11 +12,13 @@ internal enum class ConfiguredAppRole {
     AppHiding,
     Ports,
     Hidden,
+    AutoHidden,
 }
 
 internal data class UnavailableConfiguredApp(
     val packageName: String,
     val roles: List<ConfiguredAppRole>,
+    val excluded: Boolean = false,
 )
 
 internal enum class PackageListSource {
@@ -33,28 +38,26 @@ internal fun unavailableConfiguredApps(
     config: CanonicalConfig,
     visiblePackages: Set<String>,
     selfPkg: String,
-): List<UnavailableConfiguredApp> =
-    config.apps
-        .filter { (pkg, app) -> pkg != selfPkg && pkg !in visiblePackages && app.hasAnyRole }
-        .map { (pkg, app) -> UnavailableConfiguredApp(packageName = pkg, roles = configuredAppRoles(app)) }
-        .sortedBy { it.packageName }
+): List<UnavailableConfiguredApp> {
+    val automatic = config.settings.autoHiddenPackages
+    val excluded = config.settings.autoHideExcludedPackages
+    return (config.apps.keys + automatic + excluded)
+        .asSequence()
+        .filter { it != selfPkg && it !in visiblePackages }
+        .sorted()
+        .mapNotNull { pkg ->
+            val roles = configuredAppRoles(config.apps[pkg] ?: CanonicalApp(), pkg in automatic)
+            if (roles.isEmpty() && pkg !in excluded) null else UnavailableConfiguredApp(pkg, roles, pkg in excluded)
+        }.toList()
+}
 
-internal fun removeConfiguredPackages(
-    config: CanonicalConfig,
+/** A single Save from the dialog and the agent bridge. Only explicit removal
+ * forgets auto-hide exclusions. The shared Rust reducer owns that operation. */
+internal fun forgetAppSettings(
     packages: Set<String>,
     selfPkg: String,
-): CanonicalConfig {
-    val removable = packages - selfPkg
-    if (removable.isEmpty()) return config
-    return config.copy(
-        apps = config.apps.filterKeys { it !in removable }.toSortedMap(),
-        settings =
-            config.settings.copy(
-                autoHiddenPackages = (config.settings.autoHiddenPackages - removable).toSortedSet(),
-                autoHideExcludedPackages = (config.settings.autoHideExcludedPackages - removable).toSortedSet(),
-            ),
-    )
-}
+    source: OperationSource = OperationSource.Ui,
+): CanonicalMutation = CanonicalMutation((packages - selfPkg).map { CanonicalEdit.RemoveApp(it) }, source)
 
 internal fun packageListExportPackages(
     config: CanonicalConfig,
@@ -83,13 +86,20 @@ internal fun formatPackageListExport(
 
 internal fun packageListExportFileName(source: PackageListSource): String = "vpnhide_${source.name.lowercase()}_packages.txt"
 
-private fun configuredAppRoles(app: CanonicalApp): List<ConfiguredAppRole> =
+private fun configuredAppRoles(
+    app: CanonicalApp,
+    automatic: Boolean,
+): List<ConfiguredAppRole> =
     buildList {
         if (app.java) add(ConfiguredAppRole.Java)
         if (app.native.enabled) add(ConfiguredAppRole.Native)
         if (app.appHiding) add(ConfiguredAppRole.AppHiding)
         if (app.ports) add(ConfiguredAppRole.Ports)
-        if (app.hidden) add(ConfiguredAppRole.Hidden)
+        if (automatic) {
+            add(ConfiguredAppRole.AutoHidden)
+        } else if (app.hidden) {
+            add(ConfiguredAppRole.Hidden)
+        }
     }
 
 private fun CanonicalApp.matchesPackageListSource(source: PackageListSource): Boolean =

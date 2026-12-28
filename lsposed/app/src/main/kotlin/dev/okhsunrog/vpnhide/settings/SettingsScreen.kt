@@ -16,12 +16,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -65,6 +62,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,8 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -1037,16 +1035,12 @@ private suspend fun importConfigFromUri(
 @Composable
 private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val targets by TargetsCache.snapshot.collectAsStateWithLifecycle()
     val snapshot by AppListCache.value.collectAsStateWithLifecycle()
     val apps = snapshot?.apps
     val scan = snapshot?.autoHide ?: AutoHideScan.Unavailable
-    var saving by remember { mutableStateOf<AutoHideSetting?>(null) }
-    var status by remember { mutableStateOf<String?>(null) }
     var unavailableDialogOpen by remember { mutableStateOf(false) }
-    val unavailableRemovedMessage = stringResource(R.string.settings_unavailable_configured_removed)
-    val unavailableFailedMessage = stringResource(R.string.settings_unavailable_configured_failed)
+    var forgotten by remember { mutableIntStateOf(0) }
     val repository by CanonicalConfigRepository.state.collectAsStateWithLifecycle()
     val canonical = repository.confirmed
     val hiddenSummary =
@@ -1079,22 +1073,8 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
                 )
             }
         }
-    val dataReady = targets != null && apps != null && saving == null
+    val dataReady = targets != null && apps != null
     val checkWrite = LocalConfigWriteAccess.current
-
-    fun removeUnavailableConfigured(packages: Set<String>) {
-        if (!checkWrite()) return
-        saving = AutoHideSetting.UnavailableConfigured
-        status = null
-        scope.launch {
-            val exit = withContext(Dispatchers.IO) { writeRemoveUnavailableConfiguredApps(context, packages) }
-            saving = null
-            status = if (exit == 0) unavailableRemovedMessage else unavailableFailedMessage
-            if (exit == 0) {
-                unavailableDialogOpen = false
-            }
-        }
-    }
 
     LaunchedEffect(Unit) {
         TargetsCache.ensureLoaded()
@@ -1154,130 +1134,41 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
             subtitle =
                 if (targets == null || apps == null) {
                     stringResource(R.string.settings_unavailable_configured_loading)
+                } else if (unavailableConfigured.isEmpty()) {
+                    stringResource(R.string.settings_unavailable_configured_empty)
                 } else {
-                    stringResource(R.string.settings_unavailable_configured_sub, unavailableConfigured.size)
+                    pluralStringResource(
+                        R.plurals.settings_unavailable_configured_sub,
+                        unavailableConfigured.size,
+                        unavailableConfigured.size,
+                    )
                 },
             icon = Icons.Default.Delete,
             index = 3,
             count = 4,
             enabled = dataReady && unavailableConfigured.isNotEmpty(),
-            onClick = { if (checkWrite()) unavailableDialogOpen = true },
+            onClick = {
+                if (checkWrite()) {
+                    forgotten = 0
+                    unavailableDialogOpen = true
+                }
+            },
         )
-        SettingsStatusLine(status)
+        if (forgotten > 0) {
+            SettingsStatusLine(pluralStringResource(R.plurals.settings_unavailable_configured_removed, forgotten, forgotten))
+        }
     }
 
     if (unavailableDialogOpen) {
-        UnavailableConfiguredAppsDialog(
+        UnavailableAppsDialog(
             apps = unavailableConfigured,
-            saving = saving == AutoHideSetting.UnavailableConfigured,
-            onDismiss = { if (saving != AutoHideSetting.UnavailableConfigured) unavailableDialogOpen = false },
-            onRemove = { app -> removeUnavailableConfigured(setOf(app.packageName)) },
-            onRemoveAll = { removeUnavailableConfigured(unavailableConfigured.mapTo(mutableSetOf()) { it.packageName }) },
+            partial = scan.partial,
+            onClose = { count ->
+                forgotten = count
+                unavailableDialogOpen = false
+            },
         )
     }
-}
-
-private enum class AutoHideSetting {
-    VpnService,
-    VpnName,
-    UnavailableConfigured,
-}
-
-@Composable
-private fun UnavailableConfiguredAppsDialog(
-    apps: List<UnavailableConfiguredApp>,
-    saving: Boolean,
-    onDismiss: () -> Unit,
-    onRemove: (UnavailableConfiguredApp) -> Unit,
-    onRemoveAll: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_unavailable_configured_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_unavailable_configured_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    items(apps, key = { it.packageName }) { app ->
-                        UnavailableConfiguredAppRow(
-                            app = app,
-                            saving = saving,
-                            onRemove = { onRemove(app) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onRemoveAll, enabled = !saving && apps.isNotEmpty()) {
-                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_unavailable_configured_remove_all))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) {
-                Text(stringResource(R.string.btn_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-private fun UnavailableConfiguredAppRow(
-    app: UnavailableConfiguredApp,
-    saving: Boolean,
-    onRemove: () -> Unit,
-) {
-    val roleLabels =
-        mapOf(
-            ConfiguredAppRole.Java to stringResource(R.string.chip_java_full),
-            ConfiguredAppRole.Native to stringResource(R.string.chip_native_full),
-            ConfiguredAppRole.AppHiding to stringResource(R.string.chip_app_hiding_full),
-            ConfiguredAppRole.Ports to stringResource(R.string.chip_ports_full),
-            ConfiguredAppRole.Hidden to stringResource(R.string.settings_role_hidden),
-        )
-    val roleText = app.roles.joinToString(", ") { roleLabels.getValue(it) }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = app.packageName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-            )
-            Text(
-                text = roleText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        TextButton(onClick = onRemove, enabled = !saving) {
-            Text(stringResource(R.string.settings_unavailable_configured_remove))
-        }
-    }
-}
-
-private suspend fun writeRemoveUnavailableConfiguredApps(
-    context: android.content.Context,
-    packages: Set<String>,
-): Int {
-    if (packages.isEmpty()) return 0
-    return CanonicalConfigRepository
-        .commit(
-            CanonicalMutation(
-                (packages - context.packageName).map { CanonicalEdit.RemoveApp(it) },
-            ),
-        ).exitCode
 }
 
 // Settings headers use the shared non-bold, indented variant.

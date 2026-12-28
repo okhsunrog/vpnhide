@@ -29,7 +29,8 @@ pub enum ConfigEdit {
         field: ConfigAppField,
         value: AppConfig,
     },
-    /// Drop an app entirely.
+    /// Explicitly forget the package's roles, auto-hide membership and exclusion.
+    /// Uninstallation and an ordinary role toggle never imply this edit.
     RemoveApp { pkg: String },
     /// Replace the whole config — a broad write set (import / reset).
     Replace { config: CanonicalConfig },

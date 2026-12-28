@@ -505,15 +505,27 @@
     <string name="settings_hidden_chip_unavailable">Unavailable</string>
     <string name="settings_hidden_reason_vpn_service">VpnService</string>
     <string name="settings_hidden_reason_name">Name match</string>
-    <string name="settings_unavailable_configured_title">Unavailable configured apps</string>
-    <string name="settings_unavailable_configured_sub">%1$d saved apps are not currently visible</string>
+    <string name="settings_unavailable_configured_title">Unavailable apps</string>
     <string name="settings_unavailable_configured_loading">Loading app list…</string>
-    <string name="settings_unavailable_configured_body">These package IDs are still saved in the config, but are not installed or visible in the current app list. Remove stale entries you no longer need.</string>
-    <string name="settings_unavailable_configured_remove">Remove</string>
-    <string name="settings_unavailable_configured_remove_all">Remove all</string>
-    <string name="settings_unavailable_configured_removed">Unavailable configured apps removed.</string>
-    <string name="settings_unavailable_configured_failed">Failed to remove unavailable apps.</string>
-    <string name="settings_role_hidden">Hidden</string>
+    <string name="settings_unavailable_configured_empty">No unavailable apps with saved settings</string>
+    <string name="settings_unavailable_configured_body">Select apps to forget their settings and exclusions. General rules will apply if you reinstall them.</string>
+    <string name="settings_unavailable_configured_partial">Some profiles could not be checked. Apps listed here may still be installed.</string>
+    <string name="settings_unavailable_configured_failed">Could not confirm the changes. Check the connection to Core and try again.</string>
+    <string name="settings_forget">Forget settings</string>
+    <string name="settings_forget_count">Forget settings (%1$d)</string>
+    <string name="settings_forget_select_all">Select all</string>
+    <string name="settings_forget_selected">%1$d of %2$d</string>
+    <string name="settings_role_hidden">Hidden manually</string>
+    <string name="settings_role_auto_hidden">Hidden automatically</string>
+    <string name="settings_role_excluded">Excluded from auto-hide</string>
+    <plurals name="settings_unavailable_configured_sub">
+        <item quantity="one">Settings saved for %1$d app</item>
+        <item quantity="other">Settings saved for %1$d apps</item>
+    </plurals>
+    <plurals name="settings_unavailable_configured_removed">
+        <item quantity="one">Forgot settings for %1$d app</item>
+        <item quantity="other">Forgot settings for %1$d apps</item>
+    </plurals>
     <string name="settings_auto_hide_saved">App hiding settings saved.</string>
     <string name="settings_security">Security</string>
     <string name="settings_superkey_title">APatch/FolkPatch SuperKey</string>

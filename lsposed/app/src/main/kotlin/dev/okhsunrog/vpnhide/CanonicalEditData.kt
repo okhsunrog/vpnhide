@@ -87,7 +87,16 @@ internal class CanonicalMutation(
 internal fun applyCanonicalMutation(
     base: CanonicalConfig,
     mutation: CanonicalMutation,
-): CanonicalConfig = canonicalConfigSnapshot(mutation.transform(mutation.edits.fold(canonicalConfigSnapshot(base), ::applyCanonicalEdit)))
+): CanonicalConfig {
+    // Preview a multi-package selection in one call, not one full config round trip per package.
+    val preview =
+        if (mutation.edits.isEmpty()) {
+            canonicalConfigSnapshot(base)
+        } else {
+            previewCanonicalEdit(base.toCore(), coreEdit(mutation.edits)).toCanonical()
+        }
+    return canonicalConfigSnapshot(mutation.transform(preview))
+}
 
 internal fun canonicalEditSnapshot(edit: CanonicalEdit): CanonicalEdit =
     when (edit) {

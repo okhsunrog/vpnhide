@@ -34,6 +34,7 @@ import dev.okhsunrog.vpnhide.picker.parseTargetsSnapshot
 import dev.okhsunrog.vpnhide.picker.resolveHookSelection
 import dev.okhsunrog.vpnhide.picker.resolveNativeHookSelection
 import dev.okhsunrog.vpnhide.picker.updateManualHiddenPackages
+import dev.okhsunrog.vpnhide.settings.forgetAppSettings
 import dev.okhsunrog.vpnhide.statistics.BackendStatistics
 import dev.okhsunrog.vpnhide.statistics.StatisticsRow
 import dev.okhsunrog.vpnhide.statistics.StatisticsState
@@ -511,14 +512,7 @@ internal object AgentControl {
         withAppContext(context) { context ->
             val packages = packageNames.map(::requirePackageName).toSortedSet()
             if (packages.isEmpty()) return@withAppContext AgentMutationResult(ok = true, message = "No packages to remove")
-            applyCanonicalMutationForAgent(
-                CanonicalMutation(
-                    (packages - context.packageName).map {
-                        CanonicalEdit.RemoveApp(it)
-                    },
-                    source = OperationSource.Bridge,
-                ),
-            )
+            applyCanonicalMutationForAgent(forgetAppSettings(packages, context.packageName, OperationSource.Bridge))
         }
 
     /**

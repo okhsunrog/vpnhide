@@ -4,9 +4,9 @@ import dev.okhsunrog.vpnhide.settings.ConfiguredAppRole
 import dev.okhsunrog.vpnhide.settings.PackageListFormat
 import dev.okhsunrog.vpnhide.settings.PackageListSource
 import dev.okhsunrog.vpnhide.settings.UnavailableConfiguredApp
+import dev.okhsunrog.vpnhide.settings.forgetAppSettings
 import dev.okhsunrog.vpnhide.settings.formatPackageListExport
 import dev.okhsunrog.vpnhide.settings.packageListExportPackages
-import dev.okhsunrog.vpnhide.settings.removeConfiguredPackages
 import dev.okhsunrog.vpnhide.settings.unavailableConfiguredApps
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -57,7 +57,7 @@ class SettingsDataTest {
                 settings = CanonicalSettings(autoHiddenPackages = setOf("com.keep", "com.remove")),
             )
 
-        val updated = removeConfiguredPackages(config, packages = setOf(self, "com.remove"), selfPkg = self)
+        val updated = applyCanonicalMutation(config, forgetAppSettings(setOf(self, "com.remove"), self))
 
         assertEquals(setOf(self, "com.keep"), updated.apps.keys)
         assertEquals(setOf("com.keep"), updated.settings.autoHiddenPackages)
@@ -78,9 +78,47 @@ class SettingsDataTest {
                     ),
             )
 
-        val updated = removeConfiguredPackages(config, packages = setOf("com.remove"), selfPkg = self)
+        val updated = applyCanonicalMutation(config, forgetAppSettings(setOf("com.remove"), self))
 
         assertEquals(setOf("com.keep"), updated.settings.autoHideExcludedPackages)
+    }
+
+    @Test
+    fun `the actual Save forgets only selected packages including exceptions with no roles`() {
+        val mixed = "com.example.wallet"
+        val excluded = "com.example.vpn"
+        val visible = "com.visible"
+        val other = "org.remaining"
+        val base =
+            CanonicalConfig(
+                apps =
+                    mapOf(
+                        self to CanonicalApp(hidden = true, java = true, native = NativeRole.All),
+                        mixed to CanonicalApp(java = true, ports = true, native = NativeRole.All, appHiding = true),
+                        other to CanonicalApp(hidden = true),
+                    ),
+                settings =
+                    CanonicalSettings(
+                        autoHideExcludedPackages = setOf(mixed, excluded, visible),
+                        autoHiddenPackages = setOf(other),
+                    ),
+            )
+        val rows = unavailableConfiguredApps(base, setOf(visible), self)
+        assertEquals(listOf(excluded, mixed, other), rows.map { it.packageName })
+        assertEquals(UnavailableConfiguredApp(excluded, emptyList(), excluded = true), rows.single { it.packageName == excluded })
+        assertEquals(true, rows.single { it.packageName == mixed }.excluded)
+        assertEquals(listOf(ConfiguredAppRole.AutoHidden), rows.single { it.packageName == other }.roles)
+        for (source in listOf(OperationSource.Ui, OperationSource.Bridge)) {
+            val mutation = forgetAppSettings(setOf(mixed, excluded, self), self, source)
+            val prepared = prepareConfigIntent(RootCanonicalRead.Available(base), mutation) as ConfigIntentPreparation.Prepared
+            val result = prepared.intent.edits.fold(base, ::applyCanonicalEdit)
+            assertEquals(prepared.intent.candidate, result)
+            assertEquals(base.apps - mixed, result.apps)
+            assertEquals(setOf(visible), result.settings.autoHideExcludedPackages)
+            assertEquals(setOf(other), result.settings.autoHiddenPackages)
+            assertEquals(listOf(other), unavailableConfiguredApps(result, setOf(visible), self).map { it.packageName })
+            assertEquals(result, parseCanonicalConfig(canonicalConfigJson(result)))
+        }
     }
 
     @Test

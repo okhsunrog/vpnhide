@@ -59,6 +59,8 @@ fn apply_in_place(next: &mut CanonicalConfig, edit: &ConfigEdit) {
         }
         ConfigEdit::RemoveApp { pkg } => {
             next.apps.remove(pkg);
+            next.settings.auto_hidden_packages.remove(pkg);
+            next.settings.auto_hide_excluded_packages.remove(pkg);
         }
         ConfigEdit::Replace { config } => next.clone_from(config),
         ConfigEdit::RepairActivation => {}
@@ -339,6 +341,59 @@ mod tests {
     }
 
     #[test]
+    fn forget_packages_clears_their_rules_and_exceptions_but_an_ordinary_role_edit_does_not() {
+        let mut config = empty();
+        config.apps.insert("com.roles".into(), app_with(true));
+        config.apps.insert("com.keep".into(), app_with(true));
+        config.settings.auto_hidden_packages = ["com.auto".into(), "com.keep".into()].into();
+        config.settings.auto_hide_excluded_packages = [
+            "com.roles".into(),
+            "com.exclusion".into(),
+            "com.stays".into(),
+        ]
+        .into();
+        let toggled = apply_canonical_edit(
+            &config,
+            &ConfigEdit::App {
+                pkg: "com.roles".into(),
+                field: ConfigAppField::Native,
+                value: AppConfig::default(),
+            },
+        );
+        assert!(
+            toggled
+                .settings
+                .auto_hide_excluded_packages
+                .contains("com.roles")
+        );
+        let edit = ConfigEdit::Batch {
+            edits: ["com.roles", "com.exclusion", "com.auto"]
+                .map(|pkg| ConfigEdit::RemoveApp { pkg: pkg.into() })
+                .into(),
+        };
+        let next = apply_canonical_edit(&config, &edit);
+        assert_eq!(next.apps, [("com.keep".into(), app_with(true))].into());
+        assert_eq!(
+            next.settings.auto_hidden_packages,
+            ["com.keep".into()].into()
+        );
+        assert_eq!(
+            next.settings.auto_hide_excluded_packages,
+            ["com.stays".into()].into()
+        );
+        assert_eq!(apply_canonical_edit(&next, &edit), next);
+        assert_eq!(
+            apply_canonical_edit(
+                &config,
+                &ConfigEdit::Batch {
+                    edits: diff_fields(&config, &next)
+                }
+            ),
+            next
+        );
+    }
+
+    #[test]
     fn replace_swaps_the_whole_config() {
         let replacement = CanonicalConfig {
             debug: true,
@@ -454,7 +509,17 @@ pub fn write_set(edit: &ConfigEdit) -> Vec<FieldPath> {
         ConfigEdit::App { pkg, field, .. } => {
             vec![format!("apps/{pkg}/{}", app_field_segment(*field))]
         }
-        ConfigEdit::RemoveApp { pkg } => vec![format!("apps/{pkg}")],
+        ConfigEdit::RemoveApp { pkg } => vec![
+            format!("apps/{pkg}"),
+            format!(
+                "{}/{pkg}",
+                set_field_path(ConfigSetField::AutoHiddenPackages)
+            ),
+            format!(
+                "{}/{pkg}",
+                set_field_path(ConfigSetField::AutoHideExcludedPackages)
+            ),
+        ],
         // Import / reset: broad domains — any change under these since base conflicts.
         ConfigEdit::Replace { .. } => replacement_paths(),
         // Activation repair does not rewrite canonical fields.
@@ -643,6 +708,15 @@ mod conflict_tests {
             conflict_field(1, 3, &edit, &revs).as_deref(),
             Some("apps/com.x")
         );
+        for field in [
+            ConfigSetField::AutoHiddenPackages,
+            ConfigSetField::AutoHideExcludedPackages,
+        ] {
+            let revs = BTreeMap::from([(set_field_path(field), 3)]);
+            assert!(conflict_field(1, 3, &edit, &revs).is_some());
+        }
+        let revs = BTreeMap::from([("settings/autoHideExcludedPackages/com.other".into(), 3)]);
+        assert_eq!(conflict_field(1, 3, &edit, &revs), None);
     }
 
     #[test]
