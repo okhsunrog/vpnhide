@@ -1,5 +1,5 @@
 //! Expected coverage, independent of observed hook masks or user target lists.
-use crate::{NativeReadActor, RequiredCheck};
+use crate::{NativeCollector, NativeReadActor, RequiredCheck};
 use serde::{Deserialize, Serialize};
 pub use vpnhide_native_policy::NativeHookFamily as DiagnosticNativeBackend;
 
@@ -12,15 +12,13 @@ pub enum NativeCoverage {
 }
 
 impl NativeCoverage {
-    pub fn uses_tun_twin(self) -> bool {
-        matches!(
-            self,
-            Self::Backend(
-                DiagnosticNativeBackend::Kmod
-                    | DiagnosticNativeBackend::Builtin
-                    | DiagnosticNativeBackend::Kpm
-            )
-        )
+    pub fn twin_collector(self) -> Option<NativeCollector> {
+        use DiagnosticNativeBackend::*;
+        match self {
+            Self::Backend(Kmod | Builtin | Kpm) => Some(NativeCollector::CoreWorker),
+            Self::Backend(Zygisk) => Some(NativeCollector::AndroidWorker),
+            Self::Absent | Self::Unknown => None,
+        }
     }
 }
 
@@ -73,6 +71,14 @@ mod tests {
                 37,
             );
             let plan = DiagnosticPlan::for_context(input);
+            assert_eq!(
+                input.native.twin_collector(),
+                Some(if backend == Zygisk {
+                    NativeCollector::AndroidWorker
+                } else {
+                    NativeCollector::CoreWorker
+                })
+            );
             assert_eq!(plan.required.len(), 12);
             for check in native_groups {
                 assert!(plan.required.contains(&check));

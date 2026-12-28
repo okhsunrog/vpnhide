@@ -98,7 +98,7 @@ class LoaderProbeService : Service() {
                         workerStage("native-${task.session}") {
                             val tid = Process.myTid().toUInt()
                             core.admitNativeWorker(task, tid)
-                            CoreWorkerNativeReport.Measured(observeDiagnosticFixture(task))
+                            observeDiagnosticFixture(task)
                         }
                     }
                 }

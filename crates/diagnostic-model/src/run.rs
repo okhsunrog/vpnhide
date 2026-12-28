@@ -103,14 +103,25 @@ pub enum NativeCollector {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkerNativeReport {
-    Measured { native: Box<NativeMeasurement> },
+    Measured {
+        native: Box<NativeMeasurement>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        twin: Option<Box<NativeMeasurement>>,
+    },
     CoreOwned,
     NotRequired,
 }
 impl WorkerNativeReport {
     pub fn measurement(&self) -> Option<&NativeMeasurement> {
         match self {
-            Self::Measured { native } => Some(native),
+            Self::Measured { native, .. } => Some(native),
+            Self::CoreOwned | Self::NotRequired => None,
+        }
+    }
+
+    pub fn twin(&self) -> Option<&NativeMeasurement> {
+        match self {
+            Self::Measured { twin, .. } => twin.as_deref(),
             Self::CoreOwned | Self::NotRequired => None,
         }
     }
@@ -129,6 +140,9 @@ pub struct DiagnosticWorkerTask {
     pub session: u64,
     pub core_epoch: u64,
     pub native_collector: NativeCollector,
+    /// Older workers can still report exposures without the additional read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_twin: bool,
     pub framework: bool,
     pub fixture: Option<NativeFixtureSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,7 +151,7 @@ pub struct DiagnosticWorkerTask {
 impl DiagnosticWorkerTask {
     pub fn interface_name(&self) -> String {
         self.fixture.as_ref().map_or_else(
-            || format!("tun{:012x}", self.session & 0xffff_ffff_ffff),
+            || NativeFixtureSpec::generated_name(self.session, false),
             |fixture| fixture.interface.name.clone(),
         )
     }
@@ -211,6 +225,10 @@ pub enum DiagnosticOutcome {
 pub struct DiagnosticRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel_filters: Option<crate::KernelFilterResult>,
+    /// Core-admitted Android collector for the paired readings. Each check
+    /// still needs its own observations of the ordinary control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub android_twin: Option<crate::DiagnosticThreadIdentity>,
     /// Both readers observed EPERM on VPN, twin and loopback with unbound
     /// socket readback. Older runs contain no evidence of a platform denial.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -276,6 +294,45 @@ impl DiagnosticRun {
 mod tests {
     use super::*;
     use crate::NativeCheck;
+
+    #[test]
+    fn rpc53_workers_can_omit_the_twin_and_old_readers_still_receive_the_primary() {
+        let task: DiagnosticWorkerTask = serde_json::from_str(
+            r#"{"session":7,"core_epoch":9,"native_collector":"android_worker","framework":true,"fixture":null}"#,
+        ).unwrap();
+        assert!(!task.read_twin);
+        assert!(
+            serde_json::to_value(&task)
+                .unwrap()
+                .get("read_twin")
+                .is_none()
+        );
+        let primary = NativeMeasurement::unavailable(crate::ProbeError::Timeout);
+        let old_report = serde_json::json!({"measured":{"native":primary}});
+        let report: WorkerNativeReport = serde_json::from_value(old_report.clone()).unwrap();
+        assert_eq!(report.measurement(), Some(&primary));
+        assert!(report.twin().is_none());
+        assert_eq!(serde_json::to_value(report).unwrap(), old_report);
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum PreviousReport {
+            Measured { native: Box<NativeMeasurement> },
+        }
+        let pair = WorkerNativeReport::Measured {
+            native: Box::new(primary.clone()),
+            twin: Some(Box::new(NativeMeasurement::unavailable(
+                crate::ProbeError::Unsupported,
+            ))),
+        };
+        let wire = serde_json::to_vec(&pair).unwrap();
+        let PreviousReport::Measured { native } = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(*native, primary);
+        assert_eq!(
+            serde_json::from_slice::<WorkerNativeReport>(&wire).unwrap(),
+            pair
+        );
+    }
     #[test]
     fn optional_filesystem_plan_depends_on_desired_feature_not_available_stimuli() {
         use RequiredCheck::*;
@@ -306,6 +363,7 @@ mod tests {
     fn four_native_successes_never_replace_the_supported_contract() {
         let mut run = DiagnosticRun {
             kernel_filters: Some(crate::assessment::tests::twin_evidence()),
+            android_twin: None,
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,

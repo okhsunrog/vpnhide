@@ -802,6 +802,7 @@ mod tests {
             };
             let task = DiagnosticWorkerTask {
                 native_collector: vpnhide_diagnostic_model::NativeCollector::AndroidWorker,
+                read_twin: false,
                 framework: true,
                 routes: None,
                 session: 7,
@@ -829,6 +830,7 @@ mod tests {
                 core_epoch: 9,
                 native: vpnhide_diagnostic_model::WorkerNativeReport::Measured {
                     native: Box::new(measurement),
+                    twin: None,
                 },
             };
             assert_eq!(survives("worker report", &report), report);
@@ -882,6 +884,7 @@ mod tests {
             ] {
                 let run = DiagnosticRun {
                     kernel_filters: None,
+                    android_twin: None,
                     bind_request_denied: false,
                     link_request_denial: Some(vpnhide_diagnostic_model::LinkRequestDenial {
                         raw_errno: 13,

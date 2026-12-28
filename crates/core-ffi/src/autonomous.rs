@@ -339,6 +339,7 @@ pub struct CoreDiagnosticWorkerTask {
     pub session: u64,
     pub core_epoch: u64,
     pub native_collector: CoreNativeCollector,
+    pub read_twin: bool,
     pub framework: bool,
     pub interface_name: String,
     pub routes: Option<CoreRouteFixtureSpec>,
@@ -349,6 +350,7 @@ impl From<model::DiagnosticWorkerTask> for CoreDiagnosticWorkerTask {
             session: v.session,
             core_epoch: v.core_epoch,
             native_collector: v.native_collector.into(),
+            read_twin: v.read_twin,
             interface_name: v.interface_name(),
             framework: v.framework,
             routes: v.routes.map(Into::into),
@@ -372,15 +374,19 @@ impl From<model::NativeCollector> for CoreNativeCollector {
 }
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreWorkerNativeReport {
-    Measured { native: Box<CoreNativeMeasurement> },
+    Measured {
+        native: Box<CoreNativeMeasurement>,
+        twin: Option<Box<CoreNativeMeasurement>>,
+    },
     CoreOwned,
     NotRequired,
 }
 impl From<CoreWorkerNativeReport> for model::WorkerNativeReport {
     fn from(value: CoreWorkerNativeReport) -> Self {
         match value {
-            CoreWorkerNativeReport::Measured { native } => Self::Measured {
+            CoreWorkerNativeReport::Measured { native, twin } => Self::Measured {
                 native: Box::new((*native).into()),
+                twin: twin.map(|value| Box::new((*value).into())),
             },
             CoreWorkerNativeReport::CoreOwned => Self::CoreOwned,
             CoreWorkerNativeReport::NotRequired => Self::NotRequired,
@@ -756,8 +762,8 @@ impl From<model::DiagnosticError> for CoreDiagnosticError {
 #[uniffi::export]
 pub fn observe_diagnostic_fixture(
     task: CoreDiagnosticWorkerTask,
-) -> Result<CoreNativeMeasurement, CoreError> {
-    let expected = format!("tun{:012x}", task.session & 0xffff_ffff_ffff);
+) -> Result<CoreWorkerNativeReport, CoreError> {
+    let expected = model::NativeFixtureSpec::generated_name(task.session, false);
     if task.session == 0
         || task.core_epoch == 0
         || task.interface_name != expected
@@ -781,25 +787,43 @@ pub fn observe_diagnostic_fixture(
         .map(|spec| vpnhide_checks::route::observe_worker(spec.rule_uid.is_some()).scoped(spec));
     let mut observation = vpnhide_checks::fixture::observe(&task.interface_name);
     observation.routes = route_observation;
-    Ok(bound_route_worker_report(observation).into())
+    // Route and rule observations already contain their own ordinary control.
+    // Both interface reads run on the same admitted collector thread.
+    let twin = task.read_twin.then(|| {
+        let session = model::NativeFixtureSpec::twin_session(task.session);
+        vpnhide_checks::fixture::observe(&model::NativeFixtureSpec::generated_name(session, true))
+    });
+    Ok(bound_worker_report(observation, twin))
 }
 
-fn bound_route_worker_report(
+fn bound_worker_report(
     mut observation: model::NativeMeasurement,
-) -> model::NativeMeasurement {
+    mut twin: Option<model::NativeMeasurement>,
+) -> CoreWorkerNativeReport {
     // Leave room for tarpc framing and RPC metadata around the worker report.
     const BUDGET: usize = vpnhide_core_rpc::MAX_FRAME_BYTES - 4096;
-    if observation.routes.is_some()
-        && serde_json::to_vec(&observation).is_ok_and(|bytes| bytes.len() > BUDGET)
+    let size = |value: &model::NativeMeasurement| {
+        serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
+    };
+    let primary = size(&observation);
+    // Drop the extra control before losing a potential exposure in the
+    // primary reading. Core cannot grant positive credit for an absent twin.
+    if twin
+        .as_ref()
+        .is_some_and(|value| size(value).saturating_add(primary) > BUDGET)
     {
-        // Preserve the scoped route rows. The other measurements were too
-        // large to transport together and cannot qualify as empty samples.
-        return model::NativeMeasurement {
+        twin = None;
+    }
+    if primary > BUDGET {
+        observation = model::NativeMeasurement {
             routes: observation.routes.take(),
             ..model::NativeMeasurement::unavailable(model::ProbeError::TooLarge)
         };
     }
-    observation
+    CoreWorkerNativeReport::Measured {
+        native: Box::new(observation.into()),
+        twin: twin.map(|value| Box::new(value.into())),
+    }
 }
 #[uniffi::export(async_runtime = "tokio")]
 impl CoreSession {
@@ -857,14 +881,24 @@ mod tests {
         };
         let task = CoreDiagnosticWorkerTask {
             native_collector: CoreNativeCollector::AndroidWorker,
+            read_twin: true,
             framework: true,
             session: 1,
             core_epoch: 2,
             interface_name: "tun000000000001".into(),
             routes: Some(spec.clone().into()),
         };
-        let mut measured =
-            model::NativeMeasurement::from(observe_diagnostic_fixture(task.clone()).unwrap());
+        let report: model::WorkerNativeReport =
+            observe_diagnostic_fixture(task.clone()).unwrap().into();
+        let mut measured = report.measurement().unwrap().clone();
+        assert!(report.twin().unwrap().bounded_for_routes(None));
+        let old_task = CoreDiagnosticWorkerTask {
+            read_twin: false,
+            ..task.clone()
+        };
+        let old: model::WorkerNativeReport = observe_diagnostic_fixture(old_task).unwrap().into();
+        assert!(old.twin().is_none());
+        assert!(old.measurement().unwrap().bounded_for_routes(Some(&spec)));
         assert!(measured.bounded_for_routes(Some(&spec)));
         let rule_view = measured
             .routes
@@ -897,6 +931,7 @@ mod tests {
         assert!(observe_diagnostic_fixture(wrong).is_err());
 
         let core_task = CoreDiagnosticWorkerTask {
+            read_twin: false,
             session: 1,
             core_epoch: 2,
             interface_name: "tun000000000001".into(),
@@ -912,7 +947,12 @@ mod tests {
             index: None,
             ifaddrs: None,
         }]);
-        let compact = bound_route_worker_report(oversized);
+        let report: model::WorkerNativeReport =
+            bound_worker_report(measured.clone(), Some(oversized.clone())).into();
+        assert_eq!(report.measurement(), Some(&measured));
+        assert!(report.twin().is_none());
+        let report: model::WorkerNativeReport = bound_worker_report(oversized, None).into();
+        let compact = report.measurement().unwrap();
         assert_eq!(compact.routes, measured.routes);
         assert_eq!(
             compact.flags,
@@ -935,6 +975,7 @@ mod tests {
             assert!(
                 observe_diagnostic_fixture(CoreDiagnosticWorkerTask {
                     native_collector: CoreNativeCollector::AndroidWorker,
+                    read_twin: true,
                     framework: true,
                     routes: None,
                     session,

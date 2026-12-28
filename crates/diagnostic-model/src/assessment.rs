@@ -371,9 +371,17 @@ impl DiagnosticRun {
                 &sys.controls,
             );
         }
+        let positive_control = matches!(
+            (
+                context.native.twin_collector(),
+                &self.kernel_filters,
+                &self.android_twin
+            ),
+            (Some(crate::NativeCollector::CoreWorker), Some(_), None)
+                | (Some(crate::NativeCollector::AndroidWorker), None, Some(_))
+        );
         let bind_denied = self.bind_request_denied
-            && context.native.uses_tun_twin()
-            && self.kernel_filters.is_some()
+            && positive_control
             && self
                 .binding
                 .as_ref()
@@ -460,7 +468,6 @@ impl DiagnosticRun {
                 }
             }
         }
-        let positive_control = context.native.uses_tun_twin() && self.kernel_filters.is_some();
         if !positive_control {
             for check in std::mem::take(&mut proven) {
                 add_controls(
@@ -514,7 +521,9 @@ impl DiagnosticRun {
                     kernel.proc_interfaces,
                 ),
             ] {
-                if status == crate::KernelFilterStatus::Proven && native_controls.contains(&denial)
+                if positive_control
+                    && status == crate::KernelFilterStatus::Proven
+                    && native_controls.contains(&denial)
                 {
                     proven.insert(check);
                 }
@@ -700,6 +709,16 @@ pub(crate) mod tests {
                     CheckOutcome::Leaked
                 }
             );
+            if backend == DiagnosticNativeBackend::Zygisk {
+                evidence.kernel_filters = None;
+                evidence.android_twin = Some(thread_identity());
+                assert!(
+                    evidence
+                        .assessment()
+                        .proven_ids()
+                        .contains(&RequiredCheck::NetlinkAddresses)
+                );
+            }
             evidence.addresses.as_mut().unwrap().leaked.push(
                 crate::AddressCheck::required()
                     .into_iter()
@@ -807,6 +826,7 @@ pub(crate) mod tests {
     fn run(native: ScopedNativeResult) -> DiagnosticRun {
         DiagnosticRun {
             kernel_filters: Some(twin_evidence()),
+            android_twin: None,
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -991,7 +1011,7 @@ pub(crate) mod tests {
         );
     }
     #[test]
-    fn published_twin_proof_requires_the_kernel_child_and_a_supported_backend() {
+    fn published_twin_proof_requires_the_collector_for_this_backend() {
         use crate::{DiagnosticNativeBackend::*, KernelFilterStatus::Unverified, NativeCoverage};
         let mut run = run(ScopedNativeResult::Proven {
             checks: vec![NativeCheck::IoctlFlags],
@@ -1016,6 +1036,19 @@ pub(crate) mod tests {
             );
         }
         run.plan.context.native = NativeCoverage::Backend(Zygisk);
+        assert!(run.assessment().proven_ids().is_empty());
+        run.android_twin = Some(thread_identity());
+        assert!(run.assessment().proven_ids().is_empty());
+        run.kernel_filters = None;
+        assert_eq!(
+            run.assessment().proven_ids(),
+            vec![RequiredCheck::IoctlFlags]
+        );
+        for backend in [Kmod, Builtin, Kpm] {
+            run.plan.context.native = NativeCoverage::Backend(backend);
+            assert!(run.assessment().proven_ids().is_empty());
+        }
+        run.plan.context.native = NativeCoverage::Unknown;
         assert!(run.assessment().proven_ids().is_empty());
     }
 

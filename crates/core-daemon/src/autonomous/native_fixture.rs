@@ -27,7 +27,7 @@ pub fn fixture_name(session: u64) -> io::Result<String> {
     if session == 0 {
         return Err(invalid("missing diagnostic session"));
     }
-    Ok(format!("tun{:012x}", session & 0xffff_ffff_ffff))
+    Ok(NativeFixtureSpec::generated_name(session, false))
 }
 
 fn tun_device() -> io::Result<File> {
@@ -183,10 +183,11 @@ impl TunFixture {
         fault: SetupFault,
         twin: bool,
     ) -> io::Result<Self> {
-        let mut name = fixture_name(session)?;
-        if twin {
-            name.replace_range(..3, "vht");
-        }
+        let name = if twin {
+            NativeFixtureSpec::generated_name(session, true)
+        } else {
+            fixture_name(session)?
+        };
         let negative = fixture::observe(&name);
         let absent = |v: &Sample<u32>| {
             matches!(

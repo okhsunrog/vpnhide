@@ -161,6 +161,12 @@ pub struct NativeFixtureSpec {
 }
 
 impl NativeFixtureSpec {
+    /// The session here is the fixture's own, including the derived twin session.
+    pub fn generated_name(session: u64, twin: bool) -> String {
+        let prefix = if twin { "vht" } else { "tun" };
+        format!("{prefix}{:012x}", session & 0xffff_ffff_ffff)
+    }
+
     pub fn valid_name(name: &str, twin: bool) -> bool {
         let prefix = if twin { "vht" } else { "tun" };
         name.len() == 15
@@ -179,9 +185,7 @@ impl NativeFixtureSpec {
     }
 
     pub fn valid_twin(&self) -> bool {
-        self.valid_named(true)
-            && u64::from_str_radix(&self.interface.name[3..], 16).ok()
-                == Some(self.session & 0xffff_ffff_ffff)
+        self.valid_named(true) && self.interface.name == Self::generated_name(self.session, true)
     }
 
     fn valid_named(&self, twin: bool) -> bool {

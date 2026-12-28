@@ -58,14 +58,14 @@ apps in Hiding. VPN Hide's diagnostic target is excluded.
 |---|---|
 | kmod and Builtin | Root establishes the owned fixtures. A [Core child](../crates/core-daemon/src/autonomous/kernel_worker.rs) uses the VPN Hide UID with no Linux capabilities and checks both the VPN fixture and the ordinary twin. It can run in a different SELinux domain from an ordinary app. No duplicate Android native collection. |
 | KPM | Core uses the same TUN twin and kernel collector as kmod and Builtin. |
-| Zygisk | The real Android worker performs native reads. Direct syscalls are outside its libc coverage. The [assessment](../crates/diagnostic-model/src/assessment.rs) withholds positive verdicts until this backend has an independent positive control. |
+| Zygisk | The Android worker reads the VPN fixture and its ordinary twin on the same admitted collector thread. Direct syscalls stay outside Zygisk's libc coverage. An older worker can still report an exposure without the second reading. |
 | Java / Apps | A dedicated Android process observes bounded framework stimuli including network queries, callbacks, PendingIntent and package visibility. Keep Prepared, Raw, Protected and Revoked phases independent of the kernel collector. |
 | Ports | Core and the Android worker use controlled local endpoints and temporary rules even without user-selected Ports targets. See [scoped Ports evidence](#scoped-ports-evidence). |
 
 The socket binding check can confirm an Android restriction under
 [0008](rfcs/0008-self-test-and-dashboard.md#per-check-decisions). Some versions
 of Android's networking module reject the socket option for application UIDs.
-Both libc and direct calls in the same Core child must return `EPERM` from
+Both libc and direct calls in the assigned collector must return `EPERM` from
 `setsockopt` for the VPN TUN, its ordinary twin and loopback. Each socket must
 read back unbound before and after. Root must still bind to the fixtures and
 pass the normal controls, including teardown. The result is `Proven` with
@@ -77,8 +77,16 @@ The separate GETLINK and procfs checks may report Android denial alongside
 independent kernel evidence. They can still yield `Unverified(AndroidAccessDenied)`
 when the evidence is insufficient.
 
-Core never disables native filtering for the diagnostic thread. It reads a
-VPN TUN and a neutral TUN in the same child. The two KPM QEMU boots use
+Core never disables native filtering for the diagnostic thread. The
+[same evaluator](../crates/diagnostic-model/src/native_twin.rs) checks each
+surface against a VPN TUN and a neutral TUN. Routes and rules have their
+own ordinary controls. The Android worker reports the interface pair before
+framework work. Core retains the report on a later worker failure. The
+optional RPC 53 fields default to a single read, which cannot certify
+Zygisk coverage. If the pair exceeds the frame budget, keep the primary
+observation first. A missing twin cannot erase a leak.
+
+The two KPM QEMU boots use
 different policies to test exposure and concealment independently.
 Non-target UID checks belong in QEMU only.
 See [kernel comparison](archive/2026-11-29-native-twin-qualification.md),

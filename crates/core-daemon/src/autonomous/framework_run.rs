@@ -432,6 +432,7 @@ mod tests {
         let template = run().envelope;
         let task = DiagnosticWorkerTask {
             native_collector: vpnhide_diagnostic_model::NativeCollector::AndroidWorker,
+            read_twin: false,
             framework: true,
             routes: None,
             session: template.session,

@@ -315,6 +315,7 @@ fn worker_identity(
 struct NativeEvidence {
     address_snapshot_unstable: bool,
     kernel_filters: Option<KernelFilterResult>,
+    android_twin: Option<DiagnosticThreadIdentity>,
     bind_request_denied: bool,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
@@ -335,6 +336,7 @@ struct MeasurementFailure {
 impl NativeEvidence {
     fn record(self, run: &mut DiagnosticRun) -> Option<ScopedNativeResult> {
         run.kernel_filters = self.kernel_filters;
+        run.android_twin = self.android_twin;
         run.bind_request_denied = self.bind_request_denied;
         run.link_request_denial = self.link_request_denial;
         run.routes = self.routes;
@@ -508,6 +510,7 @@ impl Coordinator {
         inner.next = inner.next.checked_add(1).ok_or(DiagnosticError::Expired)?;
         let run = DiagnosticRun {
             kernel_filters: None,
+            android_twin: None,
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -693,6 +696,7 @@ impl Coordinator {
                         session,
                         core_epoch: state.publisher.epoch(),
                         native_collector: NativeCollector::NotRequired,
+                        read_twin: false,
                         framework: plan.required.iter().any(|check| check.framework()),
                         fixture: None,
                         routes: None,
@@ -711,13 +715,13 @@ impl Coordinator {
                 });
         }
         trace(debug, session, "fixtures_start");
-        let use_twin = plan.context.native.uses_tun_twin();
+        let twin_collector = plan.context.native.twin_collector();
         // Keep both route interfaces present throughout the primary fixture's
         // negative, start, end and cleanup samples of the interface population.
         let mut routes = self.prepare_route_fixture(session, debug);
         let mut twin = None;
         let mut fixture = match (|| {
-            if use_twin {
+            if twin_collector.is_some() {
                 twin = Some(TunFixture::create_twin(session)?);
             }
             TunFixture::create_detailed(session)
@@ -749,11 +753,9 @@ impl Coordinator {
             .expect("diagnostic coordinator")
             .app_dir
             .clone();
-        let native_collector = if use_twin {
-            NativeCollector::CoreWorker
-        } else {
-            NativeCollector::AndroidWorker
-        };
+        // An unknown backend may still expose the signal to an ordinary app.
+        // Its observations cannot establish positive coverage.
+        let native_collector = twin_collector.unwrap_or(NativeCollector::AndroidWorker);
         // The UID-scoped rule fixture must exist before either native collector
         // reads it. Both collectors use the diagnostic application's identity.
         if let (Ok(fixture), Some(dir), Some(app_dir)) =
@@ -767,20 +769,24 @@ impl Coordinator {
             ));
         }
         let route_spec = routes.as_ref().ok().map(|routes| &routes.spec);
-        let twin_samples = twin.as_ref().and_then(|twin| {
-            self.observe_kernel_twin(
-                app_dir.as_deref(),
-                &fixture.spec,
-                &twin.spec,
-                route_spec,
-                debug,
-            )
-        });
+        let kernel_samples = twin
+            .as_ref()
+            .filter(|_| native_collector == NativeCollector::CoreWorker)
+            .and_then(|twin| {
+                self.observe_kernel_twin(
+                    app_dir.as_deref(),
+                    &fixture.spec,
+                    &twin.spec,
+                    route_spec,
+                    debug,
+                )
+            });
         let report = self.collect_worker(
             DiagnosticWorkerTask {
                 session,
                 core_epoch: state.publisher.epoch(),
                 native_collector,
+                read_twin: twin_collector == Some(NativeCollector::AndroidWorker),
                 framework: plan.required.iter().any(|check| check.framework()),
                 fixture: Some(fixture.spec.clone()),
                 routes: routes.as_ref().ok().map(|fixture| fixture.spec.clone()),
@@ -798,30 +804,33 @@ impl Coordinator {
         // All paths close AND read back cleanup before releasing the run slot.
         // Synthetic unavailable samples cannot establish hiding success.
         let spec = fixture.spec.clone();
-        let early_report = self
+        // Use the same accepted report on success and on a later Java timeout.
+        let (android_report, collector) = self
             .inner
             .lock()
             .expect("diagnostic coordinator")
             .active
             .as_ref()
             .filter(|a| a.session == session)
-            .and_then(|a| a.report.clone());
-        let android_protected = report
-            .as_ref()
-            .ok()
-            .or(early_report.as_ref())
-            .and_then(WorkerNativeReport::measurement);
-        let protected = match native_collector {
-            NativeCollector::CoreWorker => twin_samples.as_ref().map(|samples| &samples.vpn),
-            NativeCollector::AndroidWorker => android_protected,
-            NativeCollector::NotRequired => None,
-        }
-        .unwrap_or(&unavailable);
+            .map(|a| (a.report.clone(), a.native))
+            .unwrap_or_default();
+        let (protected, twin_sample) = match native_collector {
+            NativeCollector::CoreWorker => (
+                kernel_samples.as_ref().map(|s| &s.vpn),
+                kernel_samples.as_ref().map(|s| &s.twin),
+            ),
+            NativeCollector::AndroidWorker => (
+                android_report
+                    .as_ref()
+                    .and_then(WorkerNativeReport::measurement),
+                android_report.as_ref().and_then(WorkerNativeReport::twin),
+            ),
+            NativeCollector::NotRequired => (None, None),
+        };
+        let protected = protected.unwrap_or(&unavailable);
         let (completion, twin_clean) = if let Some(twin) = &mut twin {
-            let twin_sample = twin_samples
-                .as_ref()
-                .map_or(&unavailable, |samples| &samples.twin);
-            let (completion, twin_clean) = fixture.finish_twin(protected, twin, twin_sample);
+            let (completion, twin_clean) =
+                fixture.finish_twin(protected, twin, twin_sample.unwrap_or(&unavailable));
             if !twin_clean {
                 self.queue_native_cleanup(&twin.spec);
             }
@@ -843,7 +852,8 @@ impl Coordinator {
             .any(AddressMeasurement::ifconf_size_changed);
         let native_clean = self.remember_native_cleanup(&spec, &completion.cleanup) && twin_clean;
         let (routes, route_clean) = self.finish_route_fixture(routes, protected);
-        let kernel_filters = twin_samples.map(|samples| {
+        let android_twin = twin_sample.and(collector);
+        let kernel_filters = kernel_samples.map(|samples| {
             KernelFilterResult::from_twin(
                 samples.identity,
                 samples.selinux_context,
@@ -856,6 +866,7 @@ impl Coordinator {
         let evidence = NativeEvidence {
             address_snapshot_unstable,
             kernel_filters,
+            android_twin,
             bind_request_denied: completion.bind_request_denied,
             link_request_denial: completion.link_request_denial,
             routes: Some(routes),
@@ -897,10 +908,10 @@ impl Coordinator {
         task: DiagnosticWorkerTask,
         app_dir: Option<&Path>,
         debug: bool,
-    ) -> Result<WorkerNativeReport, (DiagnosticStage, io::Error)> {
+    ) -> Result<(), (DiagnosticStage, io::Error)> {
         let session = task.session;
         let mut worker_stage = DiagnosticStage::WorkerStart;
-        let report = (|| -> io::Result<WorkerNativeReport> {
+        let report = (|| -> io::Result<()> {
             let app_dir = app_dir.ok_or_else(|| io::Error::other("diagnostic adapter disabled"))?;
             trace(debug, session, "worker_prepare_start");
             super::android_worker::prepare_fresh(app_dir)?;
@@ -944,7 +955,7 @@ impl Coordinator {
                     ));
                 }
                 if active.finished {
-                    return active.report.clone().ok_or_else(|| {
+                    return active.report.as_ref().map(|_| ()).ok_or_else(|| {
                         io::Error::other("native worker finished without observation")
                     });
                 }
@@ -1473,11 +1484,15 @@ impl Active {
         if task.native_collector != report.native.collector() {
             return Err(DiagnosticError::Malformed);
         }
-        if let WorkerNativeReport::Measured { native } = &report.native {
+        if let WorkerNativeReport::Measured { native, twin } = &report.native {
             if self.native.is_none() {
                 return Err(DiagnosticError::StaleSession);
             }
-            if !native.bounded_for_routes(task.routes.as_ref()) {
+            if !native.bounded_for_routes(task.routes.as_ref())
+                || twin
+                    .as_ref()
+                    .is_some_and(|sample| !task.read_twin || !sample.bounded_for_routes(None))
+            {
                 return Err(DiagnosticError::Malformed);
             }
         }
@@ -1520,6 +1535,7 @@ mod tests {
     fn task() -> DiagnosticWorkerTask {
         DiagnosticWorkerTask {
             native_collector: NativeCollector::AndroidWorker,
+            read_twin: false,
             framework: true,
             routes: None,
             session: 7,
@@ -1563,6 +1579,7 @@ mod tests {
             core_epoch: 9,
             native: WorkerNativeReport::Measured {
                 native: Box::new(vpnhide_checks::fixture::observe("tun000000000007")),
+                twin: None,
             },
         }
     }
@@ -1730,7 +1747,32 @@ mod tests {
             active.finish(identity(30), 7, 9, now, |_| Ok(())),
             Err(DiagnosticError::StaleSession)
         );
-        let observation = report();
+        let mut observation = report();
+        let WorkerNativeReport::Measured { twin, .. } = &mut observation.native else {
+            unreachable!()
+        };
+        *twin = Some(Box::new(vpnhide_checks::fixture::observe(
+            "vht000000010007",
+        )));
+        // Core must request the paired read. It cannot contain an unrelated
+        // second set of routes, even on a task with a route fixture.
+        assert_eq!(
+            active.accept(identity(30), 9, observation.clone(), now),
+            Err(DiagnosticError::Malformed)
+        );
+        active.task.as_mut().unwrap().read_twin = true;
+        let mut extra = observation.clone();
+        let WorkerNativeReport::Measured {
+            twin: Some(sample), ..
+        } = &mut extra.native
+        else {
+            unreachable!()
+        };
+        sample.routes = Some(RouteMeasurement::unavailable(ProbeError::Timeout));
+        assert_eq!(
+            active.accept(identity(30), 9, extra, now),
+            Err(DiagnosticError::Malformed)
+        );
         let expected = observation.native.clone();
         active.accept(identity(30), 9, observation, now).unwrap();
         assert_eq!(active.deadline.expires_millis().unwrap(), 125_000);
@@ -1856,6 +1898,7 @@ mod tests {
         let snapshot = state.snapshot();
         let last = DiagnosticRun {
             kernel_filters: None,
+            android_twin: None,
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -1909,6 +1952,7 @@ mod tests {
         let snapshot = state.snapshot();
         let last = DiagnosticRun {
             kernel_filters: None,
+            android_twin: None,
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -2143,6 +2187,7 @@ mod tests {
         let snapshot = state.snapshot();
         let run = DiagnosticRun {
             kernel_filters: None,
+            android_twin: None,
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
