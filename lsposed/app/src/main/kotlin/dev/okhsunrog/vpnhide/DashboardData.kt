@@ -213,8 +213,7 @@ internal data class DashboardMessage(
     val severity: DashboardMessageSeverity,
     val text: String,
     val action: DashboardMessageAction? = null,
-    // When set, the banner renders a "download this zip" button that grabs this
-    // named artifact from the latest release (wrong variant, outdated module, …).
+    // A published app can link the matching release's Core ZIP.
     val downloadArtifact: String? = null,
     // When set (and there is no download/other action), the banner shows a
     // "Learn more" button that opens this help article — the contextual entry

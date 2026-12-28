@@ -258,8 +258,10 @@ private fun messageActionSlot(
     onContactAuthor: () -> Unit,
     onOpenHelp: (String?) -> Unit,
 ): (@Composable () -> Unit)? {
-    message.downloadArtifact?.let { artifact ->
-        return { ModuleDownloadButton(artifact) }
+    if (message.downloadArtifact == CORE_PACKAGE_ARTIFACT) {
+        coreRecoveryUrl(BuildConfig.VERSION_NAME, needsPair = false)?.let { url ->
+            return { CoreDownloadButton(url, needsPair = false) }
+        }
     }
     when (message.action) {
         DashboardMessageAction.ContactAuthor -> return ({ ContactAuthorButton(onClick = onContactAuthor) })
@@ -461,21 +463,20 @@ private fun SectionHeader(
     SharedSectionHeader(text = text, color = color, emphasized = true)
 }
 
-private const val GITHUB_RELEASES_PAGE = "https://github.com/okhsunrog/vpnhide/releases"
-
-/** Direct download of an asset from the latest release. GitHub redirects
- * `/releases/latest/download/<asset>` to the current release's asset, so the URL
- * stays correct without hard-coding a tag or version — we always point at the
- * latest published release (§ releasing.md). */
-private fun releaseAssetUrl(artifact: String): String = "$GITHUB_RELEASES_PAGE/latest/download/$artifact"
-
-/** Compact "download this zip" button for a module-problem banner (wrong variant,
- * outdated version, …) — grabs the exact named artifact from the latest release. */
 @Composable
-internal fun ModuleDownloadButton(artifact: String) {
+internal fun CoreDownloadButton(
+    url: String,
+    needsPair: Boolean,
+) {
     val uriHandler = LocalUriHandler.current
-    EnhancedOutlinedButton(onClick = { runCatching { uriHandler.openUri(releaseAssetUrl(artifact)) } }) {
-        Text(stringResource(R.string.dashboard_install_recommendation_download, artifact))
+    EnhancedOutlinedButton(onClick = { runCatching { uriHandler.openUri(url) } }) {
+        Text(
+            if (needsPair) {
+                stringResource(R.string.core_open_release)
+            } else {
+                stringResource(R.string.dashboard_install_recommendation_download, CORE_PACKAGE_ARTIFACT)
+            },
+        )
     }
 }
 

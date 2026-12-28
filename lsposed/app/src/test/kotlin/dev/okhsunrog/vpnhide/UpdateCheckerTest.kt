@@ -6,6 +6,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+class CoreRecoveryTest {
+    @Test
+    fun `only a public Core release offers a direct ZIP and RPC mismatch offers both files`() {
+        val releases = "https://github.com/okhsunrog/vpnhide/releases"
+        assertEquals("$releases/download/v2.0.0/vpnhide-core.zip", coreRecoveryUrl("v2.0.0", needsPair = false))
+        assertEquals("$releases/latest", coreRecoveryUrl("2.1.0", needsPair = true))
+        for (version in listOf("1.3.1", "1.3.1-430-g9241ed0b", "2.0.0-dirty", "2.0.0-rc1", "2.0.0/extra", "")) {
+            assertNull(coreRecoveryUrl(version, needsPair = false))
+            assertNull(coreRecoveryUrl(version, needsPair = true))
+        }
+    }
+}
+
 class NormalizeVersionTest {
     @Test
     fun `strips leading v prefix`() {

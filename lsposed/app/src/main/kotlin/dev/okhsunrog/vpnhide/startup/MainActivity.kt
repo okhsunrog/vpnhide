@@ -50,20 +50,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okhsunrog.vpnhide.AgentControlBridge
 import dev.okhsunrog.vpnhide.AgentUiScenarioHost
 import dev.okhsunrog.vpnhide.BackgroundUpdateChecks
-import dev.okhsunrog.vpnhide.CORE_PACKAGE_ARTIFACT
+import dev.okhsunrog.vpnhide.BuildConfig
 import dev.okhsunrog.vpnhide.CanonicalConfigRepository
 import dev.okhsunrog.vpnhide.ConfigFeedbackProvider
+import dev.okhsunrog.vpnhide.CoreDownloadButton
 import dev.okhsunrog.vpnhide.DashboardCache
 import dev.okhsunrog.vpnhide.DashboardLoadingState
 import dev.okhsunrog.vpnhide.DashboardScreen
 import dev.okhsunrog.vpnhide.LocalConfigSnackbarInsets
-import dev.okhsunrog.vpnhide.ModuleDownloadButton
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.RootSnapshotCache
 import dev.okhsunrog.vpnhide.SelfTargetFailureKind
 import dev.okhsunrog.vpnhide.StartupChangelog
 import dev.okhsunrog.vpnhide.VpnHideLog
 import dev.okhsunrog.vpnhide.core.CoreRoot
+import dev.okhsunrog.vpnhide.coreRecoveryUrl
 import dev.okhsunrog.vpnhide.help.HelpScreen
 import dev.okhsunrog.vpnhide.picker.AppListCache
 import dev.okhsunrog.vpnhide.picker.ProtectionScreen
@@ -121,6 +122,7 @@ private sealed interface RootState {
     data class Denied(
         val title: Int,
         val message: Int,
+        val needsPair: Boolean = false,
     ) : RootState
 }
 
@@ -142,6 +144,7 @@ private fun rootGateState(kind: SelfTargetFailureKind?): RootState =
             RootState.Denied(
                 R.string.core_version_mismatch_title,
                 R.string.core_version_mismatch_message,
+                needsPair = true,
             )
         }
 
@@ -866,13 +869,14 @@ private fun RootDeniedScreen(
     denied: RootState.Denied,
     onRecheck: () -> Unit,
 ) {
+    val version = BuildConfig.VERSION_NAME
+    val url = coreRecoveryUrl(version, denied.needsPair)
+    val hint = if (url == null) "\n\n" + stringResource(R.string.core_test_pair, version) else ""
     StartupBlockingScreen(
         title = stringResource(denied.title),
-        body = stringResource(denied.message),
+        body = stringResource(denied.message) + hint,
         actionLabel = stringResource(R.string.root_error_recheck),
         onAction = onRecheck,
-        // Core missing, not running or the wrong version: all fixed by flashing the
-        // current core zip, linked like every other module download.
-        secondaryAction = { ModuleDownloadButton(CORE_PACKAGE_ARTIFACT) },
+        secondaryAction = url?.let { { CoreDownloadButton(it, denied.needsPair) } },
     )
 }

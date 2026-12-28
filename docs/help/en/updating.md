@@ -38,6 +38,11 @@ until you have checked your saved apps.
 
 ## Version-mismatch warnings
 
+If the app cannot connect because the protocols differ, open the latest
+release and install the APK and full Core ZIP together. If you are testing a
+development build, use the ZIP supplied with that APK. The public release
+may use a different protocol.
+
 Follow the warning for the specific running component. Check the APK/Core
 protocol compatibility and actual loaded generation, rather than assuming that
 similar version numbers are sufficient. A Core RPC or journal version change

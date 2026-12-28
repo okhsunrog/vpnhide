@@ -37,6 +37,19 @@ data class BilingualItem(
 
 internal fun normalizeVersion(version: String): String = version.trim().removePrefix("v")
 
+/** A development snapshot can share a base tag with a release lacking Core.
+ * When RPC is incompatible either component can be older. Offer the pair
+ * instead of directing the user to replace a potentially newer Core. */
+internal fun coreRecoveryUrl(
+    appVersion: String,
+    needsPair: Boolean,
+): String? {
+    val version = normalizeVersion(appVersion)
+    if (!version.matches(Regex("""\d+\.\d+\.\d+""")) || (compareSemver(version, "2.0.0") ?: -1) < 0) return null
+    val releases = "https://github.com/okhsunrog/vpnhide/releases"
+    return if (needsPair) "$releases/latest" else "$releases/download/v$version/$CORE_PACKAGE_ARTIFACT"
+}
+
 // `git describe --tags --dirty` produces up to two extra suffixes:
 //   -<commits>-g<short-sha>   when HEAD is not on a tag
 //   -dirty                    when the working tree has uncommitted changes
