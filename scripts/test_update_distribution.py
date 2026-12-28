@@ -21,6 +21,28 @@ def load(relative: str):
 
 
 class UpdateDistributionTests(unittest.TestCase):
+    def test_only_dwarf_profile_uses_derived_ddk_locally_and_in_ci(self):
+        module = load("kmod/build.py")
+        with (
+            patch.dict(os.environ, {"VPNHIDE_DDK_6_12_IMAGE": ""}),
+            patch.object(module.subprocess, "run") as run,
+        ):
+            local = module.container_image("docker", REPO, "android16-6.12")
+            context = REPO / ".github/docker/ddk-6.12"
+            self.assertTrue((context / "Dockerfile").is_file())
+            run.assert_called_once_with(
+                ["docker", "build", "--network=none", "--tag", local, str(context)], check=True
+            )
+            os.environ["VPNHIDE_DDK_6_12_IMAGE"] = "prepared-by-buildx"
+            self.assertEqual(
+                module.container_image("docker", REPO, "android16-6.12"), "prepared-by-buildx"
+            )
+            self.assertEqual(
+                module.container_image("docker", REPO, "android15-6.6"),
+                f"ghcr.io/ylarod/ddk-min:android15-6.6-{module.DDK_IMAGE_TAG}",
+            )
+            run.assert_called_once()
+
     def test_internal_backend_producers_remove_retired_update_feeds(self):
         for relative in ("kmod/build.py", "kmod/kpm/build.py", "zygisk/build.py"):
             with self.subTest(producer=relative), tempfile.TemporaryDirectory() as directory:
@@ -40,7 +62,7 @@ class UpdateDistributionTests(unittest.TestCase):
                         stack.enter_context(
                             patch.object(module, "get_build_version", return_value="2.0.0")
                         )
-                        stack.enter_context(patch.object(module.subprocess, "run"))
+                        run = stack.enter_context(patch.object(module.subprocess, "run"))
                         stack.enter_context(patch.object(module, "stamp"))
                         stack.enter_context(
                             patch.dict(
@@ -50,7 +72,16 @@ class UpdateDistributionTests(unittest.TestCase):
                         )
                         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
                         if relative == "kmod/build.py":
-                            (source / "vpnhide_kmod.ko").write_bytes(b"compiler fixture")
+                            (source / "Module.symvers").touch()
+                            (source / "vpnhide_kmod.o").touch()
+
+                            def build(command, *, source=source, **_):
+                                if command[0] == "make":
+                                    self.assertFalse((source / "Module.symvers").exists())
+                                    self.assertFalse((source / "vpnhide_kmod.o").exists())
+                                    (source / "vpnhide_kmod.ko").write_bytes(b"compiler fixture")
+
+                            run.side_effect = build
                             result = module.native_build_one(
                                 source, "android14-6.1", "fixture-kdir", None, destination
                             )

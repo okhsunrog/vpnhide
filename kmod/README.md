@@ -59,11 +59,10 @@ Kernel kretprobes modify kernel function behavior, not userspace code. The targe
 
 ## GKI compatibility
 
-The exported symbols used by the module are part of the GKI KMI. A build targets
-one GKI generation and its matching headers/CRCs; the C source stays identical
-across generations.
-
-CI builds are provided for all 7 GKI generations: `android12-5.10` through `android16-6.12`.
+CI builds the same C source against seven kernel profiles from
+`android12-5.10` through `android16-6.12`. The exact KMI generation,
+kernel page size and available exports can differ within a profile.
+See the [GKI loader tests](../docs/archive/2026-12-28-gki-ddk.md).
 
 For old/non-GKI kernels or devices where the `.ko` cannot load, see the
 [KPM backend](kpm/README.md). It covers the same kernel-level Native role through
@@ -74,7 +73,7 @@ KernelPatch inline hooks and is packaged as `vpnhide-kpm.zip`.
 See [BUILDING.md](BUILDING.md) for the full guide (DDK Docker build, kernel source preparation, toolchain setup, `Module.symvers` generation).
 
 ```bash
-./kmod/build.py --kmi android14-6.1
+uv run kmod/build.py --kmi android14-6.1
 ```
 
 ## Delivery inside Core

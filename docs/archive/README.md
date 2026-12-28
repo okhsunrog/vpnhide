@@ -2,6 +2,7 @@
 
 ## December 2026 experiments
 
+- [GKI symbol versions and DDK loader tests](2026-12-28-gki-ddk.md)
 - [Android self-test coverage and timing since 1.3.1](2026-12-28-android-network-self-test.md)
 - [Zygisk directory and Core service startup](2026-12-28-zygisk-service-startup.md)
 - [Managed Zygisk activation, updates and self-tests](2026-12-28-zygisk-runtime.md)

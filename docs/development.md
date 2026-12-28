@@ -126,12 +126,15 @@ shrunk it.
 ### kernel module
 
 ```sh
-./kmod/build.py --kmi android14-6.1   # one variant
-./kmod/build.py --all                  # every supported GKI
+uv run kmod/build.py --kmi android14-6.1   # one variant
+uv run kmod/build.py --all                  # every supported GKI
 # → internal vpnhide-kmod-<kmi>.zip producer archives at the repo root
 ```
 
-The script auto-spawns the `ghcr.io/ylarod/ddk-min:<kmi>-<TAG>` container via Docker or podman (same image CI uses; Docker is preferred when both are installed). For local kernel-source builds via `direnv` and the GKI matrix details, see [kmod/BUILDING.md](../kmod/BUILDING.md).
+The wrapper uses Docker or podman. The first `android16-6.12` build prepares
+a cached DDK with Android's stable symbol versions. See [DDK images](../kmod/BUILDING.md#ddk-images)
+for the pins and [local kernel builds](../kmod/BUILDING.md#local-build-with-kernel-source)
+for explicit overrides.
 One variant is useful for kernel engineering tests; complete Core assembly
 requires the entire manifest-derived KMI catalog. Users do not choose or flash
 one of these archives.

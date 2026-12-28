@@ -7,13 +7,37 @@ Users install the complete Core ZIP and its matching APK from [Releases](https:/
 One command — same script CI runs, no container invocation to memorize:
 
 ```bash
-./kmod/build.py --kmi android14-6.1     # one variant
-./kmod/build.py --all                   # every supported GKI
+uv run kmod/build.py --kmi android14-6.1     # one variant
+uv run kmod/build.py --all                   # every supported GKI
 ```
 
-The script auto-detects whether to build natively (you're already inside the DDK image, or you've pointed `--kdir` at a kernel source tree) or to spawn a `ghcr.io/ylarod/ddk-min:<kmi>-<TAG>` container via Docker or podman. Docker is preferred when both are installed, matching CI and device-test workflows. On rootless podman (Fedora etc) it adds `--userns=keep-id` and `:Z` automatically. The output is `vpnhide-kmod-<kmi>.zip` at the repo root.
+The script builds natively inside a prepared DDK or with an explicit kernel
+tree. Otherwise it uses Docker, falling back to podman with `--userns=keep-id`
+and `:Z`. The output is `vpnhide-kmod-<kmi>.zip` at the repo root.
 
 Requires `docker` or `podman` and the pinned Rust toolchain for shared artifact validation/provenance. The wrapper prepares a static Linux `vpnhide-tooling` executor and mounts it into the minimal DDK image. CI supplies the same-checkout prebuilt executor through `VPNHIDE_TOOLING`; a direct minimal-container invocation must supply it too. See [shared host tooling](../docs/development.md#shared-host-tooling).
+
+### DDK images
+
+The six profiles through 6.6 use `genksyms` and the upstream
+`ghcr.io/ylarod/ddk-min` tag pinned by `DDK_IMAGE_TAG` in [build.py](build.py).
+For `android16-6.12` the wrapper builds [a derived image](../.github/docker/ddk-6.12/Dockerfile)
+from a digest-pinned base. Its first build compiles a kernel and modules.
+Docker caches that layer independently of VPN Hide sources. CI uses Buildx
+and passes the loaded image ID to the same wrapper. Each packaging run
+rebuilds the small external module so an old checkout cannot reuse stale CRCs.
+
+The 6.12 profile uses `CONFIG_GENDWARFKSYMS=y`. Following
+[Android's kernel build](https://android.googlesource.com/kernel/build/+/72896261a1612d43fc2fa4c7788fd3ecddbed8d3/_setup_env.sh#127),
+set `KBUILD_GENDWARFKSYMS_STABLE=1` **when compiling the kernel that produces
+`Module.symvers`**. Setting it only for the external module leaves the old
+import versions in place. The production profile targets KMI generation 6
+with 4 KiB pages. An explicit `--kdir` uses the supplied tree as prepared.
+
+When updating a pin, compare the packaged ELF's version records with the
+corresponding Google GKI build and exercise the actual module in Linux QEMU.
+Include the KMI generation and kernel page size in comparisons. The
+independent QEMU test images compile their own kernels and matching modules.
 
 ### Export and loader-version qualification
 
@@ -61,7 +85,7 @@ The `android14` component identifies the kernel generation, independently of the
 If you prefer building against a local kernel source tree (e.g. for development or debugging), point `--kdir` at it. The script then runs natively without spinning up a container:
 
 ```bash
-./kmod/build.py --kdir ~/kernels/android14-6.1 --kmi android14-6.1
+uv run kmod/build.py --kdir ~/kernels/android14-6.1 --kmi android14-6.1
 ```
 
 You can also drop a `kmod/.env` file with `KDIR=` / `KERNEL_SRC=` / `CLANG_DIR=` (see `.env.example`) and use [`direnv`](https://direnv.net/) to load it automatically. The script picks those up via env, no flag needed.
@@ -91,7 +115,10 @@ unregistered.
 
 ## Troubleshooting
 
-**`insmod: Exec format error`** — symvers CRC mismatch. Rebuild via the DDK container (`./kmod/build.py --kmi <kmi>`); the container image carries matched symvers.
+**`insmod: Exec format error`** — check the kernel log for the exact reason.
+For a symbol version disagreement, compare the module's CRCs with the target
+kernel's exports. A matching Android branch and Linux series alone do not
+establish compatibility. A missing export is a separate issue.
 
 **`insmod: File exists`** — module already loaded. The module is intentionally
 non-unloadable because root module managers replace or remove it across a
@@ -99,6 +126,4 @@ reboot; reboot before loading a different build.
 
 **kretprobe not firing** — check `dmesg | grep vpnhide` for registration messages and `/proc/vpnhide_ctl` for correct UIDs. Target app UIDs change on reinstall — re-resolve via the VPN Hide app.
 
-**`./kmod/build.py` says "neither podman nor docker found"** — install one (`apt install docker.io` / `dnf install podman`), or build natively against a local kernel source via `--kdir`.
-
-**Bumping the DDK image tag** — single source of truth is `DDK_IMAGE_TAG` in `kmod/build.py`. Both this script and `.github/workflows/ci.yml`'s kmod matrix pin to the same value, so update both together.
+**`uv run kmod/build.py` says "neither podman nor docker found"** — install one (`apt install docker.io` / `dnf install podman`), or build natively against a local kernel source via `--kdir`.

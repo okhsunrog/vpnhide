@@ -8,7 +8,7 @@ Two modes, picked automatically:
  1. **Native build** — this Python process compiles `vpnhide_kmod.ko` and
     packages the zip directly. Used when:
 
-    - `--inside-container` is passed (CI does this for clarity), OR
+    - `--inside-container` is passed by the container wrapper, OR
     - `--kdir` is passed / `KDIR`|`KERNEL_SRC` is in env (local kernel
       source build via direnv), OR
     - `/opt/ddk/clang` is present (we're already inside the
@@ -30,9 +30,8 @@ Examples:
     ./kmod/build.py --kdir ~/k/android14-6.1 --kmi android14-6.1
                                                     # local kernel source
 
-The DDK container tag (`DDK_IMAGE_TAG`) is the single source of truth for
-both this script and `.github/workflows/ci.yml`'s kmod matrix — keep them
-in sync when bumping.
+CI and local builds use the same image selection. For Android 16, build the
+derived DDK once so its kernel exports use Android's stable DWARF versioning.
 """
 
 from __future__ import annotations
@@ -58,9 +57,8 @@ from build_lib import (  # type: ignore[import-not-found]
 # Module file name on disk after `make`.
 KMOD_KO = "vpnhide_kmod.ko"
 
-# Tag of `ghcr.io/ylarod/ddk-min:<kmi>-<TAG>`. Keep this in lockstep with
-# the same constant in `.github/workflows/ci.yml` so a bump rebuilds
-# locally and in CI from the exact same image.
+# The genksyms profiles use the upstream DDK directly. The 6.12 recipe
+# pins its base separately by digest.
 DDK_IMAGE_TAG = "20260313"
 
 # Every GKI variant we publish a kmod for. Order matches the CI matrix.
@@ -115,9 +113,13 @@ def native_build_one(
         check=True,
     )
 
-    # `make strip` does the actual kernel-module build. Let make decide
-    # whether anything needs rebuilding — its dependency tracking covers
-    # all sources, headers, and the kernel .config, not just our .c file.
+    # Two DDK revisions can mount different headers and CRCs at identical
+    # paths with timestamps older than our objects. Rebuild this small
+    # external module and force modpost to read the selected Module.symvers.
+    # A recursive Kbuild clean would also wipe unrelated QEMU test outputs.
+    for name in ("vpnhide_kmod.o", "vpnhide_kmod.mod.o", ".module-common.o", "Module.symvers"):
+        (kmod_dir / name).unlink(missing_ok=True)
+
     subprocess.run(
         ["make", "-C", str(kmod_dir), "strip", f"VPNHIDE_MODPOST={modpost}"],
         env=env,
@@ -225,8 +227,24 @@ def find_runtime() -> tuple[str, bool]:
     sys.exit(1)
 
 
+def container_image(runtime: str, repo_root: Path, kmi: str) -> str:
+    if kmi != "android16-6.12":
+        return f"ghcr.io/ylarod/ddk-min:{kmi}-{DDK_IMAGE_TAG}"
+
+    # CI loads the same Dockerfile via Buildx with a persistent layer cache.
+    if prepared := os.environ.get("VPNHIDE_DDK_6_12_IMAGE"):
+        return prepared
+    image = f"vpnhide-ddk:{kmi}"
+    context = repo_root / ".github/docker/ddk-6.12"
+    subprocess.run(
+        [runtime, "build", "--network=none", "--tag", image, str(context)],
+        check=True,
+    )
+    return image
+
+
 def container_build_one(runtime: str, is_podman: bool, repo_root: Path, kmi: str) -> None:
-    image = f"ghcr.io/ylarod/ddk-min:{kmi}-{DDK_IMAGE_TAG}"
+    image = container_image(runtime, repo_root, kmi)
     mount_spec = f"{repo_root}:/work"
     build_version = get_build_version(repo_root)
     # The minimal DDK image has no Rust. Mount a portable executor from this
@@ -248,6 +266,9 @@ def container_build_one(runtime: str, is_podman: bool, repo_root: Path, kmi: str
         # container can read/write it.
         cmd += ["--userns=keep-id"]
         mount_spec += ":Z"
+    elif hasattr(os, "getuid"):
+        # Git checks the checkout owner when the Rust tool stamps the ZIP.
+        cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
     cmd += [
         "-e",
         f"VPNHIDE_BUILD_VERSION={build_version}",
@@ -326,10 +347,8 @@ def main() -> int:
         "--inside-container",
         action="store_true",
         help=(
-            "Force native build in the current process. CI passes this "
-            "explicitly; locally you only need it if you're inside a "
-            "container (or have a kernel source set up) and the auto-"
-            "detect didn't pick that up."
+            "Force native build in the current process. Use this inside a "
+            "prepared DDK if auto-detection did not find it."
         ),
     )
     parser.add_argument(

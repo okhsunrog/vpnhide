@@ -134,7 +134,7 @@ Monorepo for hiding VPN interfaces from selected Android apps. Runtime component
 
 Single-command builds for both CI and local — the same scripts run in both places.
 
-- **kmod**: `uv run kmod/build.py --kmi <kmi>` (or `--all`). Auto-spawns the DDK Docker/podman container if you're not already inside it; CI passes `--inside-container` to skip the spawn. The DDK image tag is `DDK_IMAGE_TAG` in `kmod/build.py` — `.github/workflows/ci.yml` mirrors it, bump both together.
+- **kmod**: `uv run kmod/build.py --kmi <kmi>` (or `--all`). Local and CI builds use the same Docker/podman wrapper. `DDK_IMAGE_TAG` selects the genksyms images. For `android16-6.12`, use the [derived DDK](.github/docker/ddk-6.12/Dockerfile) with stable DWARF symbol versions. See [the build and update procedure](kmod/BUILDING.md#ddk-images).
 - **KPM**: `uv run kmod/kpm/build.py` — builds the KernelPatch module and flashable `vpnhide-kpm.zip`.
 - **zygisk**: `cd zygisk && uv run build.py` — host-side cargo-ndk build, same script in CI image.
 - **core** (required `vpnhide_core` module): `uv run core/build.py` — cargo-ndk build of the `vpnhide-core` daemon (arm64 + armv7), initially packaged as `core/target/vpnhide-core.zip`. This is the base archive. Only the assembled [full package](docs/releasing.md#unified-distribution-and-legacy-feeds) is for installation; same script in CI.
