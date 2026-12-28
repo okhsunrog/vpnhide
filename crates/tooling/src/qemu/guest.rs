@@ -779,14 +779,7 @@ pub fn run() -> io::Result<()> {
     );
     println!("VPNHIDE_HARNESS_END {}", plan.session);
     println!("##### VPNHIDE-QEMU-TEST END #####");
-    io::stdout().flush()?;
-    io::stderr().flush()?;
-    // This point is reachable only after PID1 + unique kernel-boot marker proof.
-    unsafe {
-        libc::sync();
-        libc::reboot(libc::RB_POWER_OFF);
-    }
-    Err(io::Error::other("QEMU poweroff returned"))
+    power_off()
 }
 fn run_kpm(plan: &Plan) -> io::Result<()> {
     if plan.kpm_phase.is_none() {
@@ -881,8 +874,18 @@ fn run_kpm(plan: &Plan) -> io::Result<()> {
         serde_json::to_string(&phase).map_err(io::Error::other)?
     );
     println!("VPNHIDE_HARNESS_END {}", plan.session);
+    power_off()
+}
+
+// Both paths run as PID 1 with stdout and stderr on the same serial console.
+fn power_off() -> io::Result<()> {
     io::stdout().flush()?;
     io::stderr().flush()?;
+    // A userspace flush can still leave the last JSON record in the UART
+    // queue when the guest shuts down. The host requires a complete record.
+    if unsafe { libc::tcdrain(libc::STDOUT_FILENO) } != 0 {
+        eprintln!("serial drain failed: {}", io::Error::last_os_error());
+    }
     unsafe {
         libc::sync();
         libc::reboot(libc::RB_POWER_OFF);

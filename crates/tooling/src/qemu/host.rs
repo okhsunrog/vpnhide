@@ -271,17 +271,25 @@ fn boot(plan: &Plan, image: &Path, root: &Path, work: &Path, tag: &str) -> io::R
             work.display()
         )));
     }
+    // A failed oracle can still power off cleanly. Include its measurements
+    // in the job log before rejecting the phase, even if /tmp is discarded.
+    let fixture_failed = serial
+        .lines()
+        .any(|line| line.starts_with("FIXTURE_ORACLE=FAIL"));
     for line in serial.lines() {
         if [
             "RESULT ",
             "SUMMARY ",
             "HARNESS_ERROR",
+            "FIXTURE_ORACLE=",
+            "serial drain failed",
             "IPROUTE2",
             "INSMOD",
             "VPNHIDE_HARNESS_END",
         ]
         .iter()
         .any(|p| line.starts_with(p))
+            || (fixture_failed && line.starts_with("NATIVE_TWIN_"))
         {
             println!("{line}");
         }

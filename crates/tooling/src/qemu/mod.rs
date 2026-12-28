@@ -198,6 +198,13 @@ mod tests {
             p.session
         );
         verify(&p, text.as_bytes()).unwrap();
+        let (record, _) = text.split_once('\n').unwrap();
+        assert!(verify(&p, record.as_bytes()).is_err());
+        let truncated = format!(
+            "{}[    2.3] reboot: Power down\n",
+            &record[..record.len() / 2]
+        );
+        assert!(verify(&p, truncated.as_bytes()).is_err());
         let mut exposed = r.clone();
         exposed.loaded = true;
         assert!(exposed.validate(&p).is_err());
