@@ -598,6 +598,7 @@
     <string name="autonomous_vector_ifaddrs">接口枚举</string>
     <string name="autonomous_vector_links">网络链路</string>
     <string name="autonomous_vector_ioctl_addresses">通过 ioctl 获取地址</string>
+    <string name="autonomous_ifconf_size_mismatch">系统报告的地址数量多于列表中的实际数量。</string>
     <string name="autonomous_vector_bind">将套接字绑定到接口</string>
     <string name="autonomous_vector_addresses">通过 netlink 获取地址</string>
     <string name="autonomous_vector_routes">通过 netlink 获取路由</string>

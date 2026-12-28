@@ -2,9 +2,16 @@ package dev.okhsunrog.vpnhide.diagnostics
 
 import androidx.annotation.StringRes
 import dev.okhsunrog.vpnhide.R
+import uniffi.vpnhide_core_ffi.CoreAddressCheck
+import uniffi.vpnhide_core_ffi.CoreAddressVector
+import uniffi.vpnhide_core_ffi.CoreApplicability
 import uniffi.vpnhide_core_ffi.CoreCheckAssessment
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
+import uniffi.vpnhide_core_ffi.CoreDiagnosticReader
+import uniffi.vpnhide_core_ffi.CoreNativeReadActor
+import uniffi.vpnhide_core_ffi.CoreRequiredCheck
+import uniffi.vpnhide_core_ffi.CoreScopedAddressResult
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 
 /** Presentation counts only. Core owns applicability and the verdict. */
@@ -22,6 +29,22 @@ internal fun CoreDiagnosticAssessment.tally() =
         checks.count { it.outcome == CoreCheckOutcome.Leaked },
         checks.count { it.outcome is CoreCheckOutcome.Unverified },
     )
+
+/** A size discrepancy can disclose a record even when the list itself passed.
+ * Only explain the leak Core reported for this reader in this run. */
+internal fun CoreCheckAssessment.hasAddressSizeMismatch(addresses: CoreScopedAddressResult?): Boolean {
+    if (check != CoreRequiredCheck.IOCTL_ADDRESSES || outcome != CoreCheckOutcome.Leaked || addresses == null) return false
+    return addresses.leaked.any { entry ->
+        val reader =
+            when (entry.actor) {
+                CoreNativeReadActor.LIBC -> CoreDiagnosticReader.LIBC
+                CoreNativeReadActor.SYSCALL -> CoreDiagnosticReader.SYSCALL
+            }
+        entry.vector == CoreAddressVector.IFCONF_SIZE &&
+            CoreAddressCheck(entry.actor, CoreAddressVector.IFCONF_DATA) in addresses.proven &&
+            coverage.any { it.reader == reader && it.applicability == CoreApplicability.Expected }
+    }
+}
 
 @StringRes
 internal fun CoreCheckAssessment.statusLabel(): Int =

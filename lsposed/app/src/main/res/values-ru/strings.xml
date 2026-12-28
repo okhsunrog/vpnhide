@@ -610,6 +610,7 @@
     <string name="autonomous_vector_ifaddrs">Перечисление интерфейсов</string>
     <string name="autonomous_vector_links">Сетевые интерфейсы</string>
     <string name="autonomous_vector_ioctl_addresses">Адреса через ioctl</string>
+    <string name="autonomous_ifconf_size_mismatch">Система сообщает о большем числе адресов, чем есть в списке.</string>
     <string name="autonomous_vector_bind">Привязка сокетов к интерфейсам</string>
     <string name="autonomous_vector_addresses">Адреса через netlink</string>
     <string name="autonomous_vector_routes">Маршруты через netlink</string>

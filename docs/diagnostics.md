@@ -46,6 +46,12 @@ and excluded from the verdict. All expected rows must be `Proven` with at least
 one expected row. Run phase, freshness and cleanup remain separate. A completed
 framework-only subset does not establish full product readiness.
 
+The ioctl address check compares the announced size with the returned
+list. When a covered reader exposes a larger size while its list passes,
+the APK explains the discrepancy on that row. The report already retains
+the separate `ifconf_size` and `ifconf_data` outcomes by reader. The message
+does not imply that a VPN address appeared in the list.
+
 ## Dashboard
 
 The summary uses the current assessment and matching component information.

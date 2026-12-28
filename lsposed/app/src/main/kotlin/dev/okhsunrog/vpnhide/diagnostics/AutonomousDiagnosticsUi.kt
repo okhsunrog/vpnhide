@@ -100,6 +100,9 @@ internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
         val detail =
             buildList {
                 add(stringResource(status))
+                if (row.check == CoreRequiredCheck.IOCTL_ADDRESSES && snapshot.addressSizeMismatch) {
+                    add(stringResource(R.string.autonomous_ifconf_size_mismatch))
+                }
                 if (androidDenied && status != R.string.autonomous_blocked_by_android) {
                     add(stringResource(R.string.autonomous_blocked_by_android))
                 }
@@ -119,7 +122,7 @@ internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
             }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Text(stringResource(diagnosticVectorLabel(row.check)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(detail.joinToString("\n"), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
+            Text(detail.joinToString("\n"), Modifier.weight(1.5f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

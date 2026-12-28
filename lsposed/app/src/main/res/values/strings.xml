@@ -626,6 +626,7 @@
     <string name="autonomous_vector_ifaddrs">Interface enumeration</string>
     <string name="autonomous_vector_links">Network links</string>
     <string name="autonomous_vector_ioctl_addresses">Addresses through ioctl</string>
+    <string name="autonomous_ifconf_size_mismatch">The system reports more addresses than the list contains.</string>
     <string name="autonomous_vector_bind">Binding sockets to interfaces</string>
     <string name="autonomous_vector_addresses">Addresses through netlink</string>
     <string name="autonomous_vector_routes">Routes through netlink</string>

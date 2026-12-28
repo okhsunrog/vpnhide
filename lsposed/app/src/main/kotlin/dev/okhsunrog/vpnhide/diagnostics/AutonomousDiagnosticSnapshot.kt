@@ -46,6 +46,7 @@ internal data class AutonomousDiagnosticSnapshot(
     val availability: AutonomousAvailability,
     val run: AutonomousRunInfo?,
     val assessment: CoreDiagnosticAssessment?,
+    val addressSizeMismatch: Boolean,
     val rootJoined: Boolean,
 ) {
     val rootSnapshot: RootSnapshot? get() = sources.root.lastGood?.value
@@ -83,6 +84,7 @@ internal fun autonomousDiagnosticSnapshot(
         availability,
         run?.toDiagnosticInfo(),
         state?.autonomousAssessment?.retainedCopy(),
+        state?.autonomousAssessment?.checks?.any { it.hasAddressSizeMismatch(run?.addresses) } == true,
         currentRootJoined(sources),
     )
 }
