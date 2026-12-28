@@ -3,18 +3,21 @@ use crate::invalid;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io};
 
-pub const MANIFEST_VERSION: u32 = 1;
+pub const MANIFEST_VERSION: u32 = 2;
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const MAX_PAYLOAD_BYTES: u64 = 128 * 1024 * 1024;
 pub const MAX_BUNDLE_BYTES: u64 = 256 * 1024 * 1024;
-pub const KMIS: [&str; 7] = [
+pub const ANDROID16_612: &str = "android16-6.12";
+pub const ANDROID16_612_KG7: &str = "android16-6.12-kg7";
+pub const KMIS: [&str; 8] = [
     "android12-5.10",
     "android13-5.10",
     "android13-5.15",
     "android14-5.15",
     "android14-6.1",
     "android15-6.6",
-    "android16-6.12",
+    ANDROID16_612,
+    ANDROID16_612_KG7,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +84,16 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    // Existing installed sources have the original seven profiles. A new
+    // bundle missing KG7 must never validate as a complete schema 2 bundle.
+    pub(crate) fn kmis(&self) -> io::Result<&'static [&'static str]> {
+        match self.schema {
+            1 => Ok(&KMIS[..7]),
+            MANIFEST_VERSION => Ok(&KMIS),
+            _ => Err(invalid("unsupported bundle schema")),
+        }
+    }
+
     pub fn parse(bytes: &[u8]) -> io::Result<Self> {
         if bytes.len() as u64 > MAX_MANIFEST_BYTES {
             return Err(invalid("manifest exceeds budget"));
@@ -91,15 +104,21 @@ impl Manifest {
     }
 
     pub fn validate(&self) -> io::Result<()> {
-        if self.schema != MANIFEST_VERSION || !hex(&self.bundle_commit, 40) {
+        let kmis = self.kmis()?;
+        if !hex(&self.bundle_commit, 40) {
             return Err(invalid("invalid bundle schema or source identity"));
         }
-        if self.payloads.is_empty() || self.payloads.len() > KMIS.len() + 3 {
+        if self.payloads.is_empty() || self.payloads.len() > kmis.len() + 3 {
             return Err(invalid("invalid payload count"));
         }
         let mut paths = BTreeSet::new();
         let mut total = 0u64;
         for payload in &self.payloads {
+            if let PayloadKind::Kmod { kmi } = &payload.implementation
+                && !kmis.contains(&kmi.as_str())
+            {
+                return Err(invalid("KMI outside bundle schema"));
+            }
             if !paths.insert(payload.implementation.relative_path()?) {
                 return Err(invalid("duplicate payload identity"));
             }
@@ -134,7 +153,7 @@ impl Manifest {
     /// that cannot use every payload. Partial catalogs are useful for fixtures.
     pub fn require_complete(&self) -> io::Result<()> {
         self.validate()?;
-        if self.payloads.len() != KMIS.len() + 3 {
+        if self.payloads.len() != self.kmis()?.len() + 3 {
             return Err(invalid("incomplete unified bundle"));
         }
         Ok(()) // uniqueness + the closed identity set establishes completeness

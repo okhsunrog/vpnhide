@@ -431,7 +431,7 @@ pub fn inspect_package(
     let expected: std::collections::BTreeSet<_> =
         ["core".to_string(), "kpm".into(), "zygisk".into()]
             .into_iter()
-            .chain(KMIS.iter().map(|kmi| format!("kmod:{kmi}")))
+            .chain(manifest.kmis()?.iter().map(|kmi| format!("kmod:{kmi}")))
             .collect();
     if provenance.schema != 1
         || provenance.source_commit != commit

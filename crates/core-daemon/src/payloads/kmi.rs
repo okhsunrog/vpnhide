@@ -2,6 +2,7 @@
 //! Candidate identities come exclusively from the already validated manifest.
 
 use serde::{Deserialize, Serialize};
+use vpnhide_artifact_model::manifest::{ANDROID16_612, ANDROID16_612_KG7};
 
 use super::{Manifest, PayloadKind};
 
@@ -67,11 +68,41 @@ fn release_hints(release: &str) -> (Option<LinuxSeries>, Option<String>, bool) {
     (series, release_hint, hints.len() > 1)
 }
 
+fn family(profile: &str) -> &str {
+    match profile {
+        ANDROID16_612_KG7 => ANDROID16_612,
+        other => other,
+    }
+}
+
+// The first number after the Android token is the generation. Neither the
+// patch level nor a later local-version or build number identifies a profile.
+fn generation(release: &str) -> Option<u32> {
+    let mut fields = release.split('-').skip(1);
+    if fields.next()? != "android16" {
+        return None;
+    }
+    let number = fields.next()?;
+    if number.starts_with('0') || !number.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    number.parse().ok()
+}
+
+fn compatible_generation(profile: &str, number: Option<u32>) -> bool {
+    match (profile, number) {
+        (ANDROID16_612, Some(n)) => n == 6,
+        (ANDROID16_612_KG7, Some(n)) => n == 7,
+        _ => true,
+    }
+}
+
 /// No effect and no implicit trust elevation. Even one candidate only means
 /// catalog uniqueness; actual loading still needs runtime/ownership/health gates.
 pub fn resolve(manifest: &Manifest, release: &str) -> std::io::Result<KmiResolution> {
     manifest.validate()?;
     let (series, release_hint, conflicting_hints) = release_hints(release);
+    let declared = generation(release);
     let mut candidates: Vec<_> = manifest
         .payloads
         .iter()
@@ -81,10 +112,13 @@ pub fn resolve(manifest: &Manifest, release: &str) -> std::io::Result<KmiResolut
                 return None;
             };
             let (_, version) = kmi.split_once('-')?;
-            (series.is_some() && self::series(version) == series).then(|| KmiCandidate {
+            (series.is_some()
+                && self::series(version) == series
+                && compatible_generation(kmi, declared))
+            .then(|| KmiCandidate {
                 payload_index,
                 kmi: kmi.clone(),
-                matches_release_hint: release_hint.as_ref() == Some(kmi),
+                matches_release_hint: release_hint.as_deref() == Some(family(kmi)),
             })
         })
         .collect();
@@ -105,7 +139,7 @@ pub fn resolve_with_modules(
     observed: &super::standard_modules::Observation,
 ) -> std::io::Result<KmiResolution> {
     let mut result = resolve(manifest, release)?;
-    let (hint, conflicting) = module_hints(
+    let (hint, conflicting, profile_generation) = module_hints(
         release,
         !observed.incomplete,
         observed.modules.iter().map(|m| {
@@ -118,7 +152,9 @@ pub fn resolve_with_modules(
     );
     result.conflicting_hints |= conflicting;
     if let Some(hint) = hint {
-        result.candidates.retain(|candidate| candidate.kmi == hint);
+        result.candidates.retain(|c| {
+            family(&c.kmi) == hint && compatible_generation(&c.kmi, profile_generation)
+        });
         result.module_hint = Some(hint);
     }
     Ok(result)
@@ -128,12 +164,13 @@ fn module_hints<'a>(
     release: &str,
     complete: bool,
     modules: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
-) -> (Option<String>, bool) {
+) -> (Option<String>, bool, Option<u32>) {
     use std::collections::BTreeSet;
     let (series, uname_hint, mut conflicting) = release_hints(release);
     let mut hints = BTreeSet::new();
     let mut names = BTreeSet::new();
     let mut hashes = BTreeSet::new();
+    let mut generations = BTreeSet::new();
     for (name, hash, vermagic) in modules {
         let Some(release) = vermagic.split_whitespace().next() else {
             continue;
@@ -146,6 +183,9 @@ fn module_hints<'a>(
         let Some(hint) = hint else {
             continue;
         };
+        if hint == ANDROID16_612 {
+            generations.insert(generation(release));
+        }
         hints.insert(hint);
         names.insert(name.replace('-', "_"));
         hashes.insert(hash);
@@ -154,16 +194,21 @@ fn module_hints<'a>(
         || hints
             .iter()
             .any(|hint| uname_hint.as_ref().is_some_and(|uname| uname != hint));
+    let all_numbered = !generations.remove(&None);
+    let number = generations.first().copied().flatten();
+    let declared = generation(release);
+    conflicting |= generations.len() > 1 || number.zip(declared).is_some_and(|(a, b)| a != b);
     let hint = if !conflicting && complete && names.len() >= 2 && hashes.len() >= 2 {
         hints.into_iter().next()
     } else {
         None
     };
-    (hint, conflicting)
+    let profile_generation = number.filter(|_| hint.is_some() && all_numbered);
+    (hint, conflicting, profile_generation)
 }
 
 pub(crate) fn corroborates_record(evidence: &vpnhide_core_rpc::NativeSelectionEvidence) -> bool {
-    let (hint, conflicting) = module_hints(
+    let (hint, conflicting, _) = module_hints(
         &evidence.kernel_release,
         evidence.inventory_complete,
         evidence
@@ -202,6 +247,30 @@ mod tests {
                 build_id: Some(vec![1, 2, 3, 4]),
             },
         }
+    }
+
+    #[test]
+    fn missing_generation_needs_corroboration_and_conflicting_live_evidence_vetoes_selection() {
+        use super::super::standard_modules::Observation;
+        let manifest = super::super::tests::manifest();
+        let kg7 = "6.12.97-android16-7-gabcdef";
+        let kg6 = "6.12.81-android16-6-gabcdef";
+        let mut obs = Observation {
+            modules: vec![bound("a", kg7, 'a'), bound("b", kg7, 'b')],
+            ..Default::default()
+        };
+        let resolve = |release, obs| resolve_with_modules(&manifest, release, obs).unwrap();
+        let matched = resolve("6.12.97-custom", &obs);
+        assert_eq!(matched.candidates.len(), 1);
+        assert_eq!(matched.candidates[0].kmi, ANDROID16_612_KG7);
+        obs.incomplete = true;
+        assert_eq!(resolve("6.12.97-custom", &obs).candidates.len(), 2);
+        assert!(resolve(kg6, &obs).conflicting_hints);
+        obs.incomplete = false;
+        obs.modules[1] = bound("b", "6.12.97-android16", 'b');
+        assert_eq!(resolve("6.12.97-custom", &obs).candidates.len(), 2);
+        obs.modules[1] = bound("b", kg6, 'b');
+        assert!(resolve(kg7, &obs).conflicting_hints);
     }
 
     #[test]

@@ -228,7 +228,7 @@ def find_runtime() -> tuple[str, bool]:
 
 
 def container_image(runtime: str, repo_root: Path, kmi: str) -> str:
-    if kmi != "android16-6.12":
+    if not kmi.startswith("android16-6.12"):
         return f"ghcr.io/ylarod/ddk-min:{kmi}-{DDK_IMAGE_TAG}"
 
     # CI loads the same Dockerfile via Buildx with a persistent layer cache.
@@ -236,8 +236,20 @@ def container_image(runtime: str, repo_root: Path, kmi: str) -> str:
         return prepared
     image = f"vpnhide-ddk:{kmi}"
     context = repo_root / ".github/docker/ddk-6.12"
+    # Only KG7 needs the pinned kernel source fetch. Kbuild itself runs
+    # offline for both profiles.
+    network = "default" if kmi == "android16-6.12-kg7" else "none"
     subprocess.run(
-        [runtime, "build", "--network=none", "--tag", image, str(context)],
+        [
+            runtime,
+            "build",
+            f"--network={network}",
+            "--build-arg",
+            f"KMI={kmi}",
+            "--tag",
+            image,
+            str(context),
+        ],
         check=True,
     )
     return image

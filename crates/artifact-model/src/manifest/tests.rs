@@ -5,7 +5,7 @@ fn invalid_metadata_and_duplicates_fail_closed() {
     let valid = manifest();
     let mut cases = Vec::new();
     let mut m = valid.clone();
-    m.schema = 2;
+    m.schema = MANIFEST_VERSION + 1;
     cases.push(m);
     let mut m = valid.clone();
     m.payloads.push(m.payloads[0].clone());
@@ -37,6 +37,21 @@ fn invalid_metadata_and_duplicates_fail_closed() {
     let json = serde_json::to_string(&manifest()).unwrap();
     assert!(Manifest::parse(json.replacen('{', "{\"unknown\":true,", 1).as_bytes()).is_err());
     assert!(Manifest::parse(json.replacen('{', "{\"schema\":1,", 1).as_bytes()).is_err());
+}
+#[test]
+fn old_and_new_complete_catalogs_are_distinct() {
+    let mut current = manifest();
+    current.require_complete().unwrap();
+    current.payloads.retain(
+        |p| !matches!(&p.implementation, PayloadKind::Kmod { kmi } if kmi == "android16-6.12-kg7"),
+    );
+    assert!(current.require_complete().is_err());
+    current.schema = 1;
+    current.require_complete().unwrap();
+    current.payloads[0].implementation = PayloadKind::Kmod {
+        kmi: "android16-6.12-kg7".into(),
+    };
+    assert!(current.validate().is_err());
 }
 #[test]
 fn bounded_total_and_empty_files() {

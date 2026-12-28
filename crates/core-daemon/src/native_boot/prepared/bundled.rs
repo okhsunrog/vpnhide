@@ -1181,7 +1181,7 @@ mod tests {
             })
             .collect();
         let manifest = Manifest {
-            schema: 1,
+            schema: crate::payloads::MANIFEST_VERSION,
             bundle_commit: "b".repeat(40),
             payloads,
         };

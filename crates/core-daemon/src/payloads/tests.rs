@@ -313,6 +313,53 @@ fn runtime_and_kmi_uncertainty_are_not_capabilities() {
 }
 
 #[test]
+fn android16_generation_excludes_only_incompatible_profiles() {
+    let mut d = device();
+    // A complete scan is not guaranteed on a phone with many live modules.
+    d.module_evidence.incomplete = true;
+    let mut catalog = manifest();
+    for (release, profile) in [
+        ("6.12.81-android16-6-gabcdef-4k", "android16-6.12"),
+        ("6.12.97-android16-7-gabcdef-4k", "android16-6.12-kg7"),
+        ("6.12.97-android16-6-custom", "android16-6.12"),
+    ] {
+        catalog.payloads.reverse();
+        d.kernel_release = release.into();
+        let report = assess(&catalog, &d, policy(), &support()).unwrap();
+        assert_eq!(report.decision, Decision::Select(B::Kmod));
+        let indices = &report.candidates[1].payload_indices;
+        assert_eq!(indices.len(), 1);
+        assert_eq!(
+            catalog.payloads[indices[0]].implementation,
+            PayloadKind::Kmod {
+                kmi: profile.into()
+            }
+        );
+    }
+    for release in ["6.12.38-android16-5-gabc", "6.12.99-android16-8"] {
+        d.kernel_release = release.into();
+        let report = assess(&catalog, &d, policy(), &support()).unwrap();
+        assert_eq!(
+            report.candidates[1].eligibility,
+            Err(Rejection::NoMatchingKmi)
+        );
+    }
+    for release in [
+        "6.12.97-custom",
+        "6.12.97-android16",
+        "6.12.97-android16-custom-7",
+        "6.12.97-android16-7a",
+    ] {
+        d.kernel_release = release.into();
+        let report = assess(&catalog, &d, policy(), &support()).unwrap();
+        assert_eq!(
+            report.candidates[1].eligibility,
+            Err(Rejection::AmbiguousKmi)
+        );
+    }
+}
+
+#[test]
 fn current_module_quorum_reaches_selection_without_relaxing_architecture_or_conflict_checks() {
     use super::standard_modules::{BoundModule, Observation};
     let mut d = device();

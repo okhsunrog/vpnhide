@@ -327,7 +327,7 @@ pub fn manifest() -> Manifest {
         payload(PayloadKind::Zygisk { abi: Abi::Arm32 }),
     ]);
     Manifest {
-        schema: 1,
+        schema: crate::manifest::MANIFEST_VERSION,
         bundle_commit: "b".repeat(40),
         payloads,
     }

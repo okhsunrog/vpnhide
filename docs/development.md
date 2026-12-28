@@ -131,8 +131,9 @@ uv run kmod/build.py --all                  # every supported GKI
 # → internal vpnhide-kmod-<kmi>.zip producer archives at the repo root
 ```
 
-The wrapper uses Docker or podman. The first `android16-6.12` build prepares
-a cached DDK with Android's stable symbol versions. See [DDK images](../kmod/BUILDING.md#ddk-images)
+The wrapper uses Docker or podman. Each 6.12 profile (`android16-6.12` or
+`android16-6.12-kg7`) prepares its own cached DDK on first use.
+See [DDK images](../kmod/BUILDING.md#ddk-images)
 for the pins and [local kernel builds](../kmod/BUILDING.md#local-build-with-kernel-source)
 for explicit overrides.
 One variant is useful for kernel engineering tests; complete Core assembly

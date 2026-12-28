@@ -21,18 +21,22 @@ Requires `docker` or `podman` and the pinned Rust toolchain for shared artifact 
 
 The six profiles through 6.6 use `genksyms` and the upstream
 `ghcr.io/ylarod/ddk-min` tag pinned by `DDK_IMAGE_TAG` in [build.py](build.py).
-For `android16-6.12` the wrapper builds [a derived image](../.github/docker/ddk-6.12/Dockerfile)
-from a digest-pinned base. Its first build compiles a kernel and modules.
+For the two 6.12 profiles the wrapper builds [derived images](../.github/docker/ddk-6.12/Dockerfile)
+from a digest-pinned base. The generation 7 image also fetches a pinned
+Android common kernel commit. Each first build compiles a kernel and modules.
 Docker caches that layer independently of VPN Hide sources. CI uses Buildx
 and passes the loaded image ID to the same wrapper. Each packaging run
 rebuilds the small external module so an old checkout cannot reuse stale CRCs.
 
-The 6.12 profile uses `CONFIG_GENDWARFKSYMS=y`. Following
+Both 6.12 profiles use `CONFIG_GENDWARFKSYMS=y`. Following
 [Android's kernel build](https://android.googlesource.com/kernel/build/+/72896261a1612d43fc2fa4c7788fd3ecddbed8d3/_setup_env.sh#127),
 set `KBUILD_GENDWARFKSYMS_STABLE=1` **when compiling the kernel that produces
 `Module.symvers`**. Setting it only for the external module leaves the old
-import versions in place. The production profile targets KMI generation 6
-with 4 KiB pages. An explicit `--kdir` uses the supplied tree as prepared.
+import versions in place. The C-only DDK must preserve Android's
+`CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y` even without the Rust Kconfig
+selection that normally enables it. Matching CRCs alone cannot prevent
+a CFI fault during initialization. An explicit `--kdir` uses the supplied
+tree as prepared.
 
 When updating a pin, compare the packaged ELF's version records with the
 corresponding Google GKI build and exercise the actual module in Linux QEMU.
@@ -78,7 +82,14 @@ The `android14` component identifies the kernel generation, independently of the
 | `5.15.xxx-android14-...` | android14-5.15 |
 | `6.1.xxx-android14-...` | android14-6.1 |
 | `6.6.xxx-android15-...` | android15-6.6 |
-| `6.12.xxx-android16-...` | android16-6.12 |
+| `6.12.xxx-android16-6-...` | android16-6.12 |
+| `6.12.xxx-android16-7-...` | android16-6.12-kg7 |
+
+Both 6.12 profiles target 4 KiB pages. An explicit generation excludes
+incompatible profiles. Without it, Core needs matching evidence from at
+least two distinct live modules in a complete inventory. Conflicting
+evidence blocks the choice even if the scan was incomplete. Neither the
+patch level nor catalog order selects a generation.
 
 ## Local build with kernel source
 

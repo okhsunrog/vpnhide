@@ -59,9 +59,10 @@ Kernel kretprobes modify kernel function behavior, not userspace code. The targe
 
 ## GKI compatibility
 
-CI builds the same C source against seven kernel profiles from
-`android12-5.10` through `android16-6.12`. The exact KMI generation,
-kernel page size and available exports can differ within a profile.
+CI builds the same C source for seven kernel families from
+`android12-5.10` through `android16-6.12`. The latter has separate
+4 KiB builds for KMI generations 6 and 7. The kernel page size and
+available exports still matter within a family.
 See the [GKI loader tests](../docs/archive/2026-12-28-gki-ddk.md).
 
 For old/non-GKI kernels or devices where the `.ko` cannot load, see the

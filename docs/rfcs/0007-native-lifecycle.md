@@ -62,6 +62,26 @@ establish a real compatibility difference but do not measure demand.
 Keep 16 KiB alignment for userspace binaries. Record the system page size
 in [state exports](../debug-bundle.md) independently of Core availability.
 
+## 28 December 2026 · experimental 6.12 generation selection
+
+The 1.3.1 release had one `android16-6.12` payload. In this experiment a
+single Core ZIP includes the existing generation 6 path and a new
+`android16-6.12-kg7` profile for generation 7. The [loader trials](../archive/2026-12-28-gki-ddk.md#android-16-kmi-generation-7)
+explain why one binary cannot serve both. The SHA and version checks for
+the chosen file stay in force. The CFI configuration must match the DDK
+before either 6.12 profile is eligible.
+
+An explicit generation in the Android 16 kernel release excludes other
+generations within that family. A contrary live module vetoes selection.
+Without a generation, require the existing complete, distinct live module
+quorum to agree on one. Neither patch level nor list order breaks a tie.
+The previous rules for 5.10 and 5.15 remain in effect.
+
+Manifest schema 2 requires all eight profiles. Schema 1 remains readable
+with exactly the seven original profiles in a complete bundle. A reader
+that only understands schema 1 cannot stage a schema 2 target. Verify a
+root-manager upgrade and recovery on a device before adopting this layout.
+
 ## Zygisk user contract
 
 One public Core ZIP, no independent activator or user-managed second policy.

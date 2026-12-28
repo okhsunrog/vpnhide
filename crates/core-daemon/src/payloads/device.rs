@@ -7,30 +7,29 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use super::Abi;
+use super::kmi::{LinuxSeries, series};
 use super::selection::{Capabilities, Ownership, Runtime};
 use crate::native_boot::{KernelFact, KpmFact, NativeEnv, ScanFacts};
 use vpnhide_core_rpc::NativeBackend;
 
 fn option(config: &str, name: &str) -> Option<bool> {
-    let values: Vec<_> = config
-        .lines()
-        .filter_map(|line| {
-            if line == format!("{name}=y") {
-                Some(true)
-            } else if line == format!("# {name} is not set") || line == format!("{name}=n") {
-                Some(false)
-            } else {
-                None
-            }
-        })
-        .collect();
-    match values.as_slice() {
-        [value] => Some(*value),
-        _ => None,
-    }
+    let yes = format!("{name}=y");
+    let no = format!("{name}=n");
+    let unset = format!("# {name} is not set");
+    let mut values = config.lines().filter_map(|line| {
+        if line == yes {
+            Some(true)
+        } else if line == unset || line == no {
+            Some(false)
+        } else {
+            None
+        }
+    });
+    let value = values.next()?;
+    values.next().is_none().then_some(value)
 }
 
-pub fn module_loading(config: Option<&str>, disabled: Option<&str>) -> Runtime {
+fn module_loading(release: &str, config: Option<&str>, disabled: Option<&str>) -> Runtime {
     if disabled.map(str::trim) == Some("1") {
         return Runtime::Unsupported;
     }
@@ -41,20 +40,28 @@ pub fn module_loading(config: Option<&str>, disabled: Option<&str>) -> Runtime {
         return Runtime::Unsupported;
     }
     let required = ["CONFIG_MODULES", "CONFIG_KPROBES", "CONFIG_KRETPROBES"];
-    if required
-        .iter()
-        .any(|name| option(config, name) == Some(false))
-    {
-        return Runtime::Unsupported;
+    // Both 6.12 profiles use Android's normalized CFI. A mismatch can panic
+    // at init_module before any driver code runs, even with matching CRCs.
+    let cfi: &[&str] = match series(release) {
+        Some(LinuxSeries {
+            major: 6,
+            minor: 12,
+        }) => &["CONFIG_CFI_CLANG", "CONFIG_CFI_ICALL_NORMALIZE_INTEGERS"],
+        _ => &[],
+    };
+    let mut unknown = disabled.map(str::trim) != Some("0");
+    for key in required.iter().chain(cfi) {
+        match option(config, key) {
+            Some(false) => return Runtime::Unsupported,
+            None => unknown = true,
+            Some(true) => {}
+        }
     }
-    if disabled.map(str::trim) != Some("0")
-        || required
-            .iter()
-            .any(|name| option(config, name) != Some(true))
-    {
-        return Runtime::Unknown;
+    if unknown {
+        Runtime::Unknown
+    } else {
+        Runtime::Ready
     }
-    Runtime::Ready
 }
 
 fn bounded_text(path: &Path, limit: u64) -> Option<String> {
@@ -205,6 +212,7 @@ pub fn observe(env: &NativeEnv, facts: &ScanFacts) -> Capabilities {
         } else {
             Abi::Arm32
         },
+        module_loading: module_loading(&uname.release, config.as_deref(), disabled.as_deref()),
         kernel_release: uname.release,
         kernel_machine: uname.machine,
         module_evidence: super::standard_modules::observe(),
@@ -213,7 +221,6 @@ pub fn observe(env: &NativeEnv, facts: &ScanFacts) -> Capabilities {
         } else {
             Runtime::Absent
         },
-        module_loading: module_loading(config.as_deref(), disabled.as_deref()),
         kpm,
         zygisk: zygisk_loader(Path::new("/proc")),
         needs_arm32_zygisk: needs_arm32_zygisk(
@@ -368,31 +375,54 @@ mod tests {
     }
 
     #[test]
-    fn required_kernel_configuration_is_not_inferred_from_missing_evidence() {
-        let config = "CONFIG_MODULES=y\nCONFIG_KPROBES=y\nCONFIG_KRETPROBES=y\n";
-        assert_eq!(module_loading(Some(config), Some("0\n")), Runtime::Ready);
-        assert_eq!(module_loading(None, Some("0")), Runtime::Unknown);
-        assert_eq!(module_loading(Some(config), None), Runtime::Unknown);
+    fn normalized_cfi_is_required_for_both_612_profiles() {
+        let common =
+            "CONFIG_MODULES=y\nCONFIG_KPROBES=y\nCONFIG_KRETPROBES=y\nCONFIG_CFI_CLANG=y\n";
+        for release in ["6.12.92-android16-6-gabc", "6.12.97-android16-7-gabc"] {
+            let check =
+                |extra: &str| module_loading(release, Some(&format!("{common}{extra}")), Some("0"));
+            assert_eq!(
+                check("CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y"),
+                Runtime::Ready
+            );
+            assert_eq!(
+                check("# CONFIG_CFI_ICALL_NORMALIZE_INTEGERS is not set"),
+                Runtime::Unsupported
+            );
+            assert_eq!(check(""), Runtime::Unknown);
+        }
         assert_eq!(
-            module_loading(Some(config), Some("1")),
-            Runtime::Unsupported
+            module_loading("6.6.143-android15-8", Some(common), Some("0")),
+            Runtime::Ready
         );
+    }
+
+    #[test]
+    fn required_kernel_configuration_is_not_inferred_from_missing_evidence() {
+        let check = |config: Option<&str>, disabled: Option<&str>| {
+            module_loading("6.1.157-android14", config, disabled)
+        };
+        let config = "CONFIG_MODULES=y\nCONFIG_KPROBES=y\nCONFIG_KRETPROBES=y\n";
+        assert_eq!(check(Some(config), Some("0\n")), Runtime::Ready);
+        assert_eq!(check(None, Some("0")), Runtime::Unknown);
+        assert_eq!(check(Some(config), None), Runtime::Unknown);
+        assert_eq!(check(Some(config), Some("1")), Runtime::Unsupported);
         assert_eq!(
-            module_loading(
+            check(
                 Some(&format!("{config}CONFIG_MODULE_SIG_FORCE=y\n")),
                 Some("0")
             ),
             Runtime::Unsupported
         );
         assert_eq!(
-            module_loading(
+            check(
                 Some(&config.replace("CONFIG_KRETPROBES=y", "# CONFIG_KRETPROBES is not set")),
                 Some("0")
             ),
             Runtime::Unsupported
         );
         assert_eq!(
-            module_loading(Some(&format!("{config}CONFIG_KPROBES=y\n")), Some("0")),
+            check(Some(&format!("{config}CONFIG_KPROBES=y\n")), Some("0")),
             Runtime::Unknown
         );
     }

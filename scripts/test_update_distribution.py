@@ -21,18 +21,31 @@ def load(relative: str):
 
 
 class UpdateDistributionTests(unittest.TestCase):
-    def test_only_dwarf_profile_uses_derived_ddk_locally_and_in_ci(self):
+    def test_dwarf_profiles_use_separate_derived_images_locally_and_in_ci(self):
         module = load("kmod/build.py")
         with (
             patch.dict(os.environ, {"VPNHIDE_DDK_6_12_IMAGE": ""}),
             patch.object(module.subprocess, "run") as run,
         ):
-            local = module.container_image("docker", REPO, "android16-6.12")
             context = REPO / ".github/docker/ddk-6.12"
             self.assertTrue((context / "Dockerfile").is_file())
-            run.assert_called_once_with(
-                ["docker", "build", "--network=none", "--tag", local, str(context)], check=True
-            )
+            for kmi, network in (("android16-6.12", "none"), ("android16-6.12-kg7", "default")):
+                local = module.container_image("docker", REPO, kmi)
+                self.assertEqual(local, f"vpnhide-ddk:{kmi}")
+                run.assert_called_once_with(
+                    [
+                        "docker",
+                        "build",
+                        f"--network={network}",
+                        "--build-arg",
+                        f"KMI={kmi}",
+                        "--tag",
+                        local,
+                        str(context),
+                    ],
+                    check=True,
+                )
+                run.reset_mock()
             os.environ["VPNHIDE_DDK_6_12_IMAGE"] = "prepared-by-buildx"
             self.assertEqual(
                 module.container_image("docker", REPO, "android16-6.12"), "prepared-by-buildx"
@@ -41,7 +54,7 @@ class UpdateDistributionTests(unittest.TestCase):
                 module.container_image("docker", REPO, "android15-6.6"),
                 f"ghcr.io/ylarod/ddk-min:android15-6.6-{module.DDK_IMAGE_TAG}",
             )
-            run.assert_called_once()
+            run.assert_not_called()
 
     def test_internal_backend_producers_remove_retired_update_feeds(self):
         for relative in ("kmod/build.py", "kmod/kpm/build.py", "zygisk/build.py"):
