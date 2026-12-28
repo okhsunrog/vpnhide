@@ -601,7 +601,6 @@
     <string name="autonomous_retry_rejected">A new check could not start yet</string>
     <string name="autonomous_verified">Verified</string>
     <string name="autonomous_all_verified">All protection checks verified</string>
-    <string name="autonomous_kernel_verified">Kernel filter verified</string>
     <string name="autonomous_reason_no_evidence">Evidence unavailable</string>
     <string name="autonomous_reason_invalid">Invalid test setup</string>
     <string name="autonomous_reason_missing_positive">Expected test data was not observed</string>

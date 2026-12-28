@@ -69,6 +69,7 @@ pub fn measure(
             &vpn_cleanup,
         ],
         NativeTwinControl {
+            collector: vpnhide_diagnostic_model::NativeCollector::CoreWorker,
             spec: &twin.spec,
             root_start: &twin.root_start,
             protected: &observations.twin,
@@ -101,7 +102,10 @@ fn verify_routes(
         .as_ref()
         .ok_or("route worker sample missing")?;
     let count = RouteCheck::required().len() + RouteCheck::rules().count();
-    let outcome = routes.finish(worker);
+    let outcome = routes.finish(
+        worker,
+        vpnhide_diagnostic_model::NativeCollector::CoreWorker,
+    );
     println!(
         "NATIVE_TWIN_ROUTES={}",
         serde_json::to_string(&outcome.result)?

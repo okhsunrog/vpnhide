@@ -240,7 +240,7 @@ fn denial_is_paired_and_cannot_replace_visible_rows_or_missing_root_controls() {
     let evaluated = evaluate_paired_native_fixture(&spec(), controls, Some(&raw)).proc_interfaces;
     assert_eq!(evaluated.access_denials.len(), 4);
     assert!(evaluated.access_denials.iter().all(|denial| {
-        denial.raw.stage == ProcReadStage::Open && denial.protected.stage == ProcReadStage::Read
+        denial.control.stage == ProcReadStage::Open && denial.protected.stage == ProcReadStage::Read
     }));
     assert!(evaluated.proven.is_empty() && evaluated.leaked.is_empty());
     assert!(evaluated.controls.is_empty());

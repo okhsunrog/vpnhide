@@ -55,6 +55,7 @@ fn android_collector_reports_both_real_interfaces_and_a_visible_signal() -> io::
         &vpn.spec,
         [&vpn.negative, &vpn.root_start, probe, &vpn_end, &vpn_gone],
         NativeTwinControl {
+            collector: NativeCollector::AndroidWorker,
             spec: &twin.spec,
             root_start: &twin.root_start,
             protected: control,

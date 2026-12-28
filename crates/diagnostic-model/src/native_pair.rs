@@ -9,6 +9,7 @@ pub struct PairedNativeResult {
     pub addresses: ScopedAddressResult,
     pub binding: ScopedBindResult,
     pub bind_request_denied: bool,
+    pub link_request_denial: Option<LinkRequestDenial>,
     pub proc_interfaces: ScopedProcInterfaceResult,
 }
 
@@ -23,7 +24,7 @@ pub fn evaluate_root_native_fixture(
 pub(super) fn evaluate_with_controls(
     spec: &NativeFixtureSpec,
     samples: [&NativeMeasurement; 5],
-    app_raw: Option<&NativeMeasurement>,
+    app_control: Option<&NativeMeasurement>,
     bind_denial: bool,
 ) -> PairedNativeResult {
     let [negative, root_start, worker, root_end, cleanup] = samples;
@@ -31,7 +32,8 @@ pub(super) fn evaluate_with_controls(
     PairedNativeResult {
         native: evaluate_native_fixture(spec, negative, root_start, worker, root_end, cleanup),
         addresses: evaluate_native_address_fixture(spec, samples),
-        proc_interfaces: evaluate_native_proc_interface_controls(spec, samples, app_raw),
+        proc_interfaces: evaluate_native_proc_interface_controls(spec, samples, app_control),
+        link_request_denial: evaluate_link_request_denial(spec, samples, app_control),
         sys_interfaces: evaluate_sys_interface_fixture(
             spec,
             samples.map(|m| m.sys_interfaces.as_ref()),
@@ -108,6 +110,7 @@ pub fn evaluate_paired_native_fixture(
         mut filesystem,
         mut binding,
         bind_request_denied,
+        link_request_denial,
     } = evaluate_root_native_fixture(spec, samples, app_raw);
     let native = qualify_native_control(native, spec, raw);
     let app_addresses = evaluate_native_address_fixture(spec, app_samples);
@@ -165,6 +168,7 @@ pub fn evaluate_paired_native_fixture(
         addresses,
         binding,
         bind_request_denied,
+        link_request_denial,
         proc_interfaces,
     }
 }

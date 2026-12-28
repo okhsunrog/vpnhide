@@ -49,7 +49,10 @@ pub fn verify_measurements(protected: bool) -> Result<(), Box<dyn std::error::Er
     }
     let worker: RouteMeasurement = serde_json::from_slice(&output.stdout)?;
     println!("ROUTE_WORKER={}", serde_json::to_string(&worker)?);
-    let completion = fixture.finish(&worker);
+    let completion = fixture.finish(
+        &worker,
+        vpnhide_diagnostic_model::NativeCollector::CoreWorker,
+    );
     println!("ROUTE_ROOT_END={}", serde_json::to_string(&completion.end)?);
     println!(
         "ROUTE_CLEANUP={}",

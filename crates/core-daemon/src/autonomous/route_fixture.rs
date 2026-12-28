@@ -343,7 +343,11 @@ impl RouteFixture {
     pub fn close_for_oracle(mut self) -> RouteCleanup {
         self.measure_cleanup()
     }
-    pub fn finish(mut self, worker: &RouteMeasurement) -> RouteCompletion {
+    pub fn finish(
+        mut self,
+        worker: &RouteMeasurement,
+        collector: vpnhide_diagnostic_model::NativeCollector,
+    ) -> RouteCompletion {
         let RouteCleanup {
             end,
             cleanup,
@@ -361,6 +365,7 @@ impl RouteFixture {
             &self.spec,
             measurements,
             interfaces_clean,
+            collector,
         );
         RouteCompletion {
             end,

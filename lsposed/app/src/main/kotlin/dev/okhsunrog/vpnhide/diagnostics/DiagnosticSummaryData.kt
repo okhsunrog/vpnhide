@@ -5,7 +5,6 @@ import dev.okhsunrog.vpnhide.R
 import uniffi.vpnhide_core_ffi.CoreCheckAssessment
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
-import uniffi.vpnhide_core_ffi.CoreRequiredCheck
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 
 /** Presentation counts only. Core owns applicability and the verdict. */
@@ -32,11 +31,7 @@ internal fun CoreCheckAssessment.statusLabel(): Int =
         }
 
         CoreCheckOutcome.Proven -> {
-            when {
-                !androidAccessDenied -> R.string.autonomous_verified
-                check == CoreRequiredCheck.BIND_TO_DEVICE -> R.string.autonomous_blocked_by_android
-                else -> R.string.autonomous_kernel_verified
-            }
+            if (androidAccessDenied) R.string.autonomous_blocked_by_android else R.string.autonomous_verified
         }
 
         is CoreCheckOutcome.Unverified -> {

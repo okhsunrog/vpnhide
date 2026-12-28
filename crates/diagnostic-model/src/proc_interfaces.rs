@@ -79,7 +79,8 @@ impl ProcInterfaceMeasurement {
 #[serde(deny_unknown_fields)]
 pub struct ProcInterfaceAccessDenial {
     pub check: ProcInterfaceCheck,
-    pub raw: ProcReadDenial,
+    #[serde(rename = "raw")]
+    pub control: ProcReadDenial,
     pub protected: ProcReadDenial,
 }
 
@@ -120,7 +121,7 @@ fn controlled<T>(
     result: &mut ScopedProcInterfaceResult,
     check: ProcInterfaceCheck,
     samples: [Option<&Sample<T>>; 5],
-    raw: Option<&Sample<T>>,
+    control: Option<&Sample<T>>,
     has_fixture: impl Fn(&T) -> bool,
     positive: impl Fn(&T) -> bool,
     ordinary: impl Fn(&T) -> bool,
@@ -134,7 +135,7 @@ fn controlled<T>(
     let [n, s, w, e, c] = samples.map(|sample| sample.and_then(Sample::value));
     let absent = |sample: &T| !has_fixture(sample) && ordinary(sample);
     let present = |sample: &T| positive(sample) && ordinary(sample);
-    if let (Some(raw), Some(protected)) = (denial(raw), denial(samples[2]))
+    if let (Some(control), Some(protected)) = (denial(control), denial(samples[2]))
         && n.is_some_and(absent)
         && s.is_some_and(present)
         && e.is_some_and(present)
@@ -142,7 +143,7 @@ fn controlled<T>(
     {
         result.access_denials.push(ProcInterfaceAccessDenial {
             check,
-            raw,
+            control,
             protected,
         });
         return;
@@ -195,7 +196,7 @@ pub fn evaluate_proc_interface_fixture(
 fn evaluate_proc_interface_controls(
     spec: &NativeFixtureSpec,
     samples: [&ProcInterfaceMeasurement; 5],
-    app_raw: Option<&ProcInterfaceMeasurement>,
+    app_control: Option<&ProcInterfaceMeasurement>,
 ) -> ScopedProcInterfaceResult {
     let mut result = ScopedProcInterfaceResult::default();
     if !spec.valid() || samples[..3].iter().any(|m| !m.bounded()) {
@@ -209,7 +210,7 @@ fn evaluate_proc_interface_controls(
     for actor in NativeReadActor::ALL {
         let measurements =
             samples.map(|m| m.and_then(|m| m.actors.iter().find(|a| a.actor == actor)));
-        let raw = app_raw
+        let control = app_control
             .filter(|value| value.bounded())
             .and_then(|value| value.actors.iter().find(|value| value.actor == actor));
         let has_name = |entries: &Vec<String>| entries.contains(&spec.interface.name);
@@ -220,7 +221,7 @@ fn evaluate_proc_interface_controls(
                 surface: ProcInterfaceSurface::DeviceStats,
             },
             measurements.map(|m| m.map(|m| &m.devices)),
-            raw.map(|m| &m.devices),
+            control.map(|m| &m.devices),
             has_name,
             has_name,
             |v| v.iter().any(|n| n == "lo"),
@@ -240,7 +241,7 @@ fn evaluate_proc_interface_controls(
                 surface: ProcInterfaceSurface::Ipv6Addresses,
             },
             measurements.map(|m| m.map(|m| &m.ipv6)),
-            raw.map(|m| &m.ipv6),
+            control.map(|m| &m.ipv6),
             marker,
             |v| {
                 v.iter().any(|a| {
@@ -272,7 +273,7 @@ pub fn evaluate_native_proc_interface_fixture(
 pub(crate) fn evaluate_native_proc_interface_controls(
     spec: &NativeFixtureSpec,
     samples: [&crate::NativeMeasurement; 5],
-    app_raw: Option<&crate::NativeMeasurement>,
+    app_control: Option<&crate::NativeMeasurement>,
 ) -> ScopedProcInterfaceResult {
     let [Some(n), Some(s), Some(w), e, c] = samples.map(|m| m.proc_interfaces.as_ref()) else {
         return ScopedProcInterfaceResult {
@@ -290,6 +291,6 @@ pub(crate) fn evaluate_native_proc_interface_controls(
             e.unwrap_or(&unavailable),
             c.unwrap_or(&unavailable),
         ],
-        app_raw.and_then(|m| m.proc_interfaces.as_ref()),
+        app_control.and_then(|m| m.proc_interfaces.as_ref()),
     )
 }

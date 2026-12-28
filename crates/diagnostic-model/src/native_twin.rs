@@ -3,6 +3,7 @@ use super::native_pair::{PairedNativeResult, evaluate_with_controls};
 use super::*;
 
 pub struct NativeTwinControl<'a> {
+    pub collector: NativeCollector,
     pub spec: &'a NativeFixtureSpec,
     pub root_start: &'a NativeMeasurement,
     pub protected: &'a NativeMeasurement,
@@ -44,7 +45,12 @@ pub fn evaluate_twin_native_fixture(
                 })
             })
         });
-    let mut result = evaluate_with_controls(spec, samples, None, bind_denial);
+    // GETLINK and /proc/net interface reads cover the whole namespace.
+    // The second read in the actual app is an independent denial control.
+    // A Core child can have different SELinux access and cannot substitute.
+    let app_control =
+        (qualified && twin.collector == NativeCollector::AndroidWorker).then_some(twin.protected);
+    let mut result = evaluate_with_controls(spec, samples, app_control, bind_denial);
     let kept = |predicate: &dyn Fn(&NativeMeasurement) -> bool| {
         qualified && observations.iter().all(|sample| predicate(sample))
     };
@@ -191,11 +197,12 @@ mod tests {
         }
         let mut twin_worker = twin_root.clone();
         twin_worker.links = negative.links.clone();
-        let compare = |worker, twin_worker| {
+        let evaluate = |collector, worker, twin_worker| {
             evaluate_twin_native_fixture(
                 &vpn,
                 [&negative, &root, worker, &root, &negative],
                 NativeTwinControl {
+                    collector,
                     spec: &twin,
                     root_start: &twin_root,
                     protected: twin_worker,
@@ -203,8 +210,9 @@ mod tests {
                     cleanup: &negative,
                 },
             )
-            .native
         };
+        let compare =
+            |worker, twin_worker| evaluate(NativeCollector::CoreWorker, worker, twin_worker).native;
         assert!(
             matches!(compare(&negative, &twin_root), ScopedNativeResult::Proven { checks } if checks.len() == 4)
         );
@@ -213,6 +221,26 @@ mod tests {
         );
         assert!(
             matches!(compare(&root, &negative), ScopedNativeResult::Leaked { checks, .. } if checks.len() == 4)
+        );
+        let mut denied = negative.clone();
+        denied.links = Sample::Error(ProbeError::GetlinkSendDenied(13));
+        for (collector, expected) in [
+            (NativeCollector::AndroidWorker, true),
+            (NativeCollector::CoreWorker, false),
+        ] {
+            assert_eq!(
+                evaluate(collector, &denied, &denied)
+                    .link_request_denial
+                    .is_some(),
+                expected
+            );
+        }
+        let mut ambiguous = denied.clone();
+        ambiguous.links = Sample::Error(ProbeError::Errno(13));
+        assert!(
+            evaluate(NativeCollector::AndroidWorker, &denied, &ambiguous)
+                .link_request_denial
+                .is_none()
         );
     }
 }

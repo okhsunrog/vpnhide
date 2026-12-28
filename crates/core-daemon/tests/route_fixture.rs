@@ -50,7 +50,10 @@ fn production_route_fixture_coexists_with_native_fixture_and_reclaims_both() -> 
 
     // The isolated host has no filtering provider, so visible fixture routes
     // qualify as leaks. This is a host fixture.
-    let completion = routes.finish(worker.routes.as_ref().unwrap());
+    let completion = routes.finish(
+        worker.routes.as_ref().unwrap(),
+        vpnhide_diagnostic_model::NativeCollector::CoreWorker,
+    );
     assert!(completion.interfaces_clean);
     assert_eq!(completion.result.leaked, RouteCheck::required());
     assert!(completion.result.proven.is_empty());
@@ -150,7 +153,10 @@ fn policy_rules_share_the_route_report_and_recover_after_descriptor_loss() -> io
             .leaked
             .contains(&check)
     );
-    let result = fixture.finish(native.routes.as_ref().unwrap());
+    let result = fixture.finish(
+        native.routes.as_ref().unwrap(),
+        vpnhide_diagnostic_model::NativeCollector::CoreWorker,
+    );
     assert!(result.interfaces_clean && result.rules_clean);
     assert!(RouteCheck::rules().all(|check| result.result.leaked.contains(&check)));
     assert_eq!(vpnhide_checks::rule::observe(), before);

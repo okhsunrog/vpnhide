@@ -1,6 +1,6 @@
 //! Literal route observations and evaluation with owned positive, ordinary and
 //! cleanup controls.
-use crate::{NativeReadActor, ObservedRule, ProbeError, ProcReadDenial, RuleRole};
+use crate::{NativeCollector, NativeReadActor, ObservedRule, ProbeError, ProcReadDenial, RuleRole};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -363,7 +363,8 @@ impl RouteFixtureSpec {
 #[serde(deny_unknown_fields)]
 pub struct ProcRouteAccessDenial {
     pub check: RouteCheck,
-    pub raw: ProcReadDenial,
+    #[serde(rename = "raw")]
+    pub control: ProcReadDenial,
     pub protected: ProcReadDenial,
 }
 
@@ -442,8 +443,21 @@ pub fn evaluate_route_fixture(
     spec: &RouteFixtureSpec,
     measurements: [Option<&RouteMeasurement>; 5],
     interfaces_clean: bool,
+    collector: NativeCollector,
 ) -> ScopedRouteResult {
-    evaluate_route_controls(spec, measurements, None, interfaces_clean)
+    // Each proc file is opened independently through both readers. A direct
+    // call outside Zygisk's filtering scope can corroborate an OS denial.
+    let control = |check: RouteCheck| {
+        if collector != NativeCollector::AndroidWorker || !check.surface.proc_route() {
+            return None;
+        }
+        let actor = match check.actor {
+            NativeReadActor::Libc => NativeReadActor::Syscall,
+            NativeReadActor::Syscall => NativeReadActor::Libc,
+        };
+        permission_denial(observation(measurements[2], RouteCheck { actor, ..check }))
+    };
+    evaluate_route_controls(spec, measurements, control, interfaces_clean)
 }
 
 fn permission_denial(value: Option<&RouteObservation>) -> Option<ProcReadDenial> {
@@ -458,7 +472,7 @@ fn permission_denial(value: Option<&RouteObservation>) -> Option<ProcReadDenial>
 fn evaluate_route_controls(
     spec: &RouteFixtureSpec,
     measurements: [Option<&RouteMeasurement>; 5],
-    app_raw: Option<&RouteMeasurement>,
+    denial_control: impl Fn(RouteCheck) -> Option<ProcReadDenial>,
     interfaces_clean: bool,
 ) -> ScopedRouteResult {
     use crate::ControlFailure::*;
@@ -491,12 +505,12 @@ fn evaluate_route_controls(
         let cleaned = interfaces_clean && cleanup.is_some_and(absent);
         if end_ok
             && cleaned
-            && let Some(raw) = permission_denial(observation(app_raw, check))
+            && let Some(control) = denial_control(check)
             && let Some(protected) = permission_denial(worker)
         {
             result.access_denials.push(ProcRouteAccessDenial {
                 check,
-                raw,
+                control,
                 protected,
             });
             continue;
@@ -539,7 +553,12 @@ pub fn evaluate_paired_route_fixture(
     raw: Option<&RouteMeasurement>,
     interfaces_clean: bool,
 ) -> ScopedRouteResult {
-    let mut result = evaluate_route_controls(spec, measurements, raw, interfaces_clean);
+    let mut result = evaluate_route_controls(
+        spec,
+        measurements,
+        |check| permission_denial(observation(raw, check)),
+        interfaces_clean,
+    );
     let qualified: Vec<_> = spec
         .checks()
         .filter(|check| observation(raw, *check).is_some_and(|v| paired_positive(spec, v)))
@@ -669,7 +688,15 @@ mod fixture_tests {
             held.controls()
                 .contains(&crate::ControlFailure::CleanupUnconfirmed)
         );
-        assert!(!evaluate_route_fixture(&spec(), [Some(&negative); 5], true).complete());
+        assert!(
+            !evaluate_route_fixture(
+                &spec(),
+                [Some(&negative); 5],
+                true,
+                NativeCollector::CoreWorker
+            )
+            .complete()
+        );
     }
     #[test]
     fn qualified_worker_leaks_survive_partial_read_and_unavailable_end_cleanup() {
@@ -757,11 +784,19 @@ mod fixture_tests {
         ];
         let result = evaluate_paired_route_fixture(&spec(), samples, Some(&raw), true);
         assert_eq!(result.access_denials.len(), 4);
+        for (collector, clean, count) in [
+            (NativeCollector::AndroidWorker, true, 4),
+            (NativeCollector::CoreWorker, true, 0),
+            (NativeCollector::AndroidWorker, false, 0),
+        ] {
+            let actual = evaluate_route_fixture(&spec(), samples, clean, collector);
+            assert_eq!(actual.access_denials.len(), count);
+        }
         assert!(
             result
                 .access_denials
                 .iter()
-                .all(|v| v.raw.stage == Open && v.protected.stage == Read)
+                .all(|v| v.control.stage == Open && v.protected.stage == Read)
         );
         assert_eq!(result.proven.len(), 4);
         assert!(result.leaked.is_empty() && result.controls().is_empty());
@@ -775,7 +810,7 @@ mod fixture_tests {
                 .access_denials
                 .is_empty()
         );
-        let mut late_error = protected;
+        let mut late_error = protected.clone();
         let leaking = late_error
             .observations
             .iter_mut()
@@ -786,6 +821,11 @@ mod fixture_tests {
             .routes
             .clone();
         let leaking_check = leaking.check;
+        let mut partial = samples;
+        partial[2] = Some(&late_error);
+        let app = evaluate_route_fixture(&spec(), partial, true, NativeCollector::AndroidWorker);
+        assert_eq!(app.access_denials.len(), 2);
+        assert_eq!(app.leaked, vec![leaking_check]);
         let result = evaluate_paired_route_fixture(
             &spec(),
             [
@@ -815,6 +855,7 @@ mod fixture_tests {
                 Some(&negative),
             ],
             true,
+            NativeCollector::CoreWorker,
         );
         assert!(result.leaked.is_empty());
         assert!(result.proven.is_empty());
@@ -851,6 +892,7 @@ mod fixture_tests {
             &spec(),
             [Some(&negative), Some(&start), Some(&projected), None, None],
             false,
+            NativeCollector::CoreWorker,
         );
         assert_eq!(result.leaked.len(), 8);
         assert!(result.proven.is_empty());

@@ -2,11 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{NativeFixtureSpec, NativeMeasurement, ProbeError, Sample};
 
-/// The app's request was denied both with the filter bypassed and with it active.
+/// Both app reads received a permission denial at the GETLINK send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkRequestDenial {
-    pub raw_errno: i32,
+    #[serde(rename = "raw_errno")]
+    pub control_errno: i32,
     pub protected_errno: i32,
 }
 
@@ -22,14 +23,14 @@ fn send_denial(observation: &NativeMeasurement) -> Option<i32> {
 pub fn evaluate_link_request_denial(
     spec: &NativeFixtureSpec,
     samples: [&NativeMeasurement; 5],
-    app_raw: Option<&NativeMeasurement>,
+    app_control: Option<&NativeMeasurement>,
 ) -> Option<LinkRequestDenial> {
     let [negative, root_start, protected, root_end, cleanup] = samples;
-    let app_raw = app_raw?;
+    let app_control = app_control?;
     if !spec.valid()
         || !samples
             .into_iter()
-            .chain([app_raw])
+            .chain([app_control])
             .all(NativeMeasurement::bounded)
     {
         return None;
@@ -56,7 +57,7 @@ pub fn evaluate_link_request_denial(
         return None;
     }
     Some(LinkRequestDenial {
-        raw_errno: send_denial(app_raw)?,
+        control_errno: send_denial(app_control)?,
         protected_errno: send_denial(protected)?,
     })
 }
@@ -102,7 +103,7 @@ mod tests {
         assert_eq!(
             evaluate(&denied, Some(&denied), &present, &negative),
             Some(LinkRequestDenial {
-                raw_errno: 13,
+                control_errno: 13,
                 protected_errno: 13,
             })
         );

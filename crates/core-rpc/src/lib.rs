@@ -887,7 +887,7 @@ mod tests {
                     android_twin: None,
                     bind_request_denied: false,
                     link_request_denial: Some(vpnhide_diagnostic_model::LinkRequestDenial {
-                        raw_errno: 13,
+                        control_errno: 13,
                         protected_errno: 13,
                     }),
                     ports: Some(vpnhide_diagnostic_model::ScopedPortsResult {

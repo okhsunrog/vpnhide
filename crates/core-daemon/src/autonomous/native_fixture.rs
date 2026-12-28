@@ -316,6 +316,7 @@ impl TunFixture {
 
     pub(super) fn finish_twin(
         &mut self,
+        collector: vpnhide_diagnostic_model::NativeCollector,
         worker: &NativeMeasurement,
         twin: &mut TunFixture,
         twin_sample: &NativeMeasurement,
@@ -329,6 +330,7 @@ impl TunFixture {
                 spec,
                 samples,
                 NativeTwinControl {
+                    collector,
                     spec: &twin.spec,
                     root_start: &twin.root_start,
                     protected: twin_sample,
@@ -354,11 +356,9 @@ impl TunFixture {
             &cleanup,
         ];
         let result = evaluate(&self.spec, samples);
-        let link_request_denial =
-            vpnhide_diagnostic_model::evaluate_link_request_denial(&self.spec, samples, None);
         NativeCompletion {
             bind_request_denied: result.bind_request_denied,
-            link_request_denial,
+            link_request_denial: result.link_request_denial,
             filesystem: result.filesystem,
             sys_interfaces: result.sys_interfaces,
             proc_interfaces: result.proc_interfaces,

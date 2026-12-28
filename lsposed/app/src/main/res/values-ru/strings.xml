@@ -585,7 +585,6 @@
     <string name="autonomous_retry_rejected">Новую проверку пока не удалось запустить</string>
     <string name="autonomous_verified">Подтверждено</string>
     <string name="autonomous_all_verified">Все проверки защиты подтверждены</string>
-    <string name="autonomous_kernel_verified">Фильтр ядра подтверждён</string>
     <string name="autonomous_reason_no_evidence">Нет данных для вывода</string>
     <string name="autonomous_reason_invalid">Некорректные условия проверки</string>
     <string name="autonomous_reason_missing_positive">Тестовые данные не получены</string>

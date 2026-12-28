@@ -15,10 +15,16 @@ import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 class DiagnosticSummaryDataTest {
     private val bind = CoreCheckAssessment(CoreRequiredCheck.BIND_TO_DEVICE, CoreCheckOutcome.Proven, true, emptyList())
 
-    @Test fun `Android socket denial is not attributed to a kernel filter`() {
-        assertEquals(R.string.autonomous_blocked_by_android, bind.statusLabel())
+    @Test fun `qualified Android restrictions keep the platform explanation on every affected row`() {
+        for (check in listOf(
+            CoreRequiredCheck.BIND_TO_DEVICE,
+            CoreRequiredCheck.NETLINK_LINKS,
+            CoreRequiredCheck.PROC_INTERFACES,
+            CoreRequiredCheck.PROC_ROUTES,
+        )) {
+            assertEquals(R.string.autonomous_blocked_by_android, bind.copy(check = check).statusLabel())
+        }
         assertEquals(R.string.autonomous_verified, bind.copy(androidAccessDenied = false).statusLabel())
-        assertEquals(R.string.autonomous_kernel_verified, bind.copy(check = CoreRequiredCheck.NETLINK_LINKS).statusLabel())
         assertEquals(R.string.diag_status_leak, bind.copy(outcome = CoreCheckOutcome.Leaked).statusLabel())
     }
 

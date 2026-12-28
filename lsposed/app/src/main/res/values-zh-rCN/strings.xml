@@ -573,7 +573,6 @@
     <string name="autonomous_retry_rejected">暂时无法开始新检查</string>
     <string name="autonomous_verified">已验证</string>
     <string name="autonomous_all_verified">所有防护检查均已通过</string>
-    <string name="autonomous_kernel_verified">内核过滤已验证</string>
     <string name="autonomous_reason_no_evidence">缺少判定所需的证据</string>
     <string name="autonomous_reason_invalid">测试设置无效</string>
     <string name="autonomous_reason_missing_positive">未观测到预期的测试数据</string>

@@ -75,9 +75,18 @@ pass the normal controls, including teardown. The result is `Proven` with
 It does not establish that a backend intercepted the request. An observed
 binding leak wins, and a missing readback or a partial denial remains unverified.
 
-The separate GETLINK and procfs checks may report Android denial alongside
-independent kernel evidence. They can still yield `Unverified(AndroidAccessDenied)`
-when the evidence is insufficient.
+In the Zygisk app worker, GETLINK requires two permission denials at send
+time. For `/proc/net/dev` and `/proc/net/if_inet6`, both reads must be denied
+on both interfaces' samples. For `/proc/net/route` and `/proc/net/ipv6_route`,
+the two independent opens through libc and the direct reader form the control.
+Only an access denial at open or before reading any bytes qualifies. Core
+checks the positive and negative fixture observations, both IP families
+where applicable and teardown. The worker pair must match the measured
+backend. A successful row explains the Android restriction. It cannot
+attribute that restriction to a kernel filter or to SELinux specifically.
+Denied reads in a Core child, generic errors and timeouts cannot satisfy this
+rule. The older RPC field name `raw` identifies the comparison sample on
+the wire. Neither app sample disables filtering.
 
 Core never disables native filtering for the diagnostic thread. The
 [same evaluator](../crates/diagnostic-model/src/native_twin.rs) checks each

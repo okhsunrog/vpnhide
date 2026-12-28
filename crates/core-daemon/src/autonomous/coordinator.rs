@@ -749,7 +749,8 @@ impl Coordinator {
                     self.remember_native_cleanup(&twin.spec, &cleanup)
                 });
                 let unavailable = NativeMeasurement::unavailable(ProbeError::Unsupported);
-                let (_, route_cleaned) = self.finish_route_fixture(routes, &unavailable);
+                let (_, route_cleaned) =
+                    self.finish_route_fixture(routes, &unavailable, NativeCollector::NotRequired);
                 return Err(Box::new(MeasurementFailure {
                     transient: transient_worker_error(&failure.error),
                     evidence: NativeEvidence::default(),
@@ -844,8 +845,12 @@ impl Coordinator {
         };
         let protected = protected.unwrap_or(&unavailable);
         let (completion, twin_clean) = if let Some(twin) = &mut twin {
-            let (completion, twin_clean) =
-                fixture.finish_twin(protected, twin, twin_sample.unwrap_or(&unavailable));
+            let (completion, twin_clean) = fixture.finish_twin(
+                native_collector,
+                protected,
+                twin,
+                twin_sample.unwrap_or(&unavailable),
+            );
             if !twin_clean {
                 self.queue_native_cleanup(&twin.spec);
             }
@@ -866,7 +871,7 @@ impl Coordinator {
             .filter_map(|sample| sample.addresses.as_ref())
             .any(AddressMeasurement::ifconf_size_changed);
         let native_clean = self.remember_native_cleanup(&spec, &completion.cleanup) && twin_clean;
-        let (routes, route_clean) = self.finish_route_fixture(routes, protected);
+        let (routes, route_clean) = self.finish_route_fixture(routes, protected, native_collector);
         let android_twin = twin_sample.and(collector);
         let kernel_filters = kernel_samples.map(|samples| {
             KernelFilterResult::from_twin(
@@ -1081,6 +1086,7 @@ impl Coordinator {
         &self,
         fixture: Result<RouteFixture, bool>,
         protected: &NativeMeasurement,
+        collector: NativeCollector,
     ) -> (ScopedRouteResult, bool) {
         let fixture = match fixture {
             Ok(fixture) => fixture,
@@ -1104,7 +1110,7 @@ impl Coordinator {
         };
         let plan = fixture.cleanup_plan();
         let unavailable = RouteMeasurement::unavailable(ProbeError::Unsupported);
-        let result = fixture.finish(protected.routes.as_ref().unwrap_or(&unavailable));
+        let result = fixture.finish(protected.routes.as_ref().unwrap_or(&unavailable), collector);
         if !result.interfaces_clean {
             self.inner
                 .lock()

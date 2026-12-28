@@ -341,6 +341,7 @@ mod tests {
                 &vpn,
                 [&absent, &root, worker, end, cleanup],
                 crate::NativeTwinControl {
+                    collector: crate::NativeCollector::CoreWorker,
                     spec: &twin,
                     root_start: &ordinary,
                     protected: neutral,

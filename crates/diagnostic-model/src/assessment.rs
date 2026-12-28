@@ -567,7 +567,9 @@ impl DiagnosticRun {
                     }
                 } else if leaked.contains(&check) {
                     CheckOutcome::Leaked
-                } else if proven.contains(&check) {
+                } else if proven.contains(&check)
+                    || (android_access_denied && positive_control && self.android_twin.is_some())
+                {
                     CheckOutcome::Proven
                 } else {
                     let framework = check.framework();
@@ -789,6 +791,62 @@ pub(crate) mod tests {
         crate::DiagnosticPlan::for_context(context)
     }
     #[test]
+    fn android_denial_needs_the_app_pair_and_all_readers_before_it_counts() {
+        use crate::{DiagnosticNativeBackend, NativeCoverage, ProcReadDenial, ProcReadStage};
+        use RequiredCheck::{NetlinkLinks, ProcInterfaces, ProcRoutes};
+        let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
+        run.plan.context.native = NativeCoverage::Backend(DiagnosticNativeBackend::Zygisk);
+        run.kernel_filters = None;
+        run.link_request_denial = Some(crate::LinkRequestDenial {
+            control_errno: 13,
+            protected_errno: 13,
+        });
+        let denied = ProcReadDenial {
+            stage: ProcReadStage::Open,
+            errno: 13,
+        };
+        run.proc_interfaces = Some(crate::ScopedProcInterfaceResult {
+            access_denials: crate::ProcInterfaceCheck::required()
+                .into_iter()
+                .map(|check| crate::ProcInterfaceAccessDenial {
+                    check,
+                    control: denied,
+                    protected: denied,
+                })
+                .collect(),
+            ..Default::default()
+        });
+        run.routes = Some(crate::ScopedRouteResult {
+            access_denials: crate::RouteCheck::required()
+                .into_iter()
+                .filter(|check| check.surface.proc_route())
+                .map(|check| crate::ProcRouteAccessDenial {
+                    check,
+                    control: denied,
+                    protected: denied,
+                })
+                .collect(),
+            ..Default::default()
+        });
+        assert!(run.assessment().proven_ids().is_empty());
+        run.android_twin = Some(thread_identity());
+        let assessed = run.assessment();
+        for check in [NetlinkLinks, ProcInterfaces, ProcRoutes] {
+            let row = assessed.checks.iter().find(|r| r.check == check).unwrap();
+            assert!(row.android_access_denied);
+            assert_eq!(row.outcome, CheckOutcome::Proven);
+        }
+        run.proc_interfaces.as_mut().unwrap().access_denials.pop();
+        run.routes.as_mut().unwrap().access_denials.pop();
+        assert_eq!(run.assessment().proven_ids(), vec![NetlinkLinks]);
+        run.record_native(ScopedNativeResult::Leaked {
+            checks: vec![NativeCheck::NetlinkGetlink],
+            incomplete: vec![],
+        });
+        assert_eq!(run.assessment().leaked_ids(), vec![NetlinkLinks]);
+        assert!(run.assessment().proven_ids().is_empty());
+    }
+    #[test]
     fn kernel_link_coverage_retains_android_denial_and_prioritizes_a_leak() {
         use crate::KernelFilterStatus::*;
         use RequiredCheck::NetlinkLinks;
@@ -802,7 +860,7 @@ pub(crate) mod tests {
         });
         assert!(!run.assessment().proven_ids().contains(&NetlinkLinks));
         run.link_request_denial = Some(crate::LinkRequestDenial {
-            raw_errno: 13,
+            control_errno: 13,
             protected_errno: 13,
         });
         let assessment = run.assessment();
