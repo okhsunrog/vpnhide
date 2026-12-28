@@ -1,5 +1,6 @@
 package dev.okhsunrog.vpnhide
 
+import dev.okhsunrog.vpnhide.hook.FixtureAuthorityDecoder
 import dev.okhsunrog.vpnhide.hook.FixtureDispatchRegistry
 import dev.okhsunrog.vpnhide.hook.FixtureEvidenceLedger
 import dev.okhsunrog.vpnhide.hook.FixtureInvocation
@@ -14,6 +15,22 @@ import java.io.File
 
 class FrameworkFixtureScopeDataTest {
     private val golden = File("../../fixtures/diagnostics/framework-envelope.json").readText()
+
+    @Test fun `only identical framework input shares parsing and the lease never extends`() {
+        val decoder = FixtureAuthorityDecoder()
+        val prepared = requireNotNull(decoder.decode(golden))
+        val same = requireNotNull(decoder.decode(String(golden.toCharArray())))
+        assertSame(prepared, same)
+        assertFalse(same.permits(same.worker, same.boot, same.hookHash, same.expiry))
+        assertNull(decoder.decode(golden.replace("10123", "00000")))
+        val newWorker = requireNotNull(decoder.decode(golden.replace("10123", "10124")))
+        assertEquals(10124, newWorker.worker.uid)
+        assertFalse(newWorker.permits(prepared.worker, prepared.boot, prepared.hookHash, 1))
+        val raw = golden.replace("\"generation\": 0", "\"generation\": 1").replace("\"prepared\"", "\"raw\"")
+        assertEquals(FixturePhase.RAW, decoder.decode(raw)?.phase)
+        assertNull(decoder.decode(raw.dropLast(2)))
+        assertEquals(prepared, decoder.decode(golden))
+    }
 
     @Test fun `new Binder invocation clears only its scenario evidence and duplicate calls stay ambiguous`() {
         val ledger = FixtureEvidenceLedger()

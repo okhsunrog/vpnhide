@@ -27,6 +27,7 @@ internal fun fixtureStartTicks(pid: Int): Long? =
 
 internal class FrameworkFixtureChannel {
     private val boot = runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrNull()
+    private val decoder = FixtureAuthorityDecoder()
 
     fun read(): FixtureAuthority? =
         runCatching {
@@ -50,7 +51,7 @@ internal class FrameworkFixtureChannel {
                     // Android's stream constructors borrow an existing descriptor.
                     Os.close(fd)
                 }
-            requireNotNull(parseFixtureAuthority(bytes.decodeToString(throwOnInvalidSequence = true))).also {
+            requireNotNull(decoder.decode(bytes.decodeToString(throwOnInvalidSequence = true))).also {
                 require(it.boot == boot && it.hookHash == BuildConfig.HOOK_SOURCE_SHA256)
                 val now = SystemClock.elapsedRealtime()
                 require(now < it.expiry && it.expiry - now <= 25_000)

@@ -77,6 +77,18 @@ private fun JsonObject.number(key: String): Long =
 
 private fun JsonObject.positiveInt(key: String): Int = number(key).also { require(it in 1..Int.MAX_VALUE) }.toInt()
 
+/** Reuse parsing only. Each Binder caller still opens and validates the
+ * current file and checks the lease independently. Keep one immutable pair
+ * so concurrent readers cannot mix the text and a different phase. */
+internal class FixtureAuthorityDecoder {
+    @Volatile private var previous: Pair<String, FixtureAuthority>? = null
+
+    fun decode(text: String): FixtureAuthority? {
+        previous?.let { if (it.first == text) return it.second }
+        return parseFixtureAuthority(text)?.also { previous = text to it }
+    }
+}
+
 /** Only the fixed Core→system_server protocol is parsed here; verdicts remain in Rust. */
 internal fun parseFixtureAuthority(bytes: String): FixtureAuthority? =
     runCatching {
