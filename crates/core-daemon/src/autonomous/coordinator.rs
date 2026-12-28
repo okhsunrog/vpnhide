@@ -936,7 +936,7 @@ impl Coordinator {
             trace(debug, session, "worker_prepare_start");
             super::android_worker::prepare_fresh(app_dir)?;
             trace(debug, session, "worker_prepare_done");
-            {
+            let deadline = {
                 let mut inner = self.inner.lock().expect("diagnostic coordinator");
                 if inner.cancelled {
                     return Err(io::Error::new(
@@ -956,9 +956,10 @@ impl Coordinator {
                     ));
                 }
                 active.task = Some(task);
-            }
+                active.deadline
+            };
             trace(debug, session, "worker_launch_start");
-            super::android_worker::launch()?;
+            super::android_worker::launch(deadline)?;
             trace(debug, session, "worker_launch_done");
             let mut inner = self.inner.lock().expect("diagnostic coordinator");
             loop {

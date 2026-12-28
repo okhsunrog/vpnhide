@@ -1028,12 +1028,14 @@ impl LoaderRegistry {
                 std::thread::sleep(Duration::from_secs(1));
             }
         }
-        let _worker_lease = crate::autonomous::android_worker::lease_before(
-            crate::boot_time::BootDeadline::from_now(
-                crate::autonomous::android_worker::START_BUDGET,
-            )
-            .map_err(|e| e.to_string())?,
-        )?;
+        let budget = if wait_for_boot {
+            crate::autonomous::android_worker::START_BUDGET
+        } else {
+            vpnhide_core_rpc::CALL_DEADLINE
+        };
+        let deadline =
+            crate::boot_time::BootDeadline::from_now(budget).map_err(|e| e.to_string())?;
+        let _worker_lease = crate::autonomous::android_worker::lease_before(deadline)?;
         if self
             .context
             .lock()
@@ -1062,9 +1064,8 @@ impl LoaderRegistry {
             .collect();
         crate::autonomous::android_worker::prepare_fresh(Path::new(crate::service::APP_DATA_DIR))
             .map_err(|error| error.to_string())?;
-        crate::autonomous::android_worker::launch().map_err(|error| error.to_string())?;
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(5) {
+        crate::autonomous::android_worker::launch(deadline).map_err(|error| error.to_string())?;
+        while !deadline.expired(crate::boot_time::BootInstant::now().map_err(|e| e.to_string())?) {
             self.reconcile(Path::new("/proc"));
             // The selected generation may change while Android dispatches. Do not
             // accept a stale callback merely because a new process appeared.

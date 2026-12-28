@@ -26,8 +26,11 @@ Binder service can therefore leave an incomplete temporary exemption when
 The [launcher](../crates/core-daemon/src/autonomous/android_worker.rs)
 checks readiness before issuing any command. For an authorized Zygisk
 recipient the off-writer boot thread waits for the same system property
-before taking the worker lease. Kernel backend startup needs no Android
-worker. The APK and its split-tunnel membership do not trigger the run.
+before taking the worker lease. The temporary exemption request, service
+dispatch and worker readiness share the remaining 30-second startup budget.
+The temporary exemption itself stays at five seconds. Kernel backend startup
+needs no Android worker. Opening the APK and changing its split-tunnel
+membership do not trigger the run.
 
 [Coverage](../crates/diagnostic-model/src/coverage.rs) derives expected readers
 from the selected family, framework expectation, SDK and optional filesystem

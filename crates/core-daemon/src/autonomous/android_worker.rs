@@ -10,7 +10,7 @@ use vpnhide_loader_ipc::{WORKER_PROCESS, image};
 
 static OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(crate) const START_BUDGET: Duration = Duration::from_secs(30);
-const CMD_BUDGET: Duration = Duration::from_secs(2);
+const STOP_BUDGET: Duration = Duration::from_secs(2);
 
 pub(crate) fn boot_completed() -> bool {
     !cfg!(target_os = "android")
@@ -126,7 +126,7 @@ pub fn prepare_fresh(app_dir: &Path) -> io::Result<()> {
         // status is not exit evidence: observe actual dedicated-process absence.
         let stopped = run(
             &["activity", "stop-service", "--user", "0", "-n", COMPONENT],
-            CMD_BUDGET,
+            STOP_BUDGET,
         );
         let deadline = BootDeadline::from_now(Duration::from_secs(2))?;
         while existing(app_dir)? {
@@ -142,12 +142,14 @@ pub fn prepare_fresh(app_dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn launch() -> io::Result<()> {
-    launch_when_ready(boot_completed(), run)
+pub(crate) fn launch(deadline: BootDeadline) -> io::Result<()> {
+    launch_when_ready(boot_completed(), deadline, BootInstant::now, run)
 }
 
 fn launch_when_ready(
     ready: bool,
+    deadline: BootDeadline,
+    mut now: impl FnMut() -> io::Result<BootInstant>,
     run: impl Fn(&[&str], Duration) -> io::Result<()>,
 ) -> io::Result<()> {
     // DeviceIdleController can be published before it can safely accept
@@ -158,6 +160,16 @@ fn launch_when_ready(
             "Android is still booting",
         ));
     }
+    // Keep one startup deadline. Slow Binder dispatch on a cold boot can
+    // exceed the old per-command timeout while the worker still has time.
+    let mut remaining = || {
+        deadline.remaining(now()?).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Android worker startup deadline expired",
+            )
+        })
+    };
     run(
         &[
             "deviceidle",
@@ -168,11 +180,11 @@ fn launch_when_ready(
             "5000",
             "dev.okhsunrog.vpnhide",
         ],
-        CMD_BUDGET,
+        remaining()?,
     )?;
     run(
         &["activity", "start-service", "--user", "0", "-n", COMPONENT],
-        CMD_BUDGET,
+        remaining()?,
     )
 }
 
@@ -183,28 +195,56 @@ mod tests {
 
     #[test]
     fn no_early_exemption_and_no_service_dispatch_when_the_exemption_fails() {
-        let early =
-            launch_when_ready(false, |_, _| panic!("unexpected Android command")).unwrap_err();
+        let start = BootInstant::at(1);
+        let deadline = start.after(START_BUDGET).unwrap();
+        let early = launch_when_ready(
+            false,
+            deadline,
+            || Ok(start),
+            |_, _| panic!("unexpected Android command"),
+        )
+        .unwrap_err();
         assert_eq!(early.kind(), io::ErrorKind::WouldBlock);
 
-        let refusal = launch_when_ready(true, |args, _| {
-            assert_eq!(args[..2], ["deviceidle", "tempwhitelist"]);
-            Err(io::ErrorKind::PermissionDenied.into())
-        })
+        let refusal = launch_when_ready(
+            true,
+            deadline,
+            || Ok(start),
+            |args, _| {
+                assert_eq!(args[..2], ["deviceidle", "tempwhitelist"]);
+                Err(io::ErrorKind::PermissionDenied.into())
+            },
+        )
         .unwrap_err();
         assert_eq!(refusal.kind(), io::ErrorKind::PermissionDenied);
+    }
 
-        let calls = std::cell::RefCell::new(Vec::new());
-        launch_when_ready(true, |args, budget| {
-            assert_eq!(budget, CMD_BUDGET);
-            calls.borrow_mut().push(args[..2].join(" "));
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(
-            calls.take(),
-            ["deviceidle tempwhitelist", "activity start-service"]
-        );
+    #[test]
+    fn slow_allowlist_call_spends_the_shared_budget_and_expiry_stops_dispatch() {
+        let deadline = BootInstant::at(100).after(START_BUDGET).unwrap();
+        for second in [110, 130] {
+            let mut times = [104, second].into_iter();
+            let calls = std::cell::RefCell::new(Vec::new());
+            let result = launch_when_ready(
+                true,
+                deadline,
+                || Ok(BootInstant::at(times.next().unwrap())),
+                |args, budget| {
+                    calls
+                        .borrow_mut()
+                        .push((args[..2].join(" "), budget.as_secs()));
+                    Ok(())
+                },
+            );
+            let mut expected = vec![("deviceidle tempwhitelist".to_owned(), 26)];
+            if second == 110 {
+                result.unwrap();
+                expected.push(("activity start-service".to_owned(), 20));
+            } else {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+            }
+            assert_eq!(calls.take(), expected);
+        }
     }
 
     #[test]
