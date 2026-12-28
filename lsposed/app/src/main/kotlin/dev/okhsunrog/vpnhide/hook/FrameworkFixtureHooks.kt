@@ -74,6 +74,7 @@ internal class FrameworkFixtureHooks {
         listOf(
             "getActiveNetwork",
             "getAllNetworks",
+            "getNetworkForType",
             "getNetworkCapabilities",
             "getLinkProperties",
             "getNetworkInfo",
@@ -218,6 +219,7 @@ internal class FrameworkFixtureHooks {
         val names =
             mapOf(
                 "getAllNetworks" to FixtureTransaction.NETWORKS,
+                "getNetworkForType" to FixtureTransaction.NETWORK_FOR_TYPE,
                 "getActiveNetwork" to FixtureTransaction.ACTIVE_NETWORK,
                 "getNetworkInfo" to FixtureTransaction.LEGACY_TYPE,
                 "getAllNetworkInfo" to FixtureTransaction.LEGACY_ENUM,
@@ -274,6 +276,16 @@ internal class FrameworkFixtureHooks {
 
                     "getAllNetworks" -> {
                         injectNetworks(param, active)
+                    }
+
+                    "getNetworkForType" -> {
+                        if (scope.get()?.transaction != FixtureTransaction.NETWORK_FOR_TYPE ||
+                            param.args.firstOrNull() != ConnectivityManager.TYPE_VPN
+                        ) {
+                            return
+                        }
+                        param.result = active.objects.vpn
+                        record("network_for_type_source", FixtureTransaction.NETWORK_FOR_TYPE)
                     }
 
                     "getNetworkCapabilities" -> {
@@ -561,6 +573,7 @@ internal class FrameworkFixtureHooks {
                     FixtureTransaction.PROPERTIES -> "properties_filtered"
 
                     FixtureTransaction.LEGACY_TYPE,
+                    FixtureTransaction.NETWORK_FOR_TYPE,
                     FixtureTransaction.LEGACY_ENUM,
                     FixtureTransaction.ACTIVE_NETWORK,
                     FixtureTransaction.CALLBACK,

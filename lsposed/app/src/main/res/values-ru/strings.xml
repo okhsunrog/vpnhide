@@ -593,6 +593,8 @@
     <string name="autonomous_reason_changed">Условия проверки изменились</string>
     <string name="autonomous_reason_route_control">Не удалось подтвердить тестовые маршруты</string>
     <string name="autonomous_reason_capability_control">У тестовых сетей нет ожидаемых значений флага NOT_VPN</string>
+    <string name="autonomous_reason_transport_info">Android не вернул VpnTransportInfo для тестовой VPN-сети</string>
+    <string name="autonomous_reason_network_for_type">Не удалось проверить поиск тестовой сети через getNetworkForType(TYPE_VPN)</string>
     <string name="autonomous_reason_callback_mismatch">Данные одной сети в callback и прямом ответе расходятся</string>
     <string name="autonomous_reason_probe_unavailable">Ответ проверки недоступен</string>
     <string name="autonomous_reason_hook_not_observed">Срабатывание фильтра не подтверждено</string>

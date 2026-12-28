@@ -22,7 +22,7 @@ Versions here identify the baseline, not a compatibility rule for future release
 
 The current [Core state](docs/rfcs/0006-core-state.md) cutover is closed.
 Keep reading journal schemas 1–23. Reopen state work for concrete failures.
-RPC52 carries typed Android network and callback observations. Install APK and
+RPC53 carries typed Android network and callback observations. Install APK and
 Core together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
 Earlier experimental pairs with the same RPC number could still be incompatible. Follow the
 [development policy](docs/development.md#rpc-during-local-development)
@@ -142,7 +142,8 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [x] Removed Native RAW from the three kernel backends, Core, the worker protocol and debug exports. Java stimulus phases remain. On Pixel 7 Pro with KPatch-Next, RPC51 pair `0a6c5e46` passed the automatic run and ten consecutive 22/22 runs with filesystem paths enabled. Builtin passed compilation and integration-script tests only.
 - [ ] Qualify Zygisk. Qualify new controls with enabled and deliberately disabled filtering, cleanup and supported reader scope. Complete integrated Builtin qualification separately.
 - [x] Compared the 1.3.1 Java hook groups and autonomous self-test. The eight hook groups remain. The [network checks](docs/diagnostics.md#android-network-observations) now isolate three synchronous outcomes and cover NOT_VPN, LinkProperties routes and matching callbacks within the existing rows.
-- [ ] Compare the active legacy network with its modern counterpart using a controlled scenario ([368](https://github.com/okhsunrog/vpnhide/issues/368)). Investigate device coverage of `getNetworkForType(TYPE_VPN)` ([144](https://github.com/okhsunrog/vpnhide/pull/144)) and `VpnTransportInfo` with a real positive control. Keep reachability from the app distinct from registration in system_server.
+- [x] Include the by-type handle ([144](https://github.com/okhsunrog/vpnhide/pull/144)) and `VpnTransportInfo` in the existing network list and capability checks. A missing control from the app is distinct from registration in system_server.
+- [ ] Verify the RPC53 controls on-device. Compare the active legacy network with its modern counterpart using a controlled scenario ([368](https://github.com/okhsunrog/vpnhide/issues/368)).
 - [x] [Self-test settings](docs/diagnostics.md#read-models-and-captures) now track VPN Hide's own role and the optional interface path checks. Ordinary edits to other apps and logging preserve measurements when delivery succeeds.
 - [ ] Retain last complete results, expose specific admission failures and check fixture address conflicts. Test Android restriction, controls missing, real leaks, late timeout and ordinary user edits on every consumer.
 

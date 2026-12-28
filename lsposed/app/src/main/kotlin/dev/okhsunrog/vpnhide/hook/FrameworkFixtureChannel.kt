@@ -207,6 +207,7 @@ internal class FrameworkFixtureChannel {
                     put("mtu", spec.mtu)
                     put("ordinary_interface_name", spec.ordinaryInterfaceName)
                     put("ordinary_mtu", spec.ordinaryMtu)
+                    put("vpn_transport_info", spec.vpnTransportInfo)
                     put("package_visibility", spec.packageVisibility)
                 },
             )
@@ -217,6 +218,7 @@ internal class FrameworkFixtureChannel {
             put("package_visibility", encodePackageVisibility(evidence))
             for (name in listOf(
                 "networks_source",
+                "network_for_type_source",
                 "capabilities_source",
                 "properties_source",
                 "networks_filtered",

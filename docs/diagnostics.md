@@ -1,6 +1,6 @@
 # Autonomous diagnostics
 
-**Implementation reference** for [diagnostic contract 15](../crates/diagnostic-model/src/run.rs).
+**Implementation reference** for [diagnostic contract 16](../crates/diagnostic-model/src/run.rs).
 The [Core publication](core-architecture.md#current-delivery-and-remaining-dependencies)
 supplies current Native and Ports states independently of retained commands.
 The [product decision](rfcs/0008-self-test-and-dashboard.md) also describes changes
@@ -77,13 +77,13 @@ See [kernel comparison](archive/2026-11-29-native-twin-qualification.md),
 
 ### Android network observations
 
-RPC52 carries the network handle and the fields of each callback event.
-Install the corresponding APK and Core together. The old worker discarded
-event identity for capabilities and link properties. Reload the Java module
-at boot after changing the fixture source.
+RPC53 carries typed event fields, the result of the by-type network lookup
+and the presence of VPN transport information. Install the corresponding APK
+and Core together. Framework fixture version 7 requires the Java module to be
+reloaded at boot after changing the fixture source.
 
 [The worker](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/FrameworkFixtureWorker.kt)
-uses the existing framework calls. In Raw it must see a test VPN network
+queries Android directly. In Raw it must see a test VPN network
 without NOT_VPN and a separate ordinary network with NOT_VPN. Each detached
 LinkProperties object contains its own test route. Neither adds a system route.
 The ordinary interface has an ipsec prefix on purpose. Match exact fixture
@@ -96,6 +96,18 @@ list, capabilities and link properties independently, including their positive,
 negative and ordinary controls. A missing link reply cannot invalidate the
 list or the capabilities. Session identity, source changes and unconfirmed
 teardown still affect the run. Earlier qualified leaks survive late failures.
+
+The network list result includes `getNetworkForType(TYPE_VPN)`. The worker
+must actually get the issued handle in Raw. Once the test source is present
+in Protected, even a different non-null handle is observable. Android refusing
+the call is different from replying with null. `getNetworkInfo(TYPE_VPN)`
+reports the legacy connection state and remains a separate check.
+
+On Android 12 and later the capabilities control also requires a real
+[VpnTransportInfo](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-12.0.0_r1/framework/src/android/net/VpnTransportInfo.java)
+in the Raw reply. The fixture uses synthetic data. The worker sends only
+the presence of the VPN class, never the session identifier or contents.
+Older releases still check the transports, flags and any observable VPN object.
 
 [Callbacks](../crates/diagnostic-model/src/framework_callbacks.rs) use the
 same Raw and Protected replies as the reference for each test handle and

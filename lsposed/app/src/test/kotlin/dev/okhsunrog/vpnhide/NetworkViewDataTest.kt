@@ -114,6 +114,20 @@ class NetworkViewDataTest {
     }
 
     @Test
+    fun `a legacy VPN active type contradicts wifi even if the VPN is disconnected`() {
+        // The report in issue 368 contains the type but does not reveal the state.
+        for (info in listOf(vpnOff, vpnOff.copy(state = "CONNECTED", detailedState = "CONNECTED"))) {
+            val results = evaluate(legacyView = legacy.copy(activeNetworkInfo = info))
+            val mismatch = results.getValue("active_info_matches_active_network")
+            assertEquals(NET_VIEW_VIOLATED, mismatch.status)
+            assertEquals("activeInfo=VPN but active 100 has [WIFI]", mismatch.detail)
+            assertEquals(NET_VIEW_OK, results.getValue("legacy_vpn_inactive").status)
+        }
+        val absent = evaluate(legacyView = legacy.copy(activeNetworkInfo = null))
+        assertEquals(NET_VIEW_NA, absent.getValue("active_info_matches_active_network").status)
+    }
+
+    @Test
     fun `an active handle missing from allNetworks is a violation`() {
         assertEquals(NET_VIEW_VIOLATED, evaluate(active = 103).getValue("active_in_all_networks").status)
     }

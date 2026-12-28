@@ -87,6 +87,7 @@ impl FrameworkRun {
                 mtu: task.mtu(),
                 ordinary_interface_name: format!("ipsec{:010x}", task.session & 0xff_ffff_ffff),
                 ordinary_mtu: 1519,
+                vpn_transport_info: super::environment::sdk().is_none_or(|sdk| sdk >= 31),
                 package_visibility: Some(
                     vpnhide_diagnostic_model::framework_packages::PACKAGE_VISIBILITY_TARGET.into(),
                 ),
@@ -412,6 +413,7 @@ mod tests {
             system_server_start_ticks: 55,
             hook_sha256: envelope.expected_hook_sha256.clone(),
             networks_source: false,
+            network_for_type_source: false,
             capabilities_source: false,
             properties_source: false,
             networks_filtered: false,

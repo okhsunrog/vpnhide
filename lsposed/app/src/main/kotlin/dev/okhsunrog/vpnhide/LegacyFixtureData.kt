@@ -3,11 +3,17 @@
 package dev.okhsunrog.vpnhide
 
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkInfo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
+
+/** Hidden on some builds. A refusal must propagate to the caller's error
+ * channel, since a successful null response is meaningful. */
+internal fun ConnectivityManager.networkForType(type: Int): Network? =
+    ConnectivityManager::class.java.getMethod("getNetworkForType", Integer.TYPE).invoke(this, type) as Network?
 
 /** Getter projection avoids invoking the parcel sanitizer while recording its baseline. */
 @Serializable

@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Parcel
@@ -14,6 +15,7 @@ import android.os.SystemClock
 import dev.okhsunrog.vpnhide.BuildConfig
 import dev.okhsunrog.vpnhide.legacyInfoFields
 import dev.okhsunrog.vpnhide.legacyOrdinaryInfo
+import dev.okhsunrog.vpnhide.networkForType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -40,7 +42,7 @@ import uniffi.vpnhide_core_ffi.CoreSession
 import uniffi.vpnhide_core_ffi.CoreTextSample
 import java.security.MessageDigest
 
-/** Real public ConnectivityManager calls from the Zygote app worker, never precleaned results. */
+/** ConnectivityManager calls from the Zygote app worker, including the legacy VPN lookup. */
 internal suspend fun measureFrameworkFixture(
     context: Context,
     core: CoreSession,
@@ -110,6 +112,7 @@ private fun observeFramework(
     val legacy = observeLegacyFramework(manager, task)
     return CoreFrameworkObservation(
         networks.fold({ CoreHandlesSample.Value(it) }, { CoreHandlesSample.Error(CoreProbeError.Unsupported) }),
+        runCatching { manager.networkForType(ConnectivityManager.TYPE_VPN) }.handleSample(),
         capabilities.capabilitySample(),
         properties.linkSample(task),
         ordinaryCapabilities.capabilitySample(),
@@ -135,6 +138,7 @@ internal fun NetworkCapabilities.fixtureFields() =
         hasTransport(NetworkCapabilities.TRANSPORT_VPN),
         hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
         hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && transportInfo?.javaClass?.name == "android.net.VpnTransportInfo",
     )
 
 internal fun LinkProperties.fixtureFields(task: CoreFrameworkTask): CoreLinkFields {
@@ -164,6 +168,12 @@ private fun Result<Parcelable?>.hashSample(): CoreTextSample =
         { CoreTextSample.Error(CoreProbeError.Unsupported) },
     )
 
+private fun Result<Network?>.handleSample(): CoreOptionalHandleSample =
+    fold(
+        { CoreOptionalHandleSample.Value(it?.networkHandle?.toULong()) },
+        { CoreOptionalHandleSample.Error(CoreProbeError.Unsupported) },
+    )
+
 private fun observeActiveNetwork(manager: ConnectivityManager): CoreActiveNetworkObservation {
     val start = SystemClock.elapsedRealtimeNanos()
     val active = runCatching { manager.activeNetwork }
@@ -171,9 +181,7 @@ private fun observeActiveNetwork(manager: ConnectivityManager): CoreActiveNetwor
     val capabilities = active.mapCatching { manager.getNetworkCapabilities(requireNotNull(it)) }
     return CoreActiveNetworkObservation(
         CoreLegacyCallWindow(start.toULong(), finish.toULong()),
-        active.fold({ CoreOptionalHandleSample.Value(it?.networkHandle?.toULong()) }, {
-            CoreOptionalHandleSample.Error(CoreProbeError.Unsupported)
-        }),
+        active.handleSample(),
         capabilities.capabilitySample(),
     )
 }

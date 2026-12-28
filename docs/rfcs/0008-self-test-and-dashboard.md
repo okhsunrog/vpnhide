@@ -79,8 +79,12 @@ Compare the [1.3.1 checks](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lspo
 and [callback comparison](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/JavaChecks.kt#L518-L542).
 Use Core's controlled pair. Avoid a scan of real network IDs. An inconsistent
 callback without a direct test VPN signal is unverified with a specific reason.
-Keep the remaining device checks in scope for investigation. Missing test data
-cannot count as hidden.
+The by-type network handle and the class of transport information are also
+observable independently of transport flags. Include them in the existing
+network list and capabilities checks. Compare the [1.3.1 handle check](https://github.com/okhsunrog/vpnhide/pull/144)
+and the [earliest transport check](https://github.com/okhsunrog/vpnhide/commit/7658092c).
+Missing test data cannot count as hidden. The comparison between legacy
+active network information and the modern handle remains a separate question.
 
 ## Triggers and controls
 

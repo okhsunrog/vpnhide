@@ -28,7 +28,19 @@ internal class FrameworkFixtureObjects(
         (XposedHelpers.newInstance(NetworkCapabilities::class.java) as NetworkCapabilities).also {
             XposedHelpers.callMethod(it, "addTransportType", transport)
             XposedHelpers.callMethod(it, if (vpn) "removeCapability" else "addCapability", NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            if (vpn && spec.vpnTransportInfo) attachVpnInfo(it)
         }
+
+    // Use the platform parcelable so the worker observes what actually
+    // survived Binder. A missing constructor must not disable other probes.
+    private fun attachVpnInfo(capabilities: NetworkCapabilities) {
+        runCatching {
+            val type = Class.forName("android.net.VpnTransportInfo")
+            // VpnManager.TYPE_VPN_SERVICE is a module-only SDK constant.
+            val info = XposedHelpers.newInstance(type, 1, spec.interfaceName)
+            XposedHelpers.callMethod(capabilities, "setTransportInfo", info)
+        }.onFailure { error -> HookLog.i("diagnostics VpnTransportInfo unavailable: ${error.javaClass.simpleName}") }
+    }
 
     private val vpnCapabilities = sourceCapabilities(NetworkCapabilities.TRANSPORT_VPN, true)
     private val ordinaryCapabilities =

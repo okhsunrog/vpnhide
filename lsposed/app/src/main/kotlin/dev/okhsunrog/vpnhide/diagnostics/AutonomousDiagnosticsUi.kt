@@ -233,6 +233,10 @@ private fun frameworkReasonLabel(reason: CoreFrameworkControlFailure): Int =
 
         CoreFrameworkControlFailure.MISSING_CAPABILITY_CONTROL -> R.string.autonomous_reason_capability_control
 
+        CoreFrameworkControlFailure.MISSING_TRANSPORT_INFO_CONTROL -> R.string.autonomous_reason_transport_info
+
+        CoreFrameworkControlFailure.NETWORK_FOR_TYPE_UNAVAILABLE -> R.string.autonomous_reason_network_for_type
+
         CoreFrameworkControlFailure.CALLBACK_MISMATCH -> R.string.autonomous_reason_callback_mismatch
 
         CoreFrameworkControlFailure.PROBE_UNAVAILABLE -> R.string.autonomous_reason_probe_unavailable

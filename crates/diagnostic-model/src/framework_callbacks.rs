@@ -126,7 +126,9 @@ impl CallbackObservation {
             e.handle() == ids.vpn_handle
                 || match e {
                     CallbackEvent::Capabilities { handle, value } => {
-                        value.vpn_transport || (*handle == ids.ordinary_handle && !value.not_vpn)
+                        value.vpn_transport
+                            || value.vpn_transport_info
+                            || (*handle == ids.ordinary_handle && !value.not_vpn)
                     }
                     CallbackEvent::Properties { value, .. } => {
                         value.interface_name.as_ref() == Some(name) || value.vpn_route

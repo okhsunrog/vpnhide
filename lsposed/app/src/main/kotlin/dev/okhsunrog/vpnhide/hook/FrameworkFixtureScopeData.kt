@@ -6,12 +6,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 
 internal enum class FixturePhase { PREPARED, RAW, PROTECTED, REVOKED }
 
 internal enum class FixtureTransaction {
     NETWORKS,
+    NETWORK_FOR_TYPE,
     CAPABILITIES,
     PROPERTIES,
     LEGACY_TYPE,
@@ -22,7 +24,7 @@ internal enum class FixtureTransaction {
     OTHER,
 }
 
-internal const val FRAMEWORK_FIXTURE_PROTOCOL = 6
+internal const val FRAMEWORK_FIXTURE_PROTOCOL = 7
 
 internal data class FixtureWorker(
     val uid: Int,
@@ -37,6 +39,7 @@ internal data class FixtureObjects(
     val mtu: Int,
     val ordinaryInterfaceName: String,
     val ordinaryMtu: Int,
+    val vpnTransportInfo: Boolean,
     val packageVisibility: String?,
 )
 
@@ -86,7 +89,9 @@ internal fun parseFixtureAuthority(bytes: String): FixtureAuthority? =
         val phase = FixturePhase.valueOf(root.text("phase").uppercase())
         require(root.number("generation") == phase.ordinal.toLong())
         val fixture = root.getValue("fixture").jsonObject
-        fixture.exact("vpn_net_id ordinary_net_id interface_name mtu ordinary_interface_name ordinary_mtu package_visibility")
+        fixture.exact(
+            "vpn_net_id ordinary_net_id interface_name mtu ordinary_interface_name ordinary_mtu vpn_transport_info package_visibility",
+        )
         val objects =
             FixtureObjects(
                 fixture.positiveInt("vpn_net_id"),
@@ -95,6 +100,7 @@ internal fun parseFixtureAuthority(bytes: String): FixtureAuthority? =
                 fixture.positiveInt("mtu"),
                 fixture.text("ordinary_interface_name"),
                 fixture.positiveInt("ordinary_mtu"),
+                (fixture.getValue("vpn_transport_info") as JsonPrimitive).also { require(!it.isString) }.boolean,
                 fixture.getValue("package_visibility").takeUnless { it == JsonNull }?.let {
                     fixture.text("package_visibility").also { name ->
                         require(name.length in 3..128 && Regex("[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+").matches(name))

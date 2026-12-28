@@ -100,7 +100,7 @@ reports or collector admissions inconsistent with the issued assignment.
   single reducer owns current/last-good publication, fencing generations, request
   success/failure order, epochs and revisions.
   Disconnect withdraws current evidence; reconnection retries reads, not writes.
-- RPC52 sends ordinary field batches through `save` with an epoch and base
+- RPC53 sends ordinary field batches through `save` with an epoch and base
   revision. No durable ID is allocated for Save. A lost response uses a
   writer barrier and current-state read, without resubmitting the edit.
 - `reconcile_policy` accepts an epoch, base revision and one of two actions.

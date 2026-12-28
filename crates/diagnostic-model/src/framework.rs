@@ -9,7 +9,7 @@ use crate::{
     framework_pending::{PendingObservation, PendingSource},
 };
 use serde::{Deserialize, Serialize};
-pub const FRAMEWORK_PROTOCOL: u32 = 6;
+pub const FRAMEWORK_PROTOCOL: u32 = 7;
 pub const FRAMEWORK_LEASE_MS: u64 = 25_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +28,8 @@ pub struct FrameworkFixtureSpec {
     pub mtu: u32,
     pub ordinary_interface_name: String,
     pub ordinary_mtu: u32,
+    /// Android 12 introduced the platform VpnTransportInfo parcelable.
+    pub vpn_transport_info: bool,
     pub package_visibility: Option<String>,
 }
 impl FrameworkFixtureSpec {
@@ -152,6 +154,7 @@ pub struct FrameworkAcknowledgement {
     pub system_server_start_ticks: u64,
     pub hook_sha256: String,
     pub networks_source: bool,
+    pub network_for_type_source: bool,
     pub capabilities_source: bool,
     pub properties_source: bool,
     pub networks_filtered: bool,
@@ -212,11 +215,17 @@ pub struct CapabilityFields {
     pub vpn_transport: bool,
     pub wifi_transport: bool,
     pub not_vpn: bool,
+    /// Only the class of the object is relevant. Never collect its session ID.
+    pub vpn_transport_info: bool,
 }
 
 impl CapabilityFields {
     pub(crate) fn ordinary(&self) -> bool {
-        self.wifi_transport && !self.vpn_transport && self.not_vpn
+        self.wifi_transport && !self.exposes_vpn()
+    }
+
+    pub(crate) fn exposes_vpn(&self) -> bool {
+        self.vpn_transport || !self.not_vpn || self.vpn_transport_info
     }
 }
 
@@ -248,6 +257,8 @@ impl LinkFields {
 #[serde(deny_unknown_fields)]
 pub struct FrameworkObservation {
     pub networks: Sample<Vec<u64>>,
+    /// The handle from getNetworkForType(TYPE_VPN), not getNetworkInfo.
+    pub network_for_type: Sample<Option<u64>>,
     pub vpn_capabilities: Sample<Option<CapabilityFields>>,
     pub vpn_properties: Sample<Option<LinkFields>>,
     pub ordinary_capabilities: Sample<Option<CapabilityFields>>,
@@ -263,6 +274,7 @@ pub struct FrameworkObservation {
 impl FrameworkObservation {
     pub fn bounded(&self) -> bool {
         self.legacy.bounded()
+            && self.network_for_type.value() != Some(&Some(0))
             && self.active_network.bounded()
             && crate::framework_callbacks::observations_bounded(&self.callbacks)
             && crate::framework_pending::observations_bounded(&self.pending_intents)
@@ -292,6 +304,7 @@ impl FrameworkObservation {
     pub fn unavailable() -> Self {
         Self {
             networks: Sample::Error(ProbeError::Unsupported),
+            network_for_type: Sample::Error(ProbeError::Unsupported),
             vpn_capabilities: Sample::Error(ProbeError::Unsupported),
             vpn_properties: Sample::Error(ProbeError::Unsupported),
             ordinary_capabilities: Sample::Error(ProbeError::Unsupported),
@@ -332,6 +345,8 @@ pub enum FrameworkControlFailure {
     OrdinaryObjectsChanged,
     MissingRouteControl,
     MissingCapabilityControl,
+    MissingTransportInfoControl,
+    NetworkForTypeUnavailable,
     CallbackMismatch,
     ProbeUnavailable,
     CleanupUnconfirmed,
@@ -428,6 +443,28 @@ struct NetworkQuery {
     control: Result<(), FrameworkControlFailure>,
 }
 
+// A lookup can still yield a Network after its capabilities have been
+// sanitized. Any handle is observable, including the ordinary one. Only a
+// successful null reply to an injected request establishes absence.
+fn network_for_type(
+    raw: &FrameworkPhaseEvidence,
+    protected: &FrameworkPhaseEvidence,
+) -> Result<Option<u64>, FrameworkControlFailure> {
+    if !raw.acknowledgement.network_for_type_source
+        || !protected.acknowledgement.network_for_type_source
+        || raw.observation.network_for_type.object()
+            != Some(&raw.acknowledgement.sources.vpn_handle)
+    {
+        return Err(FrameworkControlFailure::NetworkForTypeUnavailable);
+    }
+    protected
+        .observation
+        .network_for_type
+        .value()
+        .copied()
+        .ok_or(FrameworkControlFailure::NetworkForTypeUnavailable)
+}
+
 fn network_queries(
     raw: &FrameworkPhaseEvidence,
     protected: &FrameworkPhaseEvidence,
@@ -465,6 +502,11 @@ fn network_queries(
             quiet: |e| {
                 let a = &e.acknowledgement;
                 !a.networks_source
+                    && !a.network_for_type_source
+                    && e.observation
+                        .network_for_type
+                        .value()
+                        .is_some_and(|h| *h != Some(a.sources.vpn_handle))
                     && !a.networks_filtered
                     && e.observation.networks.value().is_some_and(|v| {
                         !v.contains(&a.sources.vpn_handle)
@@ -477,11 +519,13 @@ fn network_queries(
             visible: after.networks.value().map(|v| v.contains(&vpn)),
             exposed_on_ordinary: false,
             filtered: ack.networks_filtered,
-            control: [before, after]
-                .iter()
-                .all(|o| o.networks.value().is_some_and(|v| v.contains(&ordinary)))
-                .then_some(())
-                .ok_or(Failure::OrdinaryObjectsChanged),
+            control: network_for_type(raw, protected).and_then(|_| {
+                [before, after]
+                    .iter()
+                    .all(|o| o.networks.value().is_some_and(|v| v.contains(&ordinary)))
+                    .then_some(())
+                    .ok_or(Failure::OrdinaryObjectsChanged)
+            }),
         },
         NetworkQuery {
             check: FrameworkCheck::Capabilities,
@@ -494,10 +538,12 @@ fn network_queries(
             injected: ack.capabilities_source,
             visible: after.vpn_capabilities.value().map(Option::is_some),
             exposed_on_ordinary: cap_control
-                && ordinary_caps.is_some_and(|c| c.vpn_transport || !c.not_vpn),
+                && ordinary_caps.is_some_and(CapabilityFields::exposes_vpn),
             filtered: ack.capabilities_filtered,
             control: if !cap_control {
                 Err(Failure::MissingCapabilityControl)
+            } else if fixture.vpn_transport_info && !caps.is_some_and(|c| c.vpn_transport_info) {
+                Err(Failure::MissingTransportInfoControl)
             } else if !ordinary_caps.is_some_and(CapabilityFields::ordinary) {
                 Err(Failure::OrdinaryObjectsChanged)
             } else {
@@ -562,6 +608,11 @@ fn observed_leaks(phases: &[FrameworkPhaseEvidence]) -> Vec<FrameworkCheck> {
         .filter(|q| q.positive && q.injected && (q.visible == Some(true) || q.exposed_on_ordinary))
         .map(|q| q.check)
         .collect();
+    if let Ok(Some(_)) = network_for_type(raw, protected)
+        && !leaked.contains(&FrameworkCheck::Networks)
+    {
+        leaked.push(FrameworkCheck::Networks);
+    }
     leaked.extend(crate::framework_legacy::observed_leaks(raw, protected));
     if crate::framework_default::leaked(raw, protected) {
         leaked.push(FrameworkCheck::DefaultNetwork);
@@ -647,7 +698,14 @@ pub fn evaluate_framework(
     for query in network_queries(raw, protected) {
         let scope = Scope::Check(query.check);
         if let Some(phase) = [prepared, revoked].into_iter().find(|e| !(query.quiet)(e)) {
-            result.fail(scope, Some(phase.envelope.phase), F::MissingNegativeControl);
+            let reason = if query.check == V::Networks
+                && phase.observation.network_for_type.value().is_none()
+            {
+                F::NetworkForTypeUnavailable
+            } else {
+                F::MissingNegativeControl
+            };
+            result.fail(scope, Some(phase.envelope.phase), reason);
         } else if !query.positive {
             result.fail(scope, Some(FrameworkPhase::Raw), F::MissingPositiveControl);
         } else if !query.injected {
@@ -666,7 +724,7 @@ pub fn evaluate_framework(
                 Some(FrameworkPhase::Protected),
                 F::ProductionPathNotObserved,
             );
-        } else if cleanup && query.visible == Some(false) {
+        } else if cleanup && query.visible == Some(false) && !result.leaked.contains(&query.check) {
             result.proven.push(query.check);
         }
     }
@@ -725,6 +783,7 @@ mod tests {
                 mtu: 1543,
                 ordinary_interface_name: "ipsec0000000009".into(),
                 ordinary_mtu: 1519,
+                vpn_transport_info: true,
                 package_visibility: None,
             },
         }
@@ -734,6 +793,7 @@ mod tests {
             vpn_transport: vpn,
             wifi_transport: !vpn,
             not_vpn: !vpn,
+            vpn_transport_info: vpn,
         }
     }
     fn links(vpn: bool) -> LinkFields {
@@ -784,6 +844,7 @@ mod tests {
                     system_server_start_ticks: 555,
                     hook_sha256: base.expected_hook_sha256.clone(),
                     networks_source: active,
+                    network_for_type_source: active,
                     capabilities_source: active,
                     properties_source: active,
                     networks_filtered: protected,
@@ -796,6 +857,7 @@ mod tests {
                     legacy: LegacySourceEvidence::default(),
                 },
                 observation: FrameworkObservation {
+                    network_for_type: Sample::Value(raw.then_some(101)),
                     networks: Sample::Value(if raw {
                         vec![11, 101, 102]
                     } else if protected {
@@ -1021,6 +1083,110 @@ mod tests {
             }
         }
         evidence
+    }
+
+    #[test]
+    fn vpn_type_lookup_needs_a_real_source_and_a_successful_null_reply() {
+        use FrameworkCheck::*;
+        let mut unsupported = phases();
+        for phase in &mut unsupported {
+            phase.observation.network_for_type = Sample::Error(ProbeError::Unsupported);
+        }
+        let result = evaluate_framework(&unsupported, true);
+        assert_eq!(result.proven, [Capabilities, LinkProperties]);
+        assert!(
+            result
+                .controls()
+                .contains(&FrameworkControlFailure::NetworkForTypeUnavailable)
+        );
+        for step in [1, 2] {
+            for missing in [false, true] {
+                let mut evidence = phases();
+                if missing {
+                    evidence[step].acknowledgement.network_for_type_source = false;
+                } else {
+                    evidence[step].observation.network_for_type =
+                        Sample::Error(ProbeError::Unsupported);
+                }
+                let result = evaluate_framework(&evidence, true);
+                assert_eq!(result.proven, [Capabilities, LinkProperties]);
+                assert!(result.leaked.is_empty());
+                assert!(
+                    result
+                        .controls()
+                        .contains(&FrameworkControlFailure::NetworkForTypeUnavailable)
+                );
+            }
+        }
+        let mut evidence = phases();
+        evidence[1].observation.network_for_type = Sample::Value(Some(102));
+        assert!(
+            !evaluate_framework(&evidence, true)
+                .proven
+                .contains(&Networks)
+        );
+        for reply in [101, 102, 11] {
+            let mut evidence = phases();
+            evidence[2].observation.network_for_type = Sample::Value(Some(reply));
+            let result = evaluate_framework(&evidence, true);
+            assert_eq!(result.leaked, [Networks]);
+            assert_eq!(result.proven, [Capabilities, LinkProperties]);
+            // The by-type query stands on its own if enumeration later fails.
+            evidence[2].observation.networks = Sample::Error(ProbeError::Timeout);
+            assert_eq!(evaluate_framework(&evidence[..3], false).leaked, [Networks]);
+        }
+        let mut quiet = phases();
+        quiet[0].observation.network_for_type = Sample::Value(Some(11));
+        assert!(evaluate_framework(&quiet, true).proven.contains(&Networks));
+        quiet[3].observation.network_for_type = Sample::Value(Some(101));
+        assert!(!evaluate_framework(&quiet, true).proven.contains(&Networks));
+    }
+
+    #[test]
+    fn transport_info_is_an_independent_signal_even_when_both_flags_are_clean() {
+        use FrameworkCheck::*;
+        let mut missing = phases();
+        missing[1].observation.vpn_capabilities = Sample::Value(Some(CapabilityFields {
+            vpn_transport_info: false,
+            ..caps(true)
+        }));
+        let result = evaluate_framework(&missing, true);
+        assert_eq!(result.proven, [Networks, LinkProperties]);
+        assert!(
+            result
+                .controls()
+                .contains(&FrameworkControlFailure::MissingTransportInfoControl)
+        );
+        for phase in &mut missing {
+            phase.envelope.fixture.vpn_transport_info = false;
+            phase.acknowledgement.fixture.vpn_transport_info = false;
+        }
+        assert!(
+            evaluate_framework(&missing, true)
+                .proven
+                .contains(&Capabilities)
+        );
+
+        let exposed = CapabilityFields {
+            vpn_transport_info: true,
+            ..caps(false)
+        };
+        let mut evidence = phases();
+        evidence[2].observation.ordinary_capabilities = Sample::Value(Some(exposed));
+        let result = evaluate_framework(&evidence, true);
+        assert_eq!(result.leaked, [Capabilities]);
+        assert_eq!(result.proven, [Networks, LinkProperties]);
+        let mut evidence = callback_phases();
+        evidence[2].observation.callbacks[0].events.push(
+            crate::framework_callbacks::CallbackEvent::Capabilities {
+                handle: 102,
+                value: exposed,
+            },
+        );
+        assert_eq!(
+            evaluate_framework(&evidence[..3], false).leaked,
+            [Callbacks]
+        );
     }
 
     #[test]

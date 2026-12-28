@@ -42,6 +42,7 @@ pub struct CoreCapabilityFields {
     pub vpn_transport: bool,
     pub wifi_transport: bool,
     pub not_vpn: bool,
+    pub vpn_transport_info: bool,
 }
 impl From<CoreCapabilityFields> for model::CapabilityFields {
     fn from(v: CoreCapabilityFields) -> Self {
@@ -49,6 +50,7 @@ impl From<CoreCapabilityFields> for model::CapabilityFields {
             vpn_transport: v.vpn_transport,
             wifi_transport: v.wifi_transport,
             not_vpn: v.not_vpn,
+            vpn_transport_info: v.vpn_transport_info,
         }
     }
 }
@@ -177,6 +179,7 @@ impl From<CoreLegacyOrdinarySample>
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreFrameworkObservation {
     pub networks: CoreHandlesSample,
+    pub network_for_type: CoreOptionalHandleSample,
     pub vpn_capabilities: CoreCapabilitySample,
     pub vpn_properties: CoreLinkSample,
     pub ordinary_capabilities: CoreCapabilitySample,
@@ -311,6 +314,7 @@ impl From<CoreFrameworkObservation> for model::FrameworkObservation {
     fn from(v: CoreFrameworkObservation) -> Self {
         Self {
             networks: v.networks.into(),
+            network_for_type: v.network_for_type.into(),
             vpn_capabilities: v.vpn_capabilities.into(),
             vpn_properties: v.vpn_properties.into(),
             ordinary_capabilities: v.ordinary_capabilities.into(),
@@ -377,6 +381,8 @@ simple_enum!(
     OrdinaryObjectsChanged,
     MissingRouteControl,
     MissingCapabilityControl,
+    MissingTransportInfoControl,
+    NetworkForTypeUnavailable,
     CallbackMismatch,
     ProbeUnavailable,
     CleanupUnconfirmed
@@ -533,6 +539,7 @@ mod tests {
             networks: CoreHandlesSample::Value {
                 value: (1..=257).collect(),
             },
+            network_for_type: CoreOptionalHandleSample::Value { value: Some(42) },
             vpn_capabilities: CoreCapabilitySample::Error {
                 error: CoreProbeError::Errno { code: 13 },
             },
@@ -542,6 +549,7 @@ mod tests {
                     vpn_transport: false,
                     wifi_transport: true,
                     not_vpn: true,
+                    vpn_transport_info: true,
                 }),
             },
             ordinary_properties: CoreLinkSample::Value {
@@ -559,6 +567,15 @@ mod tests {
             },
         };
         let mapped: model::FrameworkObservation = value.into();
+        assert_eq!(mapped.network_for_type, Sample::Value(Some(42)));
+        assert!(
+            mapped
+                .ordinary_capabilities
+                .value()
+                .unwrap()
+                .unwrap()
+                .vpn_transport_info
+        );
         assert!(!mapped.bounded());
         assert_eq!(mapped.vpn_properties, Sample::Value(None));
         assert!(

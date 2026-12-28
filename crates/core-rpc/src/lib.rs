@@ -736,6 +736,7 @@ mod tests {
                 vpn_transport: false,
                 wifi_transport: true,
                 not_vpn: true,
+                vpn_transport_info: false,
             };
             let links = LinkFields {
                 interface_name: Some("ipsec01".into()),
@@ -743,6 +744,7 @@ mod tests {
                 vpn_route: false,
             };
             let mut observation = FrameworkObservation::unavailable();
+            observation.network_for_type = Sample::Value(Some(42));
             observation.vpn_capabilities = Sample::Value(None);
             observation.vpn_properties = Sample::Error(ProbeError::Timeout);
             observation.ordinary_capabilities = Sample::Value(Some(caps));

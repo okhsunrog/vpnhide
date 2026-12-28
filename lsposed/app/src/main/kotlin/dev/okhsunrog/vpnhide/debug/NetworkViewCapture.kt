@@ -20,6 +20,7 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.SystemClock
 import dev.okhsunrog.vpnhide.networkBroadcastIntent
+import dev.okhsunrog.vpnhide.networkForType
 import dev.okhsunrog.vpnhide.registerPrivateNetworkReceiver
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -217,15 +218,11 @@ private fun captureLegacy(
                 guard(errors, "getNetworkInfo($name)") { cm.getNetworkInfo(type)?.let(::infoFacts) }
             },
         allNetworkInfo = guard(errors, "allNetworkInfo") { cm.allNetworkInfo.map(::infoFacts) }.orEmpty(),
-        networkForType = LEGACY_TYPES.mapValues { (name, type) -> guard(errors, "getNetworkForType($name)") { networkForType(cm, type) } },
+        networkForType =
+            LEGACY_TYPES.mapValues { (name, type) ->
+                guard(errors, "getNetworkForType($name)") { cm.networkForType(type)?.netId() }
+            },
     )
-
-// ConnectivityManager.getNetworkForType is hidden but public; a refusal surfaces
-// in `errors` through the guard rather than as a fake null answer.
-private fun networkForType(
-    cm: ConnectivityManager,
-    type: Int,
-): Int? = (ConnectivityManager::class.java.getMethod("getNetworkForType", Integer.TYPE).invoke(cm, type) as? Network)?.netId()
 
 private fun scanPhantoms(
     cm: ConnectivityManager,
