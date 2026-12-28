@@ -29,6 +29,23 @@ fn binary() -> &'static Path {
         })
         .1
 }
+
+fn install_executable(path: &Path) {
+    // A parallel test can fork while we are writing the ELF. Even an
+    // O_CLOEXEC writer inherited by that child blocks exec until it exits
+    // or execs. Only the fixture child opens the new inode for writing.
+    let dir = tempfile::tempdir_in(path.parent().unwrap()).unwrap();
+    let staged = dir.path().join("manager");
+    let status = Command::new(binary())
+        .arg("--copy-fixture")
+        .arg(&staged)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    fs::set_permissions(&staged, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::rename(staged, path).unwrap();
+}
+
 pub(crate) fn install(root: &Path) -> Manager {
     let private = root.join(crate::service::PERSIST_DIR.trim_start_matches('/'));
     fs::create_dir_all(&private).unwrap();
@@ -40,15 +57,7 @@ pub(crate) fn install(root: &Path) -> Manager {
     )
     .unwrap();
     let path = root.join("data/adb/ksud");
-    // A preceding test operation may still execute this inode. Replacing the
-    // pathname is safe; truncating a running ELF fails with ETXTBSY.
-    let staged = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
-    fs::copy(binary(), staged.path()).unwrap();
-    staged
-        .as_file()
-        .set_permissions(fs::Permissions::from_mode(0o700))
-        .unwrap();
-    staged.persist(&path).unwrap();
+    install_executable(&path);
     Manager::discover_owned(root, unsafe { libc::geteuid() }).unwrap()
 }
 pub(crate) fn discover(root: &Path) -> Manager {
@@ -115,7 +124,7 @@ fn magisk_usage_status_and_duplicate_runtime_image_match_the_device() {
     let dir = root.path().join("data/adb/magisk");
     fs::create_dir_all(&dir).unwrap();
     let installed = dir.join("magisk");
-    fs::copy(binary(), &installed).unwrap();
+    install_executable(&installed);
     let owner = unsafe { libc::geteuid() };
     let find = || Manager::discover_owned(root.path(), owner);
     assert_eq!(find().unwrap().identity.kind, ManagerKind::Magisk);
@@ -125,7 +134,7 @@ fn magisk_usage_status_and_duplicate_runtime_image_match_the_device() {
 
     let runtime = root.path().join("debug_ramdisk/magisk");
     fs::create_dir(runtime.parent().unwrap()).unwrap();
-    fs::copy(&installed, &runtime).unwrap();
+    install_executable(&runtime);
     assert_ne!(
         runtime.metadata().unwrap().ino(),
         installed.metadata().unwrap().ino()
@@ -156,14 +165,14 @@ fn swapped_executable_and_new_custom_installer_invalidate_preparation() {
     manager.require_unchanged().unwrap();
     let path = root.path().join("data/adb/ksud");
     fs::remove_file(&path).unwrap();
-    fs::copy(binary(), path).unwrap();
+    install_executable(&path);
     assert!(manager.require_unchanged().is_err());
 }
 #[test]
 fn ambiguous_manager_and_symlink_escape_are_refused() {
     let root = tempfile::tempdir().unwrap();
     let _ = install(root.path());
-    fs::copy(binary(), root.path().join("data/adb/apd")).unwrap();
+    install_executable(&root.path().join("data/adb/apd"));
     assert!(Manager::discover_owned(root.path(), unsafe { libc::geteuid() }).is_err());
     fs::remove_file(root.path().join("data/adb/apd")).unwrap();
     symlink(binary(), root.path().join("data/adb/apd")).unwrap();
@@ -213,7 +222,7 @@ fn replacing_discovery_symlink_cannot_reuse_the_old_pinned_target() {
     fs::rename(&original, &target).unwrap();
     symlink("manager-real", &original).unwrap();
     let manager = Manager::discover_owned(root.path(), unsafe { libc::geteuid() }).unwrap();
-    fs::copy(binary(), root.path().join("data/adb/manager-new")).unwrap();
+    install_executable(&root.path().join("data/adb/manager-new"));
     fs::remove_file(&original).unwrap();
     symlink("manager-new", &original).unwrap();
     assert!(manager.require_unchanged().is_err());

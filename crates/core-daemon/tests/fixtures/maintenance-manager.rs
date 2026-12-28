@@ -31,6 +31,9 @@ fn main() {
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["--copy-fixture", destination] => {
+            fs::copy("/proc/self/exe", destination).unwrap();
+        }
         ["-v"] if kind == "magisk" => println!("31.1:MAGISK:R"),
         ["--help"] if kind == "magisk" => {
             if adb.join("bad-help").exists() {
