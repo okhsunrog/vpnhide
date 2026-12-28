@@ -660,7 +660,7 @@ Recorded so they are not re-litigated.
 - **Binary fixed-layout structs at the kernel boundary (ioctl)** — type-safe and
   a clean single source via `bindgen`, but loses catability (no `cat`/`echo` for
   direct debugging), and `MAX_*` arrays bake ceilings into the ABI: a new field
-  shifts layout and forces a synchronous rebuild across 7 KMIs. Fragile to
+  shifts layout and forces a synchronous rebuild across all kmod profiles. Fragile to
   evolution. (If binary is ever needed, prefer TLV over flat structs.)
 - **Per-op commands / deltas** (`set`/`add`/`del`/`clear`) — friendlier to
   `echo >>`, but reintroduces stateful, history-dependent application: an

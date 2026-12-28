@@ -24,7 +24,7 @@ pin and a positive compiled sequence. PRs receive neither installation authority
 nor signing secrets. An unconfigured developer build remains usable but cannot
 prepare privileged package replacement.
 
-After the complete seven-KMI/KPM/two-ABI Zygisk bundle is assembled and checked,
+After the complete [Core bundle](core-module-lifecycle.md#entrypoints-and-layout) is assembled and checked,
 the same existing private key signs an exact bounded descriptor prefixed by
 `VPNHIDE-CORE-REPLACEMENT-v1\n`. Java KeyStore/Signature never exports the private
 key and never generates a fallback identity. RSA2048–8192/SHA256 PKCS1 and exact

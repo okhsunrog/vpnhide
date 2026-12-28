@@ -16,7 +16,9 @@ manager-applied policy. Recovery installer shims are installation adapters. The
 scaffold check enforces these boundaries; backend activation is not shell logic.
 
 The full package contains two daemon ABIs before customization, a verified
-payload manifest, seven kmod candidates, KPM and one passive Zygisk ABI pair.
+payload manifest, all [kmod profiles](../crates/artifact-model/src/manifest.rs),
+KPM and one passive Zygisk ABI pair. The [6.12 profiles](rfcs/0007-native-lifecycle.md#28-december-2026--experimental-612-generation-selection)
+cover two KMI generations using separate files in the same ZIP.
 There is no top-level `zygisk/` in the main module. Auto considers Builtin,
 kmod and KPM. Explicit Zygisk selection goes through Core's managed
 component. Backend switching and Core package replacement have distinct
