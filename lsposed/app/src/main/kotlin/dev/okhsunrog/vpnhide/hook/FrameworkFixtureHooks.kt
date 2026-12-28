@@ -279,11 +279,7 @@ internal class FrameworkFixtureHooks {
                     }
 
                     "getNetworkForType" -> {
-                        if (scope.get()?.transaction != FixtureTransaction.NETWORK_FOR_TYPE ||
-                            param.args.firstOrNull() != ConnectivityManager.TYPE_VPN
-                        ) {
-                            return
-                        }
+                        if (!isVpnTypeQuery(param, FixtureTransaction.NETWORK_FOR_TYPE)) return
                         param.result = active.objects.vpn
                         record("network_for_type_source", FixtureTransaction.NETWORK_FOR_TYPE)
                     }
@@ -491,12 +487,19 @@ internal class FrameworkFixtureHooks {
         }
     }
 
+    // Both diagnostic transactions deliberately exercise the deprecated type API.
+    @Suppress("DEPRECATION")
+    private fun isVpnTypeQuery(
+        param: XC_MethodHook.MethodHookParam,
+        transaction: FixtureTransaction,
+    ) = scope.get()?.transaction == transaction && param.args.firstOrNull() == ConnectivityManager.TYPE_VPN
+
     @Suppress("DEPRECATION")
     private fun injectLegacyType(
         param: XC_MethodHook.MethodHookParam,
         active: State,
     ) {
-        if (scope.get()?.transaction != FixtureTransaction.LEGACY_TYPE || param.args.firstOrNull() != ConnectivityManager.TYPE_VPN) return
+        if (!isVpnTypeQuery(param, FixtureTransaction.LEGACY_TYPE)) return
         if (param.result != null && param.result !is NetworkInfo) return
         param.result = active.objects.copyInfo(active.objects.vpnInfo)
         record("legacy_type_source", FixtureTransaction.LEGACY_TYPE)
