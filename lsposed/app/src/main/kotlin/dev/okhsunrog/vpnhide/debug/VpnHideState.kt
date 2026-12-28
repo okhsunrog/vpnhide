@@ -2,6 +2,8 @@ package dev.okhsunrog.vpnhide.debug
 
 import android.content.Context
 import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import dev.okhsunrog.vpnhide.AgentStatisticsState
 import dev.okhsunrog.vpnhide.DashboardMessage
 import dev.okhsunrog.vpnhide.DashboardState
@@ -51,7 +53,7 @@ import kotlinx.serialization.json.JsonElement
  *    names, which also made them unmovable between packages.
  * 1: initial.
  */
-internal const val VPNHIDE_STATE_SCHEMA: Int = 22
+internal const val VPNHIDE_STATE_SCHEMA: Int = 23
 
 /**
  * What to include in a captured [VpnHideState]. The ONE source of truth for the
@@ -167,7 +169,11 @@ internal data class DeviceInfo(
     val androidRelease: String,
     val sdk: Int,
     val abis: List<String>,
+    val pageSizeBytes: Long?,
 )
+
+internal fun readPageSizeBytes(query: () -> Long = { Os.sysconf(OsConstants._SC_PAGESIZE) }): Long? =
+    runCatching(query).getOrNull()?.takeIf { it > 0L }
 
 @Serializable
 internal data class DebugCaptureInfo(
@@ -297,6 +303,7 @@ internal fun buildVpnHideState(
                 androidRelease = Build.VERSION.RELEASE.orEmpty(),
                 sdk = Build.VERSION.SDK_INT,
                 abis = Build.SUPPORTED_ABIS.orEmpty().toList(),
+                pageSizeBytes = readPageSizeBytes(),
             ),
         selfNeedsRestart = selfNeedsRestart,
         gate = null,

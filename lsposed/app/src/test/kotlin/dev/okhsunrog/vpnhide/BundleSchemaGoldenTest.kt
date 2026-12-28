@@ -104,7 +104,7 @@ internal fun sampleBundleState(): VpnHideState {
         generatedAt = "2026-08-22T12:00:00+0300",
         captureKind = "debug",
         app = AppInfo("dev.okhsunrog.vpnhide", "1.2.5 (10205)"),
-        device = DeviceInfo("Google", "Pixel 8 Pro", "17", 36, listOf("arm64-v8a")),
+        device = DeviceInfo("Google", "Pixel 8 Pro", "17", 36, listOf("arm64-v8a"), pageSizeBytes = 4096L),
         selfNeedsRestart = false,
         gate = null,
         selfTestRunId = null,

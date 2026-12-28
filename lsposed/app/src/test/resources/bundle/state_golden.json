@@ -1,5 +1,5 @@
 {
-    "schema": 22,
+    "schema": 23,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -13,7 +13,8 @@
         "sdk": 36,
         "abis": [
             "arm64-v8a"
-        ]
+        ],
+        "pageSizeBytes": 4096
     },
     "selfNeedsRestart": false,
     "gate": null,

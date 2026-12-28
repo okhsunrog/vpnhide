@@ -4,8 +4,11 @@ import dev.okhsunrog.vpnhide.debug.AppInfo
 import dev.okhsunrog.vpnhide.debug.DeviceInfo
 import dev.okhsunrog.vpnhide.debug.RootShellDiag
 import dev.okhsunrog.vpnhide.debug.VpnHideState
+import dev.okhsunrog.vpnhide.debug.readPageSizeBytes
 import dev.okhsunrog.vpnhide.debug.redactSections
 import dev.okhsunrog.vpnhide.debug.toJson
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,7 +32,7 @@ class VpnHideStateTest {
             generatedAt = "2026-08-19T13:00:00+0300",
             captureKind = "debug",
             app = AppInfo("dev.okhsunrog.vpnhide", "1.2.4 (10204)"),
-            device = DeviceInfo("Google", "Pixel 8 Pro", "17", 36, listOf("arm64-v8a")),
+            device = DeviceInfo("Google", "Pixel 8 Pro", "17", 36, listOf("arm64-v8a"), pageSizeBytes = null),
             selfNeedsRestart = false,
             gate = null,
             nativeVerdict = null,
@@ -52,6 +55,17 @@ class VpnHideStateTest {
             debugCapture = null,
             errors = emptyList(),
         )
+    }
+
+    @Test
+    fun `page size is measured in bytes and unknown readings stay unknown`() {
+        for (bytes in listOf(4096L, 16384L)) {
+            assertEquals(bytes, readPageSizeBytes { bytes })
+        }
+        assertNull(readPageSizeBytes { -1L })
+        assertNull(readPageSizeBytes { 0L })
+        assertNull(readPageSizeBytes { error("sysconf unavailable") })
+        assertTrue(sampleState(ModuleState.NotInstalled).toJson().contains("\"pageSizeBytes\": null"))
     }
 
     @Test

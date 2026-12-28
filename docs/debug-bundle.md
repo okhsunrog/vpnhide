@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema 22, paired APK/Core RPC53 and diagnostic contract 16. Historical captures use
+schema 23, paired APK/Core RPC53 and diagnostic contract 16. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -28,7 +28,11 @@ jq '{schema, generatedAt, captureKind, captureOptions, errors}' state.json
 
 ## 2. The 30-second triage
 
-1. Read `schema`, `app`, `device`, `captureOptions` and `errors`.
+1. Read `schema`, `app`, `device`, `captureOptions` and `errors`. For kernel
+   module failures, check `device.pageSizeBytes` alongside the kernel release.
+   The APK reads it with `sysconf(_SC_PAGESIZE)` even with forensics disabled.
+   A null value means the reading was unavailable. ELF alignment alone cannot
+   tell you the running device's page size.
 2. Read `autonomousDiagnostics.availability`, `current`, source identities and
    `rootJoined`. Capture time is not measurement time.
 3. Read `autonomousDiagnostics.assessment.checks` for each outcome and its reason,
@@ -47,6 +51,7 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
+| 23 | main (unreleased) | `device.pageSizeBytes` records the system page size in bytes when available. |
 | 22 | main (unreleased) | A matching Zygisk publication can complete setup. Removed the always-false `nativeStatus.model.processCoverageComplete` field and the `awaiting_process_evidence` status. The pending filesystem reboot reason keeps `enabling` and drops the redundant `zygisk` parameter. Process observations remain separate. |
 | 21 | main (unreleased) | Removed the native RAW receipt. Kernel checks use the TUN twin. |
 | 20 | main (unreleased) | The boot outcome describes startup only. `nativeStatus.model.delivery.detail` carries the failed attempt’s capacity report or technical message. The typed reason stays under `result`. |

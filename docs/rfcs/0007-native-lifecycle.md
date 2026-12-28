@@ -54,6 +54,14 @@ An expected override is explainable without showing “unverified” forever.
   of candidate bytes or bypass of loader checks. Approval of this policy does
   not admit experimental preflight into production.
 
+## 28 December 2026 · kernel page size
+
+Defer separate 16 KiB kernel modules beyond 2.0. The
+[loader tests](../archive/2026-12-28-gki-ddk.md#final-package-and-separate-16-kib-experiment)
+establish a real compatibility difference but do not measure demand.
+Keep 16 KiB alignment for userspace binaries. Record the system page size
+in [state exports](../debug-bundle.md) independently of Core availability.
+
 ## Zygisk user contract
 
 One public Core ZIP, no independent activator or user-managed second policy.

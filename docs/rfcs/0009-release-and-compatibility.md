@@ -113,6 +113,8 @@ notifications.
 Telemetry would be a change from the published no-telemetry promise. If pursued,
 ask on first install **and** upgrade from pre-consent versions. Respect refusal
 and allow a later change. Exact model and firmware matter for OEM diagnosis.
+Include the [system page size](0007-native-lifecycle.md#28-december-2026--kernel-page-size)
+in the future field review to measure demand for other kernel builds.
 Review fields, linkage, transport, retention and language before claiming
 anonymity or shipping collection. Keep operational counters, aggregate analytics
 and explicitly shared support reports separate.
