@@ -161,6 +161,13 @@ and effective third-party metamodule installers, and independently verify the
 staged daemon/catalog before legacy removals. Magisk's global remove-modules CLI
 must never be used for per-module cleanup. These adapter contracts do not certify arbitrary forks.
 
+Magisk 31.1 may expose byte-identical copies of the same executable under
+`/data/adb/magisk` and `/debug_ramdisk`. Both paths must pass the ownership and
+ELF checks. Distinct Magisk images or multiple manager families still block
+selection. For Magisk's `--help` only, exit code 1 can be a usage response.
+The response must advertise the installer option on its own line. Other
+nonzero statuses remain unsuccessful.
+
 Reference sources checked for that staging boundary are
 [KernelSU module dispatch](https://github.com/tiann/KernelSU/blob/28db74f6f4692e97006ce9ebd8b19b9cc614b5b7/userspace/ksud/src/module.rs),
 its [installer](https://github.com/tiann/KernelSU/blob/28db74f6f4692e97006ce9ebd8b19b9cc614b5b7/userspace/ksud/src/installer.sh),

@@ -191,7 +191,13 @@ impl Manager {
                 Err(e) => return Err(e),
             };
             if found.iter().any(|v| {
-                v.identity.image.device == image.device && v.identity.image.inode == image.inode
+                // Magisk keeps an installed binary and can copy it into the
+                // boot ramdisk. Both paths passed the ownership checks above.
+                v.identity.kind == kind
+                    && ((v.identity.image.device == image.device
+                        && v.identity.image.inode == image.inode)
+                        || (kind == ManagerKind::Magisk
+                            && v.identity.image.identity == image.identity))
             }) {
                 continue;
             }
@@ -229,7 +235,8 @@ impl Manager {
                 &["module", "--help"]
             })?;
             let supported = if kind == ManagerKind::Magisk {
-                help.contains("--install-module")
+                help.lines()
+                    .any(|line| line.split_whitespace().next() == Some("--install-module"))
             } else {
                 help.lines()
                     .any(|l| l.split_whitespace().next() == Some("install"))
@@ -282,7 +289,12 @@ impl Manager {
             QUERY_LIMIT,
             OUTPUT_LIMIT,
         )?;
-        if result.timed_out || result.truncated || !result.output.status.success() {
+        // Magisk 31.1 returns 1 on its normal usage path. The caller must
+        // still find the actual install option. Version and install must exit 0.
+        let usage = self.identity.kind == ManagerKind::Magisk
+            && args == ["--help"]
+            && result.output.status.code() == Some(1);
+        if result.timed_out || result.truncated || (!result.output.status.success() && !usage) {
             return Err(invalid());
         }
         let mut text = result.output.stdout;

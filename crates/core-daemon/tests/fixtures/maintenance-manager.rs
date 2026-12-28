@@ -20,10 +20,10 @@ fn main() {
     let exe = fs::read_link("/proc/self/exe").unwrap();
     let adb = exe.parent().unwrap();
     let args: Vec<_> = env::args().skip(1).collect();
-    let kind = if exe.file_name().unwrap() == "apd" {
-        "apd"
-    } else {
-        "ksud"
+    let kind = match exe.file_name().unwrap().to_str().unwrap() {
+        "apd" => "apd",
+        "magisk" => "magisk",
+        _ => "ksud",
     };
     match args
         .iter()
@@ -31,6 +31,15 @@ fn main() {
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["-v"] if kind == "magisk" => println!("31.1:MAGISK:R"),
+        ["--help"] if kind == "magisk" => {
+            if adb.join("bad-help").exists() {
+                eprintln!("unknown option --install-module");
+            } else {
+                eprintln!("   --install-module ZIP      install a module zip file");
+            }
+            process::exit(1);
+        }
         ["--version"] => println!("{kind} fixture-1"),
         ["module", "--help"] => println!("install <zip>\nuninstall <id>\nlist"),
         ["module", "list"] => println!("[{{\"id\":\"vpnhide_core\"}}]"),

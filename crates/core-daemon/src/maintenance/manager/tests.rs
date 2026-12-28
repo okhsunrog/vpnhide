@@ -110,6 +110,39 @@ fn named_installer_copy_is_temporary_and_replacement_fails_closed() {
     assert_eq!(fs::read_to_string(dir.join("dispatch-count")).unwrap(), "1");
 }
 #[test]
+fn magisk_usage_status_and_duplicate_runtime_image_match_the_device() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("data/adb/magisk");
+    fs::create_dir_all(&dir).unwrap();
+    let installed = dir.join("magisk");
+    fs::copy(binary(), &installed).unwrap();
+    let owner = unsafe { libc::geteuid() };
+    let find = || Manager::discover_owned(root.path(), owner);
+    assert_eq!(find().unwrap().identity.kind, ManagerKind::Magisk);
+    fs::write(dir.join("bad-help"), b"").unwrap();
+    assert!(find().is_err());
+    fs::remove_file(dir.join("bad-help")).unwrap();
+
+    let runtime = root.path().join("debug_ramdisk/magisk");
+    fs::create_dir(runtime.parent().unwrap()).unwrap();
+    fs::copy(&installed, &runtime).unwrap();
+    assert_ne!(
+        runtime.metadata().unwrap().ino(),
+        installed.metadata().unwrap().ino()
+    );
+    assert_eq!(find().unwrap().identity.kind, ManagerKind::Magisk);
+    // Both paths report the same version even after the bytes diverge.
+    use std::io::Write;
+    OpenOptions::new()
+        .append(true)
+        .open(runtime)
+        .unwrap()
+        .write_all(b"another build")
+        .unwrap();
+    assert!(find().is_err());
+}
+
+#[test]
 fn swapped_executable_and_new_custom_installer_invalidate_preparation() {
     let root = tempfile::tempdir().unwrap();
     let manager = install(root.path());
