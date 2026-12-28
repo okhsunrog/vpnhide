@@ -44,6 +44,34 @@ confirm specialization. Withdrawing the runtime left the current files
 until reboot. The next boot retained the withdrawal metadata and no active
 libraries. A subsequent manual switch to KPM succeeded.
 
+## KernelSU Next 3.4.2, Pixel 7 Pro
+
+The Android 17 device ran Core `d984b991`, APK `6a0a24f4`, Vector 2.2 and
+KPatch-Next. Native remained on KPM in Auto throughout. The two service probes
+were the same as on Cuttlefish. The main module kept its normal layout.
+Each change of provider family included an intermediate boot without one.
+
+| Provider or control | Plain starts | Starts with directory | Automatic check result |
+| --- | ---: | ---: | --- |
+| NeoZygisk 2.3 debug | 1 | 1 | 22/22 |
+| NeoZygisk 2.4 release | 1 | 1 | 22/22 |
+| NeoZygisk disabled, Vector enabled | 1 | 1 | 14/22, Java unverified |
+| NeoZygisk restored, plain probe disabled | 0 | 1 | 22/22 |
+| Zygisk Next 1.5.3 | 1 | 1 | 22/22 |
+| Zygisk Next enabled, Vector disabled | 1 | 1 | 14/14, Java outside scope |
+| Vector restored | 1 | 1 | 22/22 |
+| ReZygisk 1.0.0 | 1 | 1 | 22/22 |
+| No provider, Vector enabled, three boots | 1 each | 1 each | 14/22 each |
+
+Both Zygisk Next boots with Vector enabled and the ReZygisk boot each
+passed ten additional full runs. The settings digest stayed constant.
+After removal of the probes the original provider and 22/22 result returned.
+
+The bridge reported an inactive Java layer when Vector itself was disabled.
+With Vector configured but its provider disabled, it reported a reboot
+request. Rebooting with the same missing prerequisite cannot resolve that
+case. See [module troubleshooting](../help/en/module-not-active.md).
+
 ## What remains open
 
 These observations distinguish service startup, publication of the files
