@@ -259,7 +259,9 @@ mod tests {
             modules: vec![bound("a", kg7, 'a'), bound("b", kg7, 'b')],
             ..Default::default()
         };
-        let resolve = |release, obs| resolve_with_modules(&manifest, release, obs).unwrap();
+        let resolve = |release: &str, obs: &Observation| {
+            resolve_with_modules(&manifest, release, obs).unwrap()
+        };
         let matched = resolve("6.12.97-custom", &obs);
         assert_eq!(matched.candidates.len(), 1);
         assert_eq!(matched.candidates[0].kmi, ANDROID16_612_KG7);

@@ -296,6 +296,10 @@ def container_build_one(runtime: str, is_podman: bool, repo_root: Path, kmi: str
         "--inside-container",
         "--kmi",
         kmi,
+        # A mismatched prebuilt image must fail, not stamp its default
+        # kernel tree as the requested profile.
+        "--kdir",
+        f"/opt/ddk/kdir/{kmi}",
     ]
     print(f"[{kmi}] {' '.join(cmd)}", flush=True)
     subprocess.run(cmd, check=True)

@@ -56,6 +56,21 @@ class UpdateDistributionTests(unittest.TestCase):
             )
             run.assert_not_called()
 
+    def test_container_build_pins_the_requested_tree_even_with_a_prebuilt_image(self):
+        module = load("kmod/build.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {"VPNHIDE_DDK_6_12_IMAGE": "prepared", "VPNHIDE_TOOLING": __file__}
+            with (
+                patch.dict(os.environ, env),
+                patch.object(module, "get_build_version", return_value="2.0.0"),
+                patch.object(module.subprocess, "run") as run,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                module.container_build_one("docker", False, root, "android16-6.12-kg7")
+                argv = run.call_args.args[0]
+                self.assertEqual(argv[argv.index("--kdir") + 1], "/opt/ddk/kdir/android16-6.12-kg7")
+
     def test_internal_backend_producers_remove_retired_update_feeds(self):
         for relative in ("kmod/build.py", "kmod/kpm/build.py", "zygisk/build.py"):
             with self.subTest(producer=relative), tempfile.TemporaryDirectory() as directory:

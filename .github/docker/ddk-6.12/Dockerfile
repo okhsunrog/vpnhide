@@ -56,4 +56,4 @@ FROM source
 ARG KMI
 RUN rm -rf /opt/ddk/kdir/android16-6.12
 COPY --from=kernel /export/ /opt/ddk/kdir/${KMI}/
-ENV KBUILD_GENDWARFKSYMS_STABLE=1
+ENV KDIR=/opt/ddk/kdir/${KMI} KERNEL_SRC=/opt/ddk/kdir/${KMI} KBUILD_GENDWARFKSYMS_STABLE=1
