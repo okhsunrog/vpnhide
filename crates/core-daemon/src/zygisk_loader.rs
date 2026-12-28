@@ -1021,8 +1021,10 @@ impl LoaderRegistry {
             return Err("managed projection requires journaled bootstrap authority".into());
         }
         let _worker_lease = crate::autonomous::android_worker::lease_before(
-            crate::boot_time::BootDeadline::from_now(Duration::from_secs(30))
-                .map_err(|e| e.to_string())?,
+            crate::boot_time::BootDeadline::from_now(
+                crate::autonomous::android_worker::START_BUDGET,
+            )
+            .map_err(|e| e.to_string())?,
         )?;
         if self
             .context

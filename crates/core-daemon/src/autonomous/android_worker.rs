@@ -9,6 +9,8 @@ use std::time::Duration;
 use vpnhide_loader_ipc::{WORKER_PROCESS, image};
 
 static OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) const START_BUDGET: Duration = Duration::from_secs(30);
+const CMD_BUDGET: Duration = Duration::from_secs(2);
 pub(crate) fn lease() -> io::Result<std::sync::MutexGuard<'static, ()>> {
     OWNER.try_lock().map_err(|error| match error {
         std::sync::TryLockError::WouldBlock => io::Error::new(
@@ -50,11 +52,11 @@ fn lease_from_before(
 
 const COMPONENT: &str = "dev.okhsunrog.vpnhide/.diagnostics.LoaderProbeService";
 
-fn run(args: &[&str]) -> io::Result<()> {
+fn run(args: &[&str], budget: Duration) -> io::Result<()> {
     let mut command = std::process::Command::new("/system/bin/cmd");
     command.args(args);
-    let name = args[..2].join(" ");
-    let output = vpnhide_activator::output_with_timeout(&mut command, Duration::from_secs(2))
+    let name = args.strip_prefix(&["-w"]).unwrap_or(args)[..2].join(" ");
+    let output = vpnhide_activator::output_with_timeout(&mut command, budget)
         .map_err(|error| io::Error::new(error.kind(), format!("Android worker {name}: {error}")))?;
     if !output.status.success() {
         return Err(io::Error::other(format!(
@@ -108,7 +110,10 @@ pub fn prepare_fresh(app_dir: &Path) -> io::Result<()> {
     if existing(app_dir)? {
         // AOSP returns nonzero even for its "Service stopped" branch. Command
         // status is not exit evidence: observe actual dedicated-process absence.
-        let stopped = run(&["activity", "stop-service", "--user", "0", "-n", COMPONENT]);
+        let stopped = run(
+            &["activity", "stop-service", "--user", "0", "-n", COMPONENT],
+            CMD_BUDGET,
+        );
         let deadline = BootDeadline::from_now(Duration::from_secs(2))?;
         while existing(app_dir)? {
             if deadline.expired(BootInstant::now()?) {
@@ -123,8 +128,12 @@ pub fn prepare_fresh(app_dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn launch() -> io::Result<()> {
-    run(&[
+fn idle_command(
+    sdk: Option<u32>,
+    boot_completed: Option<&str>,
+) -> (&'static [&'static str], Duration) {
+    const REQUEST: &[&str] = &[
+        "-w",
         "deviceidle",
         "tempwhitelist",
         "-u",
@@ -132,14 +141,51 @@ pub fn launch() -> io::Result<()> {
         "-d",
         "5000",
         "dev.okhsunrog.vpnhide",
-    ])?;
-    run(&["activity", "start-service", "--user", "0", "-n", COMPONENT])
+    ];
+    // PackageManager can answer before DeviceIdleController is published.
+    // Android 11+ can wait for that Binder service as part of the same call.
+    if sdk.is_some_and(|api| api >= 30) && boot_completed != Some("1") {
+        (REQUEST, START_BUDGET)
+    } else {
+        (&REQUEST[1..], CMD_BUDGET)
+    }
+}
+
+pub fn launch() -> io::Result<()> {
+    let (args, budget) = idle_command(
+        super::environment::sdk(),
+        vpnhide_activator::sys::property("sys.boot_completed").as_deref(),
+    );
+    run(args, budget)?;
+    run(
+        &["activity", "start-service", "--user", "0", "-n", COMPONENT],
+        CMD_BUDGET,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn only_early_boot_on_supported_android_waits_for_the_service() {
+        let (normal, budget) = idle_command(Some(37), Some("1"));
+        assert_eq!(normal[..2], ["deviceidle", "tempwhitelist"]);
+        assert_eq!(budget, CMD_BUDGET);
+        for api in [None, Some(28), Some(29)] {
+            assert_eq!(idle_command(api, None), (normal, CMD_BUDGET));
+        }
+        for api in [30, 37] {
+            for boot in [None, Some("0")] {
+                let (early, budget) = idle_command(Some(api), boot);
+                assert_eq!(early[0], "-w");
+                assert_eq!(&early[1..], normal);
+                assert_eq!(budget, START_BUDGET);
+            }
+        }
+    }
+
     #[test]
     fn waiting_worker_lease_observes_release_without_busy_and_never_grants_after_deadline() {
         let owner = Mutex::new(());

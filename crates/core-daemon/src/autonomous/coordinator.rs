@@ -1,5 +1,6 @@
 //! One Core-owned bounded run. No network/VPN prerequisite, app-supplied root
 //! path, shell command, per-open restart, or inference from worker-owned PASS.
+use super::android_worker::START_BUDGET;
 use super::boot_time::{BootDeadline, BootInstant};
 use std::fs;
 use std::io;
@@ -25,7 +26,6 @@ use vpnhide_diagnostic_model::framework::{FrameworkWorkerRequest, FrameworkWorke
 mod native_worker;
 
 const WORKER: &str = vpnhide_loader_ipc::WORKER_PROCESS;
-const START_BUDGET: Duration = Duration::from_secs(30);
 const NATIVE_BUDGET: Duration = Duration::from_secs(10);
 const FRAMEWORK_BUDGET: Duration =
     Duration::from_millis(vpnhide_diagnostic_model::framework::FRAMEWORK_LEASE_MS);

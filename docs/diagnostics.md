@@ -17,6 +17,13 @@ a screen, a state read, Agent Bridge inspection or an export does not start a
 suite. A real VPN, external connectivity and the APK's split-tunnel membership
 are not prerequisites. Network facts in a debug capture have a different purpose.
 
+The [worker launcher](../crates/core-daemon/src/autonomous/android_worker.rs)
+can run before Android publishes DeviceIdleController. During startup on
+Android 11 and later it uses the [service wait option](https://android.googlesource.com/platform/frameworks/native/+/android-11.0.0_r1/cmds/cmd/cmd.cpp#206)
+in the temporary allowlist command, bounded by the worker startup budget.
+The command returns as soon as the service is ready. A refusal or timeout
+still leaves the launch unverified.
+
 [Coverage](../crates/diagnostic-model/src/coverage.rs) derives expected readers
 from the selected family, framework expectation, SDK and optional filesystem
 setting. A typical combined plan has 11 native groups, eight framework groups
