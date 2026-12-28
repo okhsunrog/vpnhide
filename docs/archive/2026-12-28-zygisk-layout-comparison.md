@@ -173,3 +173,52 @@ These trials establish the reboot boundary and feasibility of switching
 in place. The prototype does not provide recovery between directory
 publication and preference persistence. It did not test a signed Core
 upgrade, general app targeting, migration or a second ABI at runtime.
+
+## Integrated switching and recovery
+
+The production chooser in `a7ceb849` added direct exit to Auto, kmod or
+KPM. The combined directory and the APK warning use the existing RPC 53
+request. Tests below include an isolated build that can terminate its
+worker or installer at a specified persistence boundary. That facility
+is absent from production Android builds.
+
+On Pixel 7 Pro with KernelSU Next, the interrupted choice kept its prior
+value before the directory rename. After the rename the restarted worker
+confirmed the changed choice without resubmission. An interruption during
+the installer's publication aborted the update and left the old process
+working. The next successful update preserved an explicit rule for a
+separate test application and received a fresh grant on the next boot.
+
+A process restart after the exit request could renew the running Zygisk
+grant. The historical installer check mistook that newer operation number
+for a new choice. Core `1957a9aa` recovered the preserved failing state
+on upgrade. With the same non-self rule, terminating the ordinary worker
+again after requesting KPM reproduced the operation order. The old
+session still passed 22/22 with Zygisk, then KPM passed three times after
+one reboot. Direct exit to kmod passed twice. No second module was staged.
+
+Cuttlefish ARM64 with QEMU TCG, KernelSU Next, NeoZygisk 2.4 and Vector 2.2
+started in kmod, entered Zygisk, installed a Core update with different
+library hashes, and returned directly to kmod. All three states with
+path hiding enabled reached 22/22 after startup. Cold worker start and
+stop deadlines were exceeded during heavy guest activity. The guest's
+automatic system report was stopped during these trials. Production
+timeouts were unchanged.
+
+The x86-64 KVM guest used Magisk 31.1, a test build of the service for
+x86-64 and the ARM catalog. Reproduced interruption before and after
+rename in both directions, update refusal during installer failure,
+successful update and exit via Auto. With Magisk's built-in provider,
+the unsupported library produced an empty `zygisk/unloaded` marker.
+Both exit and installation refused it until the fix in `e98e9776`.
+Updating the same installation and withdrawing the directory then worked.
+The guest did not establish ARM hook coverage.
+
+During one Pixel 7 Pro boot the selection required both Zygisk ABIs on a
+64-bit-only device. A paired experiment on that phone ran the two
+inventory functions under the same process churn. The earlier scan
+reported an ARM32 requirement 26 out of 750 times, each with a vanished
+PID. The revised scan in `317ed7be` reported zero. A missing 64-bit
+zygote, a live secondary zygote or an unreadable process that remains
+present still requires the conservative result. The failing boot did not
+record the exact process that disappeared.
