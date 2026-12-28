@@ -44,6 +44,13 @@ Independent module inventory still checks the standalone `vpnhide_zygisk`
 directory, including the last scan before dispatch. A late independent
 installation must still prevent conflicting activation.
 
+Publishing the temporary empty Zygisk policy does not establish that an
+Android worker started. If startup failed at that point, an explicit Repair
+rechecks the current boot, source, recipient and authorization, then requests
+a fresh worker observation before selection. A newer user policy, a changed
+backend choice or an existing selection excludes this retry. Only uncertain
+writes use the durable bootstrap settlement path.
+
 Native/Ports boot application and backend observation have their own bounded work.
 Autonomous diagnostics owns its fixtures and background admission; external VPN
 presence and APK split-tunnel membership are not readiness prerequisites.

@@ -43,6 +43,10 @@ pub(crate) fn inspect(
     env: &NativeEnv,
     uid: u32,
 ) -> Result<ProjectionBootstrap, String> {
+    // Only an unresolved write can be settled by the durable recovery phase.
+    if !journal.bootstrap_uncertain() {
+        return Err("bootstrap has no uncertain publication".into());
+    }
     inspect_owned(
         journal,
         env,
@@ -64,8 +68,10 @@ pub(crate) fn inspect_owned(
         .authority
         .reference()
         .ok_or("bootstrap grant identity unavailable")?;
-    if work.outcome != PhaseOutcome::Unknown
-        || !work.publication_intent
+    if !matches!(
+        work.outcome,
+        PhaseOutcome::Unknown | PhaseOutcome::Confirmed
+    ) || !work.publication_intent
         || !work.valid(journal)
         || env
             .modules
@@ -85,6 +91,32 @@ pub(crate) fn inspect_owned(
     Ok(work.clone())
 }
 
+pub(super) fn needs_worker(
+    journal: &Journal,
+    selected: Option<vpnhide_core_rpc::NativeBackend>,
+) -> bool {
+    let Some(work) = &journal.zygisk_bootstrap else {
+        return false;
+    };
+    if work.outcome == PhaseOutcome::Unknown {
+        return true;
+    }
+    // A confirmed empty grant proves publication only. If the first worker
+    // never started, Repair needs a fresh observation before selecting Zygisk.
+    work.outcome == PhaseOutcome::Confirmed
+        && selected.is_none()
+        && !journal.has_unknown()
+        && journal.backend_choice.as_ref().is_some_and(|choice| {
+            choice.request.choice.preference() == vpnhide_core_rpc::BackendPreference::Zygisk
+        })
+        && journal.zygisk_authority.as_ref().is_none_or(|policy| {
+            policy
+                .reference()
+                .zip(work.authority.reference())
+                .is_some_and(|(policy, bootstrap)| policy.boot_id != bootstrap.boot_id)
+        })
+}
+
 impl crate::server::CoreState {
     pub(crate) fn prepare_bootstrap_recovery(
         &self,
@@ -97,12 +129,9 @@ impl crate::server::CoreState {
         };
         let journal = {
             let store = self.engine.store.lock().expect("config mutex");
+            let snapshot = self.snapshot();
             if store.journal.get(op).is_some()
-                || store
-                    .journal
-                    .zygisk_bootstrap
-                    .as_ref()
-                    .is_none_or(|work| work.outcome != PhaseOutcome::Unknown)
+                || !needs_worker(&store.journal, snapshot.runtime.native.selected())
             {
                 return Ok(());
             }
@@ -114,7 +143,7 @@ impl crate::server::CoreState {
             if store.journal.is_retired(op) {
                 return Err(SubmitError::Expired);
             }
-            if op.0 == 0 || op.0 > store.journal.issued_through {
+            if op.0 > store.journal.issued_through {
                 return Err(SubmitError::Rejected {
                     reason: "operation_not_allocated".into(),
                 });
@@ -125,8 +154,8 @@ impl crate::server::CoreState {
                 });
             }
             if store.config.is_none()
-                || self.snapshot().startup_error.is_some()
-                || self.snapshot().storage_fault.is_some()
+                || snapshot.startup_error.is_some()
+                || snapshot.storage_fault.is_some()
             {
                 return Err(SubmitError::Unavailable);
             }
@@ -144,7 +173,10 @@ impl crate::server::CoreState {
             .ok_or(SubmitError::Unavailable)?
             .env
             .clone();
-        inspect(&journal, &env, 0).map_err(|reason| SubmitError::Rejected { reason })?;
+        let running =
+            std::fs::File::open("/proc/self/exe").map_err(|_| SubmitError::Unavailable)?;
+        inspect_owned(&journal, &env, &running, 0)
+            .map_err(|reason| SubmitError::Rejected { reason })?;
         // A real fresh Android specialization is required by ordinary selection.
         // The probe is off-writer and never publishes or revokes authorization.
         self.loader

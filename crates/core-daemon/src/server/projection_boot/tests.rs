@@ -714,6 +714,29 @@ fn explicit_bootstrap_readback_keeps_unknown_and_exposure_and_requires_exact_cur
 }
 
 #[test]
+fn confirmed_empty_grant_can_reprobe_without_settling_a_write_or_replacing_a_policy() {
+    use super::resolution::{inspect, inspect_owned, needs_worker};
+    let (_root, state, env, paths) = ready_bootstrap();
+    bootstrap(&state, &env).unwrap();
+    let mut journal = journal::read(&paths.persistent.join("journal.json")).unwrap();
+    let running = File::open(paths.source().join("vpnhide-core")).unwrap();
+    let uid = unsafe { libc::geteuid() };
+    assert!(needs_worker(&journal, None));
+    assert!(!needs_worker(&journal, Some(NativeBackend::Zygisk)));
+    assert!(!needs_worker(&journal, Some(NativeBackend::Kpm)));
+    assert!(inspect_owned(&journal, &env, &running, uid).is_ok());
+    assert!(inspect(&journal, &env, uid).is_err());
+    assert!(!journal.bootstrap_uncertain());
+    let mut superseded = journal.clone();
+    superseded.zygisk_authority =
+        Some(journal.zygisk_bootstrap.as_ref().unwrap().authority.clone());
+    assert!(!needs_worker(&superseded, None));
+    journal.backend_choice = None;
+    assert!(!needs_worker(&journal, None));
+    state.shutdown();
+}
+
+#[test]
 fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
     use vpnhide_core_rpc::CoreCommand;
     let (root, state, _env, _paths) = ready_bootstrap();
