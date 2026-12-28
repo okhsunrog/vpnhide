@@ -1,7 +1,7 @@
 //! Literal procfs interface evidence. A denied read is not hiding proof.
 use crate::{
-    ControlFailure, MAX_INTERFACES, NativeFixtureSpec, NativeReadActor, ObservedAddress,
-    ProcReadDenial, Sample, fixture_addresses,
+    ControlFailure, FileReadDenial, MAX_INTERFACES, NativeFixtureSpec, NativeReadActor,
+    ObservedAddress, Sample, fixture_addresses,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -80,8 +80,8 @@ impl ProcInterfaceMeasurement {
 pub struct ProcInterfaceAccessDenial {
     pub check: ProcInterfaceCheck,
     #[serde(rename = "raw")]
-    pub control: ProcReadDenial,
-    pub protected: ProcReadDenial,
+    pub control: FileReadDenial,
+    pub protected: FileReadDenial,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,9 +126,9 @@ fn controlled<T>(
     positive: impl Fn(&T) -> bool,
     ordinary: impl Fn(&T) -> bool,
 ) {
-    fn denial<T>(sample: Option<&Sample<T>>) -> Option<ProcReadDenial> {
+    fn denial<T>(sample: Option<&Sample<T>>) -> Option<FileReadDenial> {
         match sample? {
-            Sample::Error(error) => error.proc_read_denial(),
+            Sample::Error(error) => error.file_read_denial(),
             Sample::Value(_) => None,
         }
     }

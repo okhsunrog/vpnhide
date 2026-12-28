@@ -122,6 +122,7 @@ impl UpTun {
 
 pub struct NativeCompletion {
     pub bind_request_denied: bool,
+    pub android_paths: vpnhide_diagnostic_model::AndroidPathDenials,
     pub link_request_denial: Option<vpnhide_diagnostic_model::LinkRequestDenial>,
     pub filesystem: vpnhide_diagnostic_model::ScopedFilesystemResult,
     pub sys_interfaces: vpnhide_diagnostic_model::ScopedSysInterfaceResult,
@@ -359,6 +360,7 @@ impl TunFixture {
         NativeCompletion {
             bind_request_denied: result.bind_request_denied,
             link_request_denial: result.link_request_denial,
+            android_paths: result.android_paths,
             filesystem: result.filesystem,
             sys_interfaces: result.sys_interfaces,
             proc_interfaces: result.proc_interfaces,
@@ -407,6 +409,7 @@ impl TunFixture {
         NativeCompletion {
             bind_request_denied: false,
             link_request_denial: None,
+            android_paths: Default::default(),
             filesystem: vpnhide_diagnostic_model::evaluate_filesystem_fixture(
                 &self.spec,
                 measurements.map(|m| m.filesystem.as_ref()),

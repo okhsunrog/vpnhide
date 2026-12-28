@@ -5,23 +5,26 @@ use std::{
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     time::{Duration, Instant},
 };
-use vpnhide_diagnostic_model::{NativeReadActor, ProbeError, ProcReadDenial, ProcReadStage};
+use vpnhide_diagnostic_model::{FileReadDenial, FileReadStage, NativeReadActor, ProbeError};
 pub(crate) enum ProcFile {
     InterfaceStats,
     Ipv6Addresses,
     RoutesIpv4,
     RoutesIpv6,
 }
-fn error(stage: ProcReadStage, no_data: bool) -> ProbeError {
+fn error(stage: FileReadStage, no_data: bool) -> ProbeError {
     let errno = io::Error::last_os_error()
         .raw_os_error()
         .filter(|e| *e > 0)
         .unwrap_or(libc::EIO);
     if no_data && matches!(errno, libc::EACCES | libc::EPERM) {
-        ProbeError::ProcPermissionDenied(ProcReadDenial { stage, errno })
+        ProbeError::FilePermissionDenied(FileReadDenial { stage, errno })
     } else {
         ProbeError::Errno(errno)
     }
+}
+pub(crate) fn open_error() -> ProbeError {
+    error(FileReadStage::Open, true)
 }
 pub(crate) struct ProcBytes {
     pub bytes: Vec<u8>,
@@ -71,7 +74,7 @@ fn read_into(
         }
     };
     if raw < 0 {
-        return Err(error(ProcReadStage::Open, true));
+        return Err(open_error());
     }
     let fd = unsafe { OwnedFd::from_raw_fd(raw as libc::c_int) };
     let mut buffer = [0u8; 4096];
@@ -97,7 +100,7 @@ fn read_into(
             if io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
-            return Err(error(ProcReadStage::Read, bytes.is_empty()));
+            return Err(error(FileReadStage::Read, bytes.is_empty()));
         }
         if size == 0 {
             return Ok(());

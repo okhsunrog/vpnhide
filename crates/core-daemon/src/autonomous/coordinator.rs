@@ -330,6 +330,7 @@ struct NativeEvidence {
     address_snapshot_unstable: bool,
     kernel_filters: Option<KernelFilterResult>,
     android_twin: Option<DiagnosticThreadIdentity>,
+    android_paths: AndroidPathDenials,
     bind_request_denied: bool,
     link_request_denial: Option<LinkRequestDenial>,
     routes: Option<ScopedRouteResult>,
@@ -351,6 +352,7 @@ impl NativeEvidence {
     fn record(self, run: &mut DiagnosticRun) -> Option<ScopedNativeResult> {
         run.kernel_filters = self.kernel_filters;
         run.android_twin = self.android_twin;
+        run.android_paths = self.android_paths;
         run.bind_request_denied = self.bind_request_denied;
         run.link_request_denial = self.link_request_denial;
         run.routes = self.routes;
@@ -525,6 +527,7 @@ impl Coordinator {
         let run = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -887,6 +890,7 @@ impl Coordinator {
             address_snapshot_unstable,
             kernel_filters,
             android_twin,
+            android_paths: completion.android_paths,
             bind_request_denied: completion.bind_request_denied,
             link_request_denial: completion.link_request_denial,
             routes: Some(routes),
@@ -1928,6 +1932,7 @@ mod tests {
         let last = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -1982,6 +1987,7 @@ mod tests {
         let last = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,
@@ -2217,6 +2223,7 @@ mod tests {
         let run = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,

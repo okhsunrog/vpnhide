@@ -91,6 +91,16 @@ Denied reads in a Core child, generic errors and timeouts cannot satisfy this
 rule. The older RPC field name `raw` identifies the comparison sample on
 the wire. Neither app sample disables filtering.
 
+With path checks enabled, the worker can read some paths while Android
+restricts others. Core evaluates each stat, access, directory open and
+listing separately. For a restricted lookup both readers must be denied on
+the ordinary twin and loopback. The direct lookup of the VPN path must also
+be denied. Its libc lookup may already report absence. A listing needs a
+permission denial at open in both readers on both samples. Each operation
+also needs live root controls and cleanup. A row can combine observed absence
+with these restrictions and reports the Android limitation. One positive
+exposure through an expected reader still makes that row a leak.
+
 Core never disables native filtering for the diagnostic thread. The
 [same evaluator](../crates/diagnostic-model/src/native_twin.rs) checks each
 surface against a VPN TUN and a neutral TUN. Routes and rules have their

@@ -229,6 +229,8 @@ pub struct DiagnosticRun {
     /// still needs its own observations of the ordinary control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android_twin: Option<crate::DiagnosticThreadIdentity>,
+    #[serde(default, skip_serializing_if = "crate::AndroidPathDenials::is_empty")]
+    pub android_paths: crate::AndroidPathDenials,
     /// Both readers observed EPERM on VPN, twin and loopback with unbound
     /// socket readback. Older runs contain no evidence of a platform denial.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -364,6 +366,7 @@ mod tests {
         let mut run = DiagnosticRun {
             kernel_filters: Some(crate::assessment::tests::twin_evidence()),
             android_twin: None,
+            android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,

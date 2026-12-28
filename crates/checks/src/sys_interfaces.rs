@@ -78,7 +78,7 @@ fn direct(path: &CStr) -> Result<Vec<String>, ProbeError> {
         )
     };
     if fd < 0 {
-        return Err(error());
+        return Err(crate::proc_read::open_error());
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) };
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -126,7 +126,7 @@ fn clear_errno() {
 fn library(path: &CStr) -> Result<Vec<String>, ProbeError> {
     let dir = unsafe { libc::opendir(path.as_ptr()) };
     if dir.is_null() {
-        return Err(error());
+        return Err(crate::proc_read::open_error());
     }
     struct Directory(*mut libc::DIR);
     impl Drop for Directory {

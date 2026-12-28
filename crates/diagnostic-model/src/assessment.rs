@@ -196,6 +196,32 @@ fn add_controls(controls: &mut Vec<ControlFailure>, extra: &[ControlFailure]) {
     }
 }
 
+fn paths_covered<T: PartialEq>(
+    expected: impl Iterator<Item = T>,
+    proven: &[T],
+    denied: &[T],
+    controls: &[ControlFailure],
+) -> bool {
+    // A generic failure cannot complete a path. Every missing measurement
+    // needs its own qualified denial for the same reader, path and operation.
+    if controls
+        .iter()
+        .any(|c| *c != ControlFailure::ProbeUnavailable)
+    {
+        return false;
+    }
+    let mut used_denial = false;
+    for check in expected {
+        if !proven.contains(&check) {
+            if !denied.contains(&check) {
+                return false;
+            }
+            used_denial = true;
+        }
+    }
+    controls.is_empty() || used_denial
+}
+
 impl DiagnosticRun {
     pub fn assessment(&self) -> DiagnosticAssessment {
         use RequiredCheck::*;
@@ -325,52 +351,6 @@ impl DiagnosticRun {
                 &proc_interfaces.controls,
             );
         }
-        if self.plan.required.contains(&Filesystem)
-            && let Some(fs) = &self.filesystem
-        {
-            if fs.controls.is_empty()
-                && crate::FilesystemCheck::required()
-                    .into_iter()
-                    .filter(|c| context.expects(Filesystem, c.actor))
-                    .all(|c| fs.proven.contains(&c))
-            {
-                proven.insert(Filesystem);
-            }
-            if fs
-                .leaked
-                .iter()
-                .any(|c| context.expects(Filesystem, c.actor))
-            {
-                leaked.insert(Filesystem);
-            }
-            add_controls(&mut native_controls, &fs.controls);
-            add_controls(scoped_controls.entry(Filesystem).or_default(), &fs.controls);
-        }
-        // Optional directory enumeration remains independent of path lookups.
-        if self.plan.required.contains(&SysInterfaces)
-            && let Some(sys) = &self.sys_interfaces
-        {
-            if sys.controls.is_empty()
-                && crate::SysInterfaceCheck::required()
-                    .into_iter()
-                    .filter(|c| context.expects(SysInterfaces, c.actor))
-                    .all(|c| sys.proven.contains(&c))
-            {
-                proven.insert(SysInterfaces);
-            }
-            if sys
-                .leaked
-                .iter()
-                .any(|c| context.expects(SysInterfaces, c.actor))
-            {
-                leaked.insert(SysInterfaces);
-            }
-            add_controls(&mut native_controls, &sys.controls);
-            add_controls(
-                scoped_controls.entry(SysInterfaces).or_default(),
-                &sys.controls,
-            );
-        }
         let positive_control = matches!(
             (
                 context.native.twin_collector(),
@@ -380,6 +360,67 @@ impl DiagnosticRun {
             (Some(crate::NativeCollector::CoreWorker), Some(_), None)
                 | (Some(crate::NativeCollector::AndroidWorker), None, Some(_))
         );
+        let app = positive_control && self.android_twin.is_some();
+        if self.plan.required.contains(&Filesystem)
+            && let Some(fs) = &self.filesystem
+        {
+            if paths_covered(
+                crate::FilesystemCheck::required()
+                    .into_iter()
+                    .filter(|c| context.expects(Filesystem, c.actor)),
+                &fs.proven,
+                if app {
+                    &self.android_paths.lookups
+                } else {
+                    &[]
+                },
+                &fs.controls,
+            ) {
+                proven.insert(Filesystem);
+            } else {
+                add_controls(&mut native_controls, &fs.controls);
+                add_controls(scoped_controls.entry(Filesystem).or_default(), &fs.controls);
+            }
+            if fs
+                .leaked
+                .iter()
+                .any(|c| context.expects(Filesystem, c.actor))
+            {
+                leaked.insert(Filesystem);
+            }
+        }
+        // Optional directory enumeration remains independent of path lookups.
+        if self.plan.required.contains(&SysInterfaces)
+            && let Some(sys) = &self.sys_interfaces
+        {
+            if paths_covered(
+                crate::SysInterfaceCheck::required()
+                    .into_iter()
+                    .filter(|c| context.expects(SysInterfaces, c.actor)),
+                &sys.proven,
+                if app {
+                    &self.android_paths.listings
+                } else {
+                    &[]
+                },
+                &sys.controls,
+            ) {
+                proven.insert(SysInterfaces);
+            } else {
+                add_controls(&mut native_controls, &sys.controls);
+                add_controls(
+                    scoped_controls.entry(SysInterfaces).or_default(),
+                    &sys.controls,
+                );
+            }
+            if sys
+                .leaked
+                .iter()
+                .any(|c| context.expects(SysInterfaces, c.actor))
+            {
+                leaked.insert(SysInterfaces);
+            }
+        }
         let bind_denied = self.bind_request_denied
             && positive_control
             && self
@@ -553,8 +594,16 @@ impl DiagnosticRun {
                     ProcInterfaces => Some(ControlFailure::ProcInterfaceRequestDenied),
                     _ => None,
                 };
-                let android_access_denied = (check == BindToDevice && bind_denied)
+                let access_restricted = (check == BindToDevice && bind_denied)
                     || denial.is_some_and(|d| native_controls.contains(&d));
+                let android_access_denied = access_restricted
+                    || (app
+                        && proven.contains(&check)
+                        && match check {
+                            Filesystem => !self.android_paths.lookups.is_empty(),
+                            SysInterfaces => !self.android_paths.listings.is_empty(),
+                            _ => false,
+                        });
                 let outcome = if !required.contains(&check) {
                     match exclusion.expect("every excluded check has a reason") {
                         crate::Applicability::OutsideScope { reason } => {
@@ -567,9 +616,7 @@ impl DiagnosticRun {
                     }
                 } else if leaked.contains(&check) {
                     CheckOutcome::Leaked
-                } else if proven.contains(&check)
-                    || (android_access_denied && positive_control && self.android_twin.is_some())
-                {
+                } else if proven.contains(&check) || (access_restricted && app) {
                     CheckOutcome::Proven
                 } else {
                     let framework = check.framework();
@@ -792,7 +839,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn android_denial_needs_the_app_pair_and_all_readers_before_it_counts() {
-        use crate::{DiagnosticNativeBackend, NativeCoverage, ProcReadDenial, ProcReadStage};
+        use crate::{DiagnosticNativeBackend, FileReadDenial, FileReadStage, NativeCoverage};
         use RequiredCheck::{NetlinkLinks, ProcInterfaces, ProcRoutes};
         let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
         run.plan.context.native = NativeCoverage::Backend(DiagnosticNativeBackend::Zygisk);
@@ -801,8 +848,8 @@ pub(crate) mod tests {
             control_errno: 13,
             protected_errno: 13,
         });
-        let denied = ProcReadDenial {
-            stage: ProcReadStage::Open,
+        let denied = FileReadDenial {
+            stage: FileReadStage::Open,
             errno: 13,
         };
         run.proc_interfaces = Some(crate::ScopedProcInterfaceResult {
@@ -847,6 +894,55 @@ pub(crate) mod tests {
         assert!(run.assessment().proven_ids().is_empty());
     }
     #[test]
+    fn android_path_restrictions_complete_only_the_matching_operations() {
+        use crate::{DiagnosticNativeBackend, NativeCoverage, NativeReadActor};
+        use RequiredCheck::{Filesystem, SysInterfaces};
+        let mut run = run(ScopedNativeResult::Proven { checks: vec![] });
+        run.plan = kernel_plan(true);
+        run.android_paths.lookups = crate::FilesystemCheck::required()
+            .into_iter()
+            .filter(|check| check.actor == NativeReadActor::Libc)
+            .collect();
+        run.android_paths.listings = crate::SysInterfaceCheck::required()
+            .into_iter()
+            .filter(|check| check.actor == NativeReadActor::Libc)
+            .collect();
+        let hidden = run.android_paths.lookups.pop().unwrap();
+        run.filesystem = Some(crate::ScopedFilesystemResult {
+            proven: vec![hidden],
+            controls: vec![ControlFailure::ProbeUnavailable],
+            ..Default::default()
+        });
+        run.sys_interfaces = Some(crate::ScopedSysInterfaceResult {
+            controls: vec![ControlFailure::ProbeUnavailable],
+            ..Default::default()
+        });
+        assert!(run.assessment().proven_ids().is_empty());
+        let mut context = run.plan.context;
+        context.native = NativeCoverage::Backend(DiagnosticNativeBackend::Zygisk);
+        run.plan = DiagnosticPlan::for_context(context);
+        run.kernel_filters = None;
+        assert!(run.assessment().proven_ids().is_empty());
+        run.android_twin = Some(thread_identity());
+        let assessed = run.assessment();
+        for check in [Filesystem, SysInterfaces] {
+            let row = assessed.checks.iter().find(|r| r.check == check).unwrap();
+            assert_eq!(row.outcome, CheckOutcome::Proven);
+            assert!(row.android_access_denied);
+        }
+        let mut old = serde_json::to_value(&run).unwrap();
+        old.as_object_mut().unwrap().remove("android_paths");
+        let old: DiagnosticRun = serde_json::from_value(old).unwrap();
+        assert!(old.assessment().proven_ids().is_empty());
+        run.android_paths.listings.pop();
+        assert_eq!(run.assessment().proven_ids(), vec![Filesystem]);
+        let disputed = run.android_paths.lookups.pop().unwrap();
+        assert!(run.assessment().proven_ids().is_empty());
+        run.filesystem.as_mut().unwrap().leaked.push(disputed);
+        assert_eq!(run.assessment().leaked_ids(), vec![Filesystem]);
+    }
+
+    #[test]
     fn kernel_link_coverage_retains_android_denial_and_prioritizes_a_leak() {
         use crate::KernelFilterStatus::*;
         use RequiredCheck::NetlinkLinks;
@@ -885,6 +981,7 @@ pub(crate) mod tests {
         DiagnosticRun {
             kernel_filters: Some(twin_evidence()),
             android_twin: None,
+            android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
             ports: None,

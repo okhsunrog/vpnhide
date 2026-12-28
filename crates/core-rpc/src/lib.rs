@@ -885,6 +885,7 @@ mod tests {
                 let run = DiagnosticRun {
                     kernel_filters: None,
                     android_twin: None,
+                    android_paths: Default::default(),
                     bind_request_denied: false,
                     link_request_denial: Some(vpnhide_diagnostic_model::LinkRequestDenial {
                         control_errno: 13,

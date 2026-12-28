@@ -51,6 +51,9 @@ pub fn evaluate_twin_native_fixture(
     let app_control =
         (qualified && twin.collector == NativeCollector::AndroidWorker).then_some(twin.protected);
     let mut result = evaluate_with_controls(spec, samples, app_control, bind_denial);
+    if app_control.is_some() {
+        result.android_paths = AndroidPathDenials::observe(spec, samples, &twin);
+    }
     let kept = |predicate: &dyn Fn(&NativeMeasurement) -> bool| {
         qualified && observations.iter().all(|sample| predicate(sample))
     };

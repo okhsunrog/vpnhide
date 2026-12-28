@@ -1,6 +1,6 @@
 //! Literal route observations and evaluation with owned positive, ordinary and
 //! cleanup controls.
-use crate::{NativeCollector, NativeReadActor, ObservedRule, ProbeError, ProcReadDenial, RuleRole};
+use crate::{FileReadDenial, NativeCollector, NativeReadActor, ObservedRule, ProbeError, RuleRole};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -364,8 +364,8 @@ impl RouteFixtureSpec {
 pub struct ProcRouteAccessDenial {
     pub check: RouteCheck,
     #[serde(rename = "raw")]
-    pub control: ProcReadDenial,
-    pub protected: ProcReadDenial,
+    pub control: FileReadDenial,
+    pub protected: FileReadDenial,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -460,19 +460,19 @@ pub fn evaluate_route_fixture(
     evaluate_route_controls(spec, measurements, control, interfaces_clean)
 }
 
-fn permission_denial(value: Option<&RouteObservation>) -> Option<ProcReadDenial> {
+fn permission_denial(value: Option<&RouteObservation>) -> Option<FileReadDenial> {
     let value = value?;
     if !value.check.surface.proc_route() || !value.routes.is_empty() {
         return None;
     }
     // Rows retained from a partial read can still establish an exposure.
-    value.error.as_ref()?.proc_read_denial()
+    value.error.as_ref()?.file_read_denial()
 }
 
 fn evaluate_route_controls(
     spec: &RouteFixtureSpec,
     measurements: [Option<&RouteMeasurement>; 5],
-    denial_control: impl Fn(RouteCheck) -> Option<ProcReadDenial>,
+    denial_control: impl Fn(RouteCheck) -> Option<FileReadDenial>,
     interfaces_clean: bool,
 ) -> ScopedRouteResult {
     use crate::ControlFailure::*;
@@ -748,7 +748,7 @@ mod fixture_tests {
     }
     #[test]
     fn proc_denial_needs_both_worker_phases_and_live_root_controls() {
-        use crate::ProcReadStage::*;
+        use crate::FileReadStage::*;
         let root_absent = rows(0);
         let root_visible = rows(1);
         let denied = |stage| {
@@ -756,7 +756,7 @@ mod fixture_tests {
             for entry in &mut sample.observations {
                 if entry.check.surface.proc_route() {
                     entry.routes.clear();
-                    entry.error = Some(ProbeError::ProcPermissionDenied(ProcReadDenial {
+                    entry.error = Some(ProbeError::FilePermissionDenied(FileReadDenial {
                         stage,
                         errno: 13,
                     }));

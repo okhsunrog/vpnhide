@@ -60,12 +60,14 @@ impl SysInterfaceMeasurement {
                     })
             })
     }
-    fn names(&self, check: SysInterfaceCheck) -> Option<&Vec<String>> {
+    pub(crate) fn sample(&self, check: SysInterfaceCheck) -> Option<&Sample<Vec<String>>> {
         self.entries
             .iter()
-            .find(|e| e.check == check)?
-            .names
-            .value()
+            .find(|e| e.check == check)
+            .map(|e| &e.names)
+    }
+    fn names(&self, check: SysInterfaceCheck) -> Option<&Vec<String>> {
+        self.sample(check)?.value()
     }
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -58,7 +58,7 @@ impl FilesystemMeasurement {
         self.entries.len() <= FilesystemCheck::required().len()
             && self.entries.iter().all(|e| seen.insert(e.check))
     }
-    fn get(&self, check: FilesystemCheck) -> Option<&FilesystemObservation> {
+    pub(crate) fn get(&self, check: FilesystemCheck) -> Option<&FilesystemObservation> {
         self.entries.iter().find(|e| e.check == check)
     }
 }

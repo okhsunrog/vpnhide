@@ -10,6 +10,7 @@ pub struct PairedNativeResult {
     pub binding: ScopedBindResult,
     pub bind_request_denied: bool,
     pub link_request_denial: Option<LinkRequestDenial>,
+    pub android_paths: AndroidPathDenials,
     pub proc_interfaces: ScopedProcInterfaceResult,
 }
 
@@ -33,6 +34,7 @@ pub(super) fn evaluate_with_controls(
         native: evaluate_native_fixture(spec, negative, root_start, worker, root_end, cleanup),
         addresses: evaluate_native_address_fixture(spec, samples),
         proc_interfaces: evaluate_native_proc_interface_controls(spec, samples, app_control),
+        android_paths: Default::default(),
         link_request_denial: evaluate_link_request_denial(spec, samples, app_control),
         sys_interfaces: evaluate_sys_interface_fixture(
             spec,
@@ -111,6 +113,7 @@ pub fn evaluate_paired_native_fixture(
         mut binding,
         bind_request_denied,
         link_request_denial,
+        android_paths,
     } = evaluate_root_native_fixture(spec, samples, app_raw);
     let native = qualify_native_control(native, spec, raw);
     let app_addresses = evaluate_native_address_fixture(spec, app_samples);
@@ -169,6 +172,7 @@ pub fn evaluate_paired_native_fixture(
         binding,
         bind_request_denied,
         link_request_denial,
+        android_paths,
         proc_interfaces,
     }
 }

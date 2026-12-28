@@ -49,15 +49,15 @@ impl NativeReadActor {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ProcReadStage {
+pub enum FileReadStage {
     Open,
     Read,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProcReadDenial {
-    pub stage: ProcReadStage,
+pub struct FileReadDenial {
+    pub stage: FileReadStage,
     pub errno: i32,
 }
 
@@ -66,7 +66,10 @@ pub struct ProcReadDenial {
 pub enum ProbeError {
     Errno(i32),
     GetlinkSendDenied(i32),
-    ProcPermissionDenied(ProcReadDenial),
+    // Keep the original tag for RPC 53 clients. This also identifies a
+    // directory open denied before any entries could be returned.
+    #[serde(rename = "proc_permission_denied")]
+    FilePermissionDenied(FileReadDenial),
     Timeout,
     Malformed,
     TooLarge,
@@ -74,10 +77,10 @@ pub enum ProbeError {
 }
 
 impl ProbeError {
-    fn proc_read_denial(&self) -> Option<ProcReadDenial> {
+    fn file_read_denial(&self) -> Option<FileReadDenial> {
         match self {
             // Linux EPERM and EACCES.
-            Self::ProcPermissionDenied(denial) if matches!(denial.errno, 1 | 13) => Some(*denial),
+            Self::FilePermissionDenied(denial) if matches!(denial.errno, 1 | 13) => Some(*denial),
             _ => None,
         }
     }
@@ -818,5 +821,7 @@ mod link_access;
 pub use link_access::*;
 mod native_pair;
 mod native_twin;
+mod path_access;
 pub use native_pair::*;
 pub use native_twin::{NativeTwinControl, evaluate_twin_native_fixture};
+pub use path_access::AndroidPathDenials;

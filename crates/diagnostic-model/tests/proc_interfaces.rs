@@ -217,7 +217,7 @@ fn duplicate_actors_and_invalid_records_never_make_complete_coverage() {
 #[test]
 fn denial_is_paired_and_cannot_replace_visible_rows_or_missing_root_controls() {
     use vpnhide_diagnostic_model::{
-        NativeMeasurement, ProcReadDenial, ProcReadStage, evaluate_paired_native_fixture,
+        FileReadDenial, FileReadStage, NativeMeasurement, evaluate_paired_native_fixture,
     };
     let native = |proc_interfaces| NativeMeasurement {
         proc_interfaces: Some(proc_interfaces),
@@ -227,20 +227,20 @@ fn denial_is_paired_and_cannot_replace_visible_rows_or_missing_root_controls() {
     let positive = native(measured(true));
     let denied = |stage| {
         let mut sample = measured(false);
-        let error = ProbeError::ProcPermissionDenied(ProcReadDenial { stage, errno: 13 });
+        let error = ProbeError::FilePermissionDenied(FileReadDenial { stage, errno: 13 });
         for actor in &mut sample.actors {
             actor.devices = Sample::Error(error.clone());
             actor.ipv6 = Sample::Error(error.clone());
         }
         native(sample)
     };
-    let raw = denied(ProcReadStage::Open);
-    let protected = denied(ProcReadStage::Read);
+    let raw = denied(FileReadStage::Open);
+    let protected = denied(FileReadStage::Read);
     let controls = [&negative, &positive, &protected, &positive, &negative];
     let evaluated = evaluate_paired_native_fixture(&spec(), controls, Some(&raw)).proc_interfaces;
     assert_eq!(evaluated.access_denials.len(), 4);
     assert!(evaluated.access_denials.iter().all(|denial| {
-        denial.control.stage == ProcReadStage::Open && denial.protected.stage == ProcReadStage::Read
+        denial.control.stage == FileReadStage::Open && denial.protected.stage == FileReadStage::Read
     }));
     assert!(evaluated.proven.is_empty() && evaluated.leaked.is_empty());
     assert!(evaluated.controls.is_empty());
