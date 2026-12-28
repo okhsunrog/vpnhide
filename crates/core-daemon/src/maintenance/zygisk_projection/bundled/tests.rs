@@ -296,3 +296,73 @@ fn expired_exact_grant_allows_only_an_unconfigured_probe() {
     .unwrap();
     assert!(target.probe_authorization(boot, &[old]).is_err());
 }
+
+#[test]
+fn withdrawal_preserves_the_same_live_owner_only_until_reboot() {
+    use crate::journal::{NativeStartup, NativeStartupResult};
+    use crate::native_boot::{NativeBoot, NativeEnv, Selection, selected_outcome};
+    use crate::zygisk_loader::LoaderRegistry;
+    use vpnhide_core_rpc::SelectionMode;
+    let (_root, paths, mut journal, _) = super::super::install::tests::fixture();
+    let boot = paths.boot().unwrap();
+    let module = paths.source();
+    let mut env = NativeEnv::from_env(Some(paths.root.join("ctl"))).unwrap();
+    env.boot_id_path = paths.root.join("proc/sys/kernel/random/boot_id");
+    let selection = Selection {
+        backend: NativeBackend::Zygisk,
+        mode: SelectionMode::Authorized,
+        filesystem_hiding: None,
+    };
+    let mut status = NativeBoot::blocked(env, 1, "fixture".into()).status;
+    status.outcome = selected_outcome(selection);
+    journal.native_startup = Some(NativeStartup {
+        boot_id: boot.clone(),
+        config_revision: 1,
+        filesystem_hiding: false,
+        intent: None,
+        repair_op: None,
+        completed: Some(NativeStartupResult {
+            status,
+            selection: Some(selection),
+            rejection: None,
+        }),
+    });
+    let registry = LoaderRegistry::default();
+    registry.configure_test_context(module.clone(), boot.clone(), 1);
+    fs::remove_dir_all(module.join(LIVE)).unwrap();
+    registry.retain_withdrawing_owner(&journal);
+    assert!(
+        registry.target(&module).is_err(),
+        "removal is not withdrawal"
+    );
+    journal.backend_choice = Some(BackendChoiceRecord {
+        inherited: false,
+        revision: 1,
+        request: choice(false, 0),
+        operation: OperationId(7),
+        requested_in_boot: boot.clone(),
+    });
+    let auth = journal.zygisk_authority.take().unwrap();
+    registry.retain_withdrawing_owner(&journal);
+    assert!(registry.target(&module).is_err());
+    journal.zygisk_authority = Some(auth.clone());
+    registry.retain_withdrawing_owner(&journal);
+    let retained = registry.target(&module).unwrap();
+    retained.require_authorization(&auth).unwrap();
+    let catalog = Catalog::open(&module).unwrap();
+    assert!(
+        !registry.available(&catalog, Abi::Arm64, false),
+        "a grant cannot substitute for actual loaded code"
+    );
+    let other_boot = "22222222-2222-2222-2222-222222222222";
+    let mut changed = retained.read_authorized(&boot).unwrap().unwrap();
+    changed.boot_id = other_boot.into();
+    assert!(retained.publish_authorized(&changed).is_err());
+    retained.require_authorization(&auth).unwrap();
+    fs::write(module.join("disable"), "").unwrap();
+    assert!(registry.target(&module).is_err());
+    fs::remove_file(module.join("disable")).unwrap();
+    registry.configure_test_context(module.clone(), other_boot.into(), 2);
+    registry.retain_withdrawing_owner(&journal);
+    assert!(registry.target(&module).is_err());
+}

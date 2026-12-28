@@ -423,12 +423,13 @@ preference. The preference, its revision and any required capacity check
 survive. The next boot uses the saved choice if Builtin is absent and it is
 safe and compatible. An explicit return to Auto clears a manual preference.
 
-A Core-authorized Zygisk recipient can be withdrawn by choosing Auto.
-The writer checks the exact installed component and stages its inert
-replacement through the root manager. This opt-out remains available when
-the kernel has no eligible backend. The same ownership checks apply, and a
-kernel load still requires a new boot and verified withdrawal. An adopted
-legacy module is outside this managed operation.
+Leave a Core-authorized Zygisk recipient by choosing Auto, kmod or KPM.
+Auto remains available when the kernel has no eligible backend. An explicit
+destination must pass the normal eligibility checks before withdrawal. For
+the [combined module](core-maintenance.md#conditional-zygisk-directory)
+the writer removes the discovery directory with one rename. For the earlier
+managed runtime it stages an inert replacement through the root manager.
+Kernel admission still requires a new boot and verified ownership.
 
 The existing internal `BackendChoice` encoding still represents exact pins
 for restoration in the same boot, including Builtin. Old development records
@@ -444,6 +445,7 @@ have no kernel payload to load. Valid older records keep their encoding.
 ## Managed lifecycle writer
 
 The durable writer has production paths for [backend choice](../crates/core-daemon/src/server/backend_choice.rs),
+[in-place Zygisk switching](../crates/core-daemon/src/maintenance/zygisk_projection/bundled.rs),
 [projection readback](../crates/core-daemon/src/server/projection_boot.rs),
 [managed replacement](../crates/core-daemon/src/server/core_maintenance.rs)
 and [installer handoff](../crates/core-daemon/src/server/install_continuity.rs).

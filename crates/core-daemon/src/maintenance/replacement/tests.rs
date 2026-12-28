@@ -288,3 +288,63 @@ fn unhandled_legacy_zygisk_is_preserved_before_core_update_dispatch() {
     assert!(!root.path().join("data/adb/dispatch-count").exists());
     assert!(!prepared.paths.staged().exists());
 }
+
+#[test]
+fn signed_update_requires_the_same_discovery_mode_before_and_after_promotion() {
+    use super::reconcile::GenerationProof;
+    let (_root, mut p) = fixture();
+    let mirror = |root: &std::path::Path| {
+        fs::create_dir(root.join("zygisk")).unwrap();
+        for abi in ["arm64-v8a", "armeabi-v7a"] {
+            fs::copy(
+                root.join(format!("payloads/zygisk/{abi}.so")),
+                root.join(format!("zygisk/{abi}.so")),
+            )
+            .unwrap();
+        }
+    };
+    mirror(&p.paths.active());
+    p.work.before = ImageFence::inspect(
+        &p.paths.active(),
+        None,
+        crate::payloads::Abi::Arm64,
+        p.owner_uid,
+    )
+    .unwrap();
+    p.floor.lock().unwrap().accept_prepared(&p.package).unwrap();
+    let staged = p.paths.staged();
+    assert!(
+        p.manager
+            .stage(p.package.file())
+            .unwrap()
+            .output
+            .status
+            .success()
+    );
+    assert!(
+        p.verify_staged().is_err(),
+        "a passive replacement would lose the selected backend"
+    );
+    mirror(&staged);
+    p.work.staged = Some(p.verify_staged().unwrap());
+    p.work.dispatch_intent = true;
+    p.work.retired = true;
+    p.work.status.stage = CoreMaintenanceStage::PendingRestart;
+    let active = p.paths.active();
+    fs::remove_dir_all(&active).unwrap();
+    fs::rename(staged, &active).unwrap();
+    let running = File::open(active.join("vpnhide-core")).unwrap();
+    let floor = p.floor.lock().unwrap().read().unwrap();
+    let check = || {
+        p.work.new_boot(
+            &p.paths,
+            &running,
+            p.owner_uid,
+            p.package.verified(),
+            &floor,
+        )
+    };
+    assert_eq!(check().unwrap(), GenerationProof::NewRunning);
+    fs::remove_dir_all(active.join("zygisk")).unwrap();
+    assert_eq!(check(), Err(CoreMaintenanceFailure::StagedImageInvalid));
+}

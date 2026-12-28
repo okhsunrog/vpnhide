@@ -1,6 +1,6 @@
 # Core module lifecycle
 
-> Current implementation. [0007](rfcs/0007-native-lifecycle.md) revises selection and chooses a conditional Zygisk directory for the replacement. [0009](rfcs/0009-release-and-compatibility.md) defines the upgrade goals.
+> [0007](rfcs/0007-native-lifecycle.md) governs Native selection and the conditional Zygisk directory. [0009](rfcs/0009-release-and-compatibility.md) defines the upgrade goals.
 
 Users install the full universal `vpnhide-core.zip` with a compatible APK. The
 Magisk-format main module is `vpnhide_core`; Core owns selection, policy and effects.
@@ -19,10 +19,12 @@ The full package contains two daemon ABIs before customization, a verified
 payload manifest, all [kmod profiles](../crates/artifact-model/src/manifest.rs),
 KPM and one passive Zygisk ABI pair. The [6.12 profiles](rfcs/0007-native-lifecycle.md#28-december-2026--experimental-612-generation-selection)
 cover two KMI generations using separate files in the same ZIP.
-There is no top-level `zygisk/` in the main module. Auto considers Builtin,
-kmod and KPM. Explicit Zygisk selection goes through Core's managed
-component. Backend switching and Core package replacement have distinct
-pending-restart states. Real provider behavior needs qualification.
+There is no top-level `zygisk/` in the distributed ZIP. Auto considers
+Builtin, kmod and KPM. On an explicit Zygisk choice Core publishes the two
+ABI libraries under `vpnhide_core/zygisk/` in its installed directory.
+Switching back to Auto, kmod or KPM withdraws the directory. Both changes
+take effect on reboot. Backend switching and package replacement have
+distinct pending-restart states. See [switch and update recovery](core-maintenance.md#conditional-zygisk-directory).
 
 ## Service startup
 
@@ -40,13 +42,20 @@ Zygisk hook exposure constrain any explicitly requested transition; installed al
 merely because their files coexist. Legacy installed/runtime evidence remains
 isolated for migration/recovery.
 
-When Zygisk is selected, the Core module owns the catalog and the managed
-runtime receives the policy. Core verifies both identities on restoration.
+When Zygisk is selected, the Core module owns the catalog and receives
+the boot-specific authorization. Only previously managed installations
+have a separate recipient. Core verifies both identities on restoration.
 Independent module inventory still checks the standalone `vpnhide_zygisk`
 directory, including the last scan before dispatch. A late independent
 installation must still prevent conflicting activation.
 
-Publishing the temporary empty Zygisk policy does not establish that an
+After a worker restart in the same boot, a pending entry skips the loader
+probe while the current kernel still owns Native. For a pending exit, the
+provider can still hold the library. Core checks the recorded owner and
+current grant, then requires fresh process and image evidence. An expired
+grant cannot enable the new boot.
+
+For the earlier separate runtime, publishing the temporary empty Zygisk policy does not establish that an
 Android worker started. If startup failed at that point, an explicit Repair
 rechecks the current boot, source, recipient and authorization, then requests
 a fresh worker observation before selection. A newer user policy, a changed
@@ -110,6 +119,9 @@ separate from host tests. Never use the manager's global module-removal command
 for a single VPN Hide component.
 
 ## Managed discovery preparation boundary
+
+This section only describes the earlier separate module and the compatibility
+and recovery paths retained for it.
 
 `artifact-model::zygisk_projection` defines the closed inert image:
 `module.prop`, `vpnhide-projection.json`, `zygisk/arm64-v8a.so` and

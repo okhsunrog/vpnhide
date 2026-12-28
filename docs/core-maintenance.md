@@ -1,6 +1,6 @@
 # Authenticated Core replacement
 
-> **Current code.** [0009](rfcs/0009-release-and-compatibility.md) defers further automated installation. Manual installation through a manager remains required for recovery. The managed Zygisk restriction below can obstruct it.
+> [0009](rfcs/0009-release-and-compatibility.md) defers further automated installation. Manual installation through a manager remains the normal update path. The paired update restriction below applies to the earlier separate Zygisk runtime.
 
 Core now admits explicit replacement commands on its durable command writer.
 This covers updating an existing complete Core installation; missing-Core

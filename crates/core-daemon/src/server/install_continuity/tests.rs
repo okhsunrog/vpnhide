@@ -391,3 +391,56 @@ fn install_inherited_choice_can_prepare_independent_withdrawal_with_distinct_ope
             .exists()
     );
 }
+
+#[test]
+fn reapplying_the_current_grant_after_a_switch_does_not_reverse_the_exit() {
+    use crate::journal::backend_choice::BackendChoiceRecord;
+    use vpnhide_core_rpc::NativeBackend;
+    for (backend, same_boot) in [
+        (BackendChoice::Auto, true),
+        (
+            BackendChoice::Fixed {
+                backend: NativeBackend::Kpm,
+            },
+            true,
+        ),
+        (
+            BackendChoice::Fixed {
+                backend: NativeBackend::Kmod,
+            },
+            true,
+        ),
+        (BackendChoice::Auto, false),
+    ] {
+        let (_root, paths, mut before, _) = fixture();
+        let id = paths.root.join("proc/sys/kernel/random/boot_id");
+        let boot = fs::read_to_string(&id).unwrap();
+        before.backend_choice = Some(BackendChoiceRecord {
+            revision: 2,
+            inherited: false,
+            operation: OperationId(7),
+            requested_in_boot: if same_boot {
+                boot
+            } else {
+                "33333333-3333-3333-3333-333333333333".into()
+            },
+            request: BackendChoiceRequest {
+                expected_revision: 1,
+                choice: backend,
+                acknowledged_warning: None,
+            },
+        });
+        // Op 8 is delivery to the old owner, after the user already chose an
+        // exit in op 7. Its grant expires at reboot.
+        let delivery = before.get_mut(OperationId(8)).unwrap();
+        delivery.command = Some(journal::CommandIntent::AuthorizeNative);
+        delivery.legacy_edit = None;
+        journal::write_atomic(&paths.persistent.join("operations.json"), &before).unwrap();
+        fs::remove_dir_all(paths.source().join("zygisk")).unwrap();
+        fs::write(&id, "22222222-2222-2222-2222-222222222222").unwrap();
+        let (state, env) = state(&paths);
+        let observed = state.bind_projection_for_boot(&env, 7);
+        assert_eq!(observed.is_ok(), same_boot, "{backend:?} {observed:?}");
+        state.shutdown();
+    }
+}

@@ -114,11 +114,21 @@ impl CoreState {
                             && intent.zygisk_module.as_ref() == Some(&modules.join("vpnhide_core"))
                     })
                     && !before.backend_choice.as_ref().is_some_and(|choice| {
+                        if choice.request.choice.preference()
+                            == vpnhide_core_rpc::BackendPreference::Zygisk
+                        {
+                            return false;
+                        }
+                        // After an exit the *current* owner can still receive
+                        // a policy, e.g. when the worker restarts. That grant
+                        // expires with this boot and cannot supersede the choice.
                         choice.operation.0 > entry.record.op.0
-                            && choice.request.choice
-                                != (BackendChoice::Fixed {
-                                    backend: NativeBackend::Zygisk,
-                                })
+                            || before.zygisk_authority.as_ref().is_some_and(|grant| {
+                                entry.confirms_grant(grant)
+                                    && grant
+                                        .reference()
+                                        .is_some_and(|r| r.boot_id == choice.requested_in_boot)
+                            })
                     })
             });
             if missing && !modules.join("vpnhide_core/zygisk").exists() {
