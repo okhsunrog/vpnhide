@@ -27,6 +27,7 @@ See [Core architecture](core-architecture.md), [config coordination](config-coor
 | Process/Activity creation | Attach to shared session and owners; Activity recreation does not create another writer, suite or recording. |
 | Core unavailable or incompatible | Retain useful history as unavailable current evidence; expose bounded recovery/Retry. No empty-default write or false successful startup. |
 | First compatible publication | Adopt its epoch/revision; join config/root/diagnostic identities only when compatible. No startup suite from opening the APK. |
+| App scan without changes | A comparison that produces no field edits completes locally as `Unchanged`. Keep the accepted root observation. A real write, lost connection or changed input still invalidates it. |
 | Picker toggle | Update the draft immediately; shared Rust/Core capacity and UID accounting prevent excessive selection. Keep the Save/Cancel footer. |
 | Save | Submit typed field edits with the accepted epoch and base revision. Core validates again and owns all root phases. |
 | Reply lost or timeout | Read settled current state for Save. Query the original ID for a durable command. Do not blindly retry a write or roll back a newer user intent. |
@@ -57,6 +58,13 @@ already avoid heavy cache invalidation. Core's required plan comes from supporte
 contracts and enabled features, not the installed mask or successful observers.
 
 ## Startup and lifecycle acceptance
+
+Initial component data loads with a neutral indicator. A missing initial
+observation is distinct from an inactive component. Reopening the app with
+an unchanged auto-hide set must not withdraw the current Java status or
+trigger a second root read. A current, joined self-test can confirm that
+the Java hook source matches the APK despite a different app version.
+Without matching evidence for this boot, retain the full version comparison.
 
 Test cold Core readiness, competing root snapshot admission, reconnect and explicit
 Retry on the final code. Normal ordering must not create

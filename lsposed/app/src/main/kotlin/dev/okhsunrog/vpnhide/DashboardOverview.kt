@@ -67,7 +67,7 @@ internal fun DashboardOverview(
             is LsposedState.NeedsReboot -> R.string.dashboard_reboot_needed
             is LsposedState.InstalledInactive -> R.string.dashboard_installed_inactive
             LsposedState.NotInstalled -> R.string.dashboard_not_installed
-            null -> R.string.dashboard_protection_not_verified
+            null -> if (loadFailed) R.string.dashboard_protection_not_verified else R.string.dashboard_hero_checking_title
         }
     val coreActive = core.health == CoreHealth.Ready && current?.setup.readyForDashboard()
     val coreStatus =
@@ -88,14 +88,16 @@ internal fun DashboardOverview(
                     R.string.dashboard_java,
                     R.string.dashboard_backend_lsposed,
                     javaStatus,
-                    java is LsposedState.Active,
+                    active = java is LsposedState.Active,
+                    loading = java == null && !loadFailed,
                     Modifier.weight(1f),
                 ) { detail = OverviewLayer.Java }
                 LayerTile(
                     R.string.dashboard_core,
                     current?.displayed?.backend?.let(::nativeBackendNameResource),
                     coreStatus,
-                    coreActive,
+                    active = coreActive,
+                    loading = core.health == CoreHealth.Connecting && !loadFailed,
                     Modifier.weight(1f),
                 ) { detail = OverviewLayer.Core }
             }
@@ -211,10 +213,16 @@ private fun LayerTile(
     name: Int?,
     status: Int,
     active: Boolean,
+    loading: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val color = if (active) successText() else StatusColors.warningHeader()
+    val color =
+        when {
+            active -> successText()
+            loading -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> StatusColors.warningHeader()
+        }
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxHeight(),

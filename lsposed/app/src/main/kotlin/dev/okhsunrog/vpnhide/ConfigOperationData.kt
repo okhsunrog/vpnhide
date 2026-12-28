@@ -11,6 +11,9 @@ internal enum class OperationSource { Ui, Bridge, System }
 
 /** A direct reply never implies that Core ran a journal phase. */
 internal sealed interface ConfigCompletion {
+    /** The fresh comparison produced no edits and sent no command to Core. */
+    data object Unchanged : ConfigCompletion
+
     data object NoReply : ConfigCompletion
 
     data class Direct(

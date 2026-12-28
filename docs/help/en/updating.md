@@ -55,12 +55,13 @@ kernel candidates from its verified catalog. Keep the reported failure and see
 [It stopped working after an update](broke-after-update.md); do not try arbitrary
 backend archives.
 
-## APK updates also need a reboot
+## When to restart after updating the APK
 
-A reboot is needed when changed LSPosed code must replace code already loaded
-in `system_server`. Changes confined to a compatible client/UI APK have a
-different lifecycle. Check the reported running version and required action.
-A reboot cannot replace an old Core package that was never updated.
+Restart when the update changes the LSPosed hooks loaded in `system_server`.
+If the last current self-test confirms that the hooks match the APK, VPN Hide
+will not ask you to restart just because the app version changed. If the app
+cannot confirm a match, it checks the full version numbers. Restarting alone
+cannot update Core.
 
 A self-built Built-in integration is kernel code: replacing the APK or Core ZIP
 does not replace that integration.

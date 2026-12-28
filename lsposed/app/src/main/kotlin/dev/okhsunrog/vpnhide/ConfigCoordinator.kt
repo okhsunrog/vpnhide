@@ -281,7 +281,7 @@ internal class ConfigCoordinator(
             try {
                 when (val write = coreWrite(state.configRevision, request.mutation, intent)) {
                     CoreWrite.Fields -> {
-                        if (intent.edits.isEmpty()) return ConfigIntentOutcome()
+                        if (intent.edits.isEmpty()) return ConfigIntentOutcome(ConfigCompletion.Unchanged)
                         return directOutcome(session.save(state, intent.edits.map(::coreFieldEdit)))
                     }
 
@@ -483,8 +483,12 @@ internal class ConfigCoordinator(
         }
         if (recoveryAllowed(publication.state?.recovery, request.mutation) && message.outcome.failure == null) held = null
         active = null
-        invalidateObservations()
-        refreshRequests.trySend(Unit)
+        // Startup checks auto-hide after the first dashboard read. Nothing
+        // changed in Core when that comparison produced no field edits.
+        if (message.outcome.completion != ConfigCompletion.Unchanged) {
+            invalidateObservations()
+            refreshRequests.trySend(Unit)
+        }
         mutableView.value =
             view.value.copy(
                 lastResult = result,

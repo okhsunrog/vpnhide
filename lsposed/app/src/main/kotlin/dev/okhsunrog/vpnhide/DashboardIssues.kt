@@ -168,7 +168,7 @@ internal data class ModuleFacts(
     val ports: ModuleFact,
     val backends: NativeBackendStates,
     val nativeBackend: DisplayNativeBackend,
-    /** Not read by any guard; carried so the orchestrator need not re-derive it. */
+    /** Bind the Java measurement to the same boot as the current module status. */
     val currentBootId: String,
     val mismatches: List<ModuleMismatch>,
     val builtinKernelPresent: Boolean = false,
@@ -403,18 +403,13 @@ private fun moduleProblemIssues(facts: DashboardFacts): List<DashboardIssue> =
         if (core.pendingReboot) add(DashboardIssue.ModuleNeedsReboot(FlashableModuleKind.Core))
     }
 
-/**
- * The hook code lives in system_server and only swaps on reboot, so reinstalling
- * the APK — even on the same base version — leaves the old hooks running until
- * then. The comparison is therefore on the FULL version, dev suffix included:
- * that skew is the whole point of the notice. A developer who reinstalls all day
- * turns the notice off entirely (`ignoreVersionMismatch`) rather than getting a
- * blunter comparison.
- */
+/** A UI-only update can change the APK version while the hook code stays the same.
+ * Without a current acknowledgement keep comparing the full versions. */
 private fun protectionIssues(facts: DashboardFacts): List<DashboardIssue> {
     if (facts.developer.ignoreVersionMismatch) return emptyList()
     val running = (facts.lsposed.state as? LsposedState.Active)?.version ?: return emptyList()
     if (!versionsMismatchFull(running, facts.appVersion)) return emptyList()
+    if (facts.runningHooksMatchApk()) return emptyList()
     return listOf(
         DashboardIssue.LsposedVersionMismatch(
             runningVersion = running,
@@ -422,4 +417,17 @@ private fun protectionIssues(facts: DashboardFacts): List<DashboardIssue> {
             degraded = false,
         ),
     )
+}
+
+private fun DashboardFacts.runningHooksMatchApk(): Boolean {
+    val evidence =
+        when (val check = protection.check) {
+            is ProtectionCheck.Autonomous -> check.evidence
+        }
+    if (!evidence.current || !evidence.rootJoined) return false
+    val run = evidence.run ?: return false
+    val hooks = run.frameworkAttribution ?: return false
+    return !run.stale && run.bootId.isNotBlank() && run.bootId == modules.currentBootId.trim() &&
+        hooks.bootId == run.bootId && hooks.session == run.session && hooks.coreEpoch == run.coreEpoch &&
+        hooks.hookSourceSha256 == BuildConfig.HOOK_SOURCE_SHA256
 }

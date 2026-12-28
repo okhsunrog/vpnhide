@@ -1,6 +1,9 @@
 package dev.okhsunrog.vpnhide
 
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
+import dev.okhsunrog.vpnhide.picker.AppAutoHideSignal
+import dev.okhsunrog.vpnhide.picker.AutoHideScan
+import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -23,6 +26,50 @@ import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConfigCoordinatorTest {
+    @Test
+    fun `unchanged startup auto hide keeps the dashboard observation but a new match refreshes it`() =
+        runTest {
+            val self = "dev.okhsunrog.vpnhide"
+            val first = AutoHideScan(listOf(AppAutoHideSignal("app.one", declaresVpnService = true)), partial = false)
+            val saved = applyAutoHiddenPackages(CanonicalConfig(), self, first)
+            val core = FakeSession().apply { publish(saved) }
+            var invalidations = 0
+            var refreshes = 0
+            val owner =
+                ConfigCoordinator(
+                    { core },
+                    backgroundScope,
+                    refresh = { refreshes++ },
+                    invalidateObservations = { invalidations++ },
+                )
+            val init = async { owner.initialize() }
+            runCurrent()
+            assertEquals(ConfigCoordinatorMode.Open, init.await())
+
+            fun scan(input: AutoHideScan) =
+                async {
+                    owner.submit(
+                        CanonicalMutation(emptyList(), source = OperationSource.System) { applyAutoHiddenPackages(it, self, input) },
+                    )
+                }
+            val unchanged = scan(first)
+            runCurrent()
+            assertEquals(0, core.submitCount)
+            assertTrue(unchanged.await().succeeded)
+            assertEquals(0, invalidations)
+            assertEquals(0, refreshes)
+
+            val next = first.copy(signals = first.signals + AppAutoHideSignal("app.two", declaresVpnService = true))
+            val changed = scan(next)
+            runCurrent()
+            assertEquals(1, core.submitCount)
+            core.complete(core.saves.receive(), applyAutoHiddenPackages(saved, self, next))
+            runCurrent()
+            assertTrue(changed.await().succeeded)
+            assertTrue(invalidations > 0 && refreshes > 0)
+            assertTrue(requireNotNull(owner.view.value.confirmed).apps.getValue("app.two").hidden)
+        }
+
     @Test
     fun `same state reconnect refreshes a root read that failed while offline`() =
         runTest {

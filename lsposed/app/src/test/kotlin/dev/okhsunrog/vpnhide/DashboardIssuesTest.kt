@@ -300,9 +300,7 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
     }
 
     @Test
-    fun `a dev rebuild on the same base still counts as a running-hook mismatch`() {
-        // The hook only swaps on reboot, so a reinstall off the same release is
-        // exactly the skew worth reporting — the compare is on the full version.
+    fun `a dev rebuild on the same base still counts when the running hooks differ`() {
         assertTrue(
             dashboardIssues(
                 facts(
@@ -311,6 +309,33 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
                 ),
             ).has<DashboardIssue.LsposedVersionMismatch>(),
         )
+    }
+
+    @Test
+    fun `a current matching hook measurement avoids a reboot notice after a UI only update`() {
+        val info = sampleAutonomousDiagnosticInfo()
+        val run = requireNotNull(info.run)
+        val hooks = requireNotNull(run.frameworkAttribution).copy(hookSourceSha256 = BuildConfig.HOOK_SOURCE_SHA256)
+        val current = info.copy(run = run.copy(frameworkAttribution = hooks))
+
+        fun notice(input: dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticInfo): Boolean =
+            dashboardIssues(
+                facts(
+                    appVersion = "1.2.6",
+                    protection = ProtectionFacts(ProtectionCheck.Autonomous(input)),
+                ),
+            ).has<DashboardIssue.LsposedVersionMismatch>()
+
+        assertFalse(notice(current))
+        assertTrue(notice(info))
+        assertTrue(notice(current.copy(current = false)))
+        assertTrue(notice(current.copy(rootJoined = false)))
+        assertTrue(notice(current.copy(run = null)))
+        assertTrue(notice(current.copy(run = run.copy(stale = true, frameworkAttribution = hooks))))
+        assertTrue(notice(current.copy(run = run.copy(frameworkAttribution = null))))
+        assertTrue(notice(current.copy(run = run.copy(frameworkAttribution = hooks.copy(session = run.session + 1)))))
+        val previous = run.copy(bootId = "old", frameworkAttribution = hooks.copy(bootId = "old"))
+        assertTrue(notice(current.copy(run = previous)))
     }
 
     @Test
