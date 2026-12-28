@@ -750,9 +750,35 @@ impl CoreState {
                 lifecycle.publication = vpnhide_core_rpc::ZygiskPublication::NotObserved;
             }
             if snapshot.config_revision != store.config_revision {
-                // Legacy broad writes cannot attest which projections survived.
-                snapshot.runtime.native.invalidate(Default::default());
-                snapshot.runtime.ports = Default::default();
+                let capture = store.journal.operations.iter().find(|entry| {
+                    entry.record.settled.is_none()
+                        && matches!(entry.command, Some(journal::CommandIntent::Capture { .. }))
+                        && entry
+                            .admission
+                            .as_ref()
+                            .is_some_and(|a| a.commit_revision == store.config_revision)
+                });
+                if let Some(entry) = capture {
+                    // Only the logging bit changed. Mark its delivery in progress
+                    // at Persist, before the Native phase starts. A transient
+                    // Unknown here invalidates a self-test twice per export.
+                    if snapshot.runtime.native.selected().is_some()
+                        && entry
+                            .record
+                            .phases
+                            .iter()
+                            .any(|p| p.phase == ConfigPhase::Native)
+                    {
+                        snapshot
+                            .runtime
+                            .native
+                            .invalidate(vpnhide_core_rpc::ApplyState::Applying);
+                    }
+                } else {
+                    // Broad writes cannot attest which projections survived.
+                    snapshot.runtime.native.invalidate(Default::default());
+                    snapshot.runtime.ports = Default::default();
+                }
             }
             snapshot.config = store.config.clone();
             snapshot.debug_leases = store.journal.debug_leases.clone();

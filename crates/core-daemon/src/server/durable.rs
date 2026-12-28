@@ -179,11 +179,8 @@ impl DurableAction {
             Self::ImportLegacyTargets {
                 persist_only: true, ..
             } => vec![Persist],
-            Self::Capture {
-                change: CaptureChange::Acquire,
-                ..
-            } => std::iter::once(Persist)
-                .chain(native.then_some(Native))
+            Self::Capture { change, .. } => std::iter::once(Persist)
+                .chain((native && (changed || *change != CaptureChange::Restore)).then_some(Native))
                 .collect(),
             Self::SetSuperkey { .. } | Self::ClearSuperkey => {
                 [Persist, Secret].into_iter().chain(targets()).collect()
@@ -192,15 +189,7 @@ impl DurableAction {
                 .chain(targets())
                 .chain([Cleanup])
                 .collect(),
-            Self::Capture {
-                change: CaptureChange::RetryRestore,
-                ..
-            } => std::iter::once(Persist).chain(targets()).collect(),
-            Self::Capture {
-                change: CaptureChange::Restore,
-                ..
-            }
-            | Self::ImportLegacyTargets {
+            Self::ImportLegacyTargets {
                 persist_only: false,
                 ..
             }
@@ -327,7 +316,11 @@ mod tests {
         );
         assert_eq!(
             capture(CaptureChange::RetryRestore).phases(true, true, false, false),
-            [Persist, Native, Ports]
+            [Persist, Native]
+        );
+        assert_eq!(
+            capture(CaptureChange::Restore).phases(true, true, true, false),
+            [Persist, Native]
         );
     }
 }

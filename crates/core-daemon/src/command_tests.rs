@@ -1086,6 +1086,46 @@ fn composed_secret_receipts_are_durable_deduplicated_and_nonsecret() {
 }
 
 #[test]
+fn persisting_capture_logging_keeps_firewall_delivery_and_proceeds_to_native_apply() {
+    use vpnhide_core_rpc::{ApplyError, ApplyState, NativeBackend, PortsRuntime};
+    let root = tempfile::tempdir().unwrap();
+    let state = load(root.path(), 1);
+    let ports = PortsRuntime::both(ApplyState::Failed(ApplyError::FirewallRejected));
+    for (i, change) in [CaptureChange::Acquire, CaptureChange::Restore]
+        .into_iter()
+        .enumerate()
+    {
+        state.publisher.update(|s| {
+            s.runtime.native = crate::native_status::selected_fixture(NativeBackend::Zygisk);
+            s.runtime.ports = ports.clone();
+        });
+        let enabled = i == 0;
+        let config = CanonicalConfig {
+            debug: enabled,
+            ..Default::default()
+        };
+        let mut entry = uncertain(1, ConfigPhase::Persist, config, i as u64);
+        entry.command = Some(journal::CommandIntent::Capture { enabled, change });
+        entry.legacy_edit = None;
+        entry.finalized_unknown = false;
+        entry.admission.as_mut().unwrap().commit_revision += 1;
+        entry.record.settled = None;
+        entry.record.phases[0].outcome = PhaseOutcome::Confirmed;
+        entry.record.phases.push(PhaseRecord {
+            phase: ConfigPhase::Native,
+            outcome: PhaseOutcome::NotAttempted,
+        });
+        let mut journal = Journal::default();
+        journal.upsert(entry);
+        state.publish_progress(&journal);
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.config.unwrap().debug, enabled);
+        assert_eq!(snapshot.runtime.native.policy(), ApplyState::Applying);
+        assert_eq!(snapshot.runtime.ports, ports);
+    }
+}
+
+#[test]
 fn generic_leases_compose_and_block_reset_until_all_owners_release() {
     let _env = crate::ports::test_env_lock();
     let root = tempfile::tempdir().unwrap();
