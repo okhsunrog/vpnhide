@@ -35,7 +35,6 @@ internal fun sampleNativeStatus(
             missingHooks = 0,
             setup = CoreNativeSetupHealth.SETUP_READY,
             filesystem = CoreNativeFilesystemSetup.DISABLED,
-            processCoverageComplete = false,
             legacyInstalled = emptyList(),
         ),
     )

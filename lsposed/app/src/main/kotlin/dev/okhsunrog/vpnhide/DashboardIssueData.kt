@@ -76,7 +76,7 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
         is DashboardIssue.FilesystemHidingPending -> {
             DashboardIssueReason(
                 "filesystem_hiding_pending",
-                mapOf("enabling" to enabling.toString(), "zygisk" to zygisk.toString()),
+                mapOf("enabling" to enabling.toString()),
             )
         }
 

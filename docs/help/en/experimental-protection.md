@@ -23,8 +23,9 @@ reboot-gated.
   syscalls and path aliases can bypass it — and takes effect after you **restart
   the selected apps**.
 
-The Dashboard and this setting show whether the change is applied, pending a
-reboot, or pending an app restart.
+The Dashboard shows when the kernel needs a reboot. With Zygisk, the setting
+shows what apps will use when they start. If an app was already open, stop it
+and open it again.
 
 ## Detection surfaces it doesn't cover
 

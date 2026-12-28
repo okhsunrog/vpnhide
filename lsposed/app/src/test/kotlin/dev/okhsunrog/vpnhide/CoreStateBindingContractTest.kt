@@ -28,7 +28,6 @@ class CoreStateBindingContractTest {
             missingHooks = 0u,
             setup = CoreNativeSetupHealth.SETUP_READY,
             filesystem = CoreNativeFilesystemSetup.DISABLED,
-            processCoverageComplete = false,
             legacyInstalled = emptyList(),
         )
     private val recovery = CoreRecoveryAccess("held", null, null, null, "running hooks")

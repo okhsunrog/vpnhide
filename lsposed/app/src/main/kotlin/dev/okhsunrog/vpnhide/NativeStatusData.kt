@@ -134,7 +134,6 @@ internal data class NativeStatusInfo(
     val missingHooks: Long?,
     @Serializable(with = SetupSerializer::class) val setup: CoreNativeSetupHealth,
     @Serializable(with = FilesystemSerializer::class) val filesystem: CoreNativeFilesystemSetup,
-    val processCoverageComplete: Boolean,
     val legacyInstalled: List<NativeBackendId>,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val kpmObservationError: String? = null,
 )
@@ -208,7 +207,6 @@ internal fun CoreNativeReadModel.toNativeStatusInfo(): NativeStatusInfo =
         missingHooks?.toLong(),
         setup,
         filesystem,
-        processCoverageComplete,
         legacyInstalled.map { it.toBackend() },
         kpmObservationError,
     )

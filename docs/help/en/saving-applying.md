@@ -29,16 +29,15 @@ old VPN result even after hiding has been applied.
 | Experimental filesystem protection on a kernel backend | Reboot; follow the pending-state message |
 | Experimental filesystem protection on Zygisk | Restart the selected apps |
 
-Technically, Save hands the configuration to VPN Hide Core, which writes it and
-delivers it to the one native backend selected for this boot and to Ports; it does
-not unload and restart the kernel backend. Core turns the saved configuration into
-what each backend actually reads: the kernel backends receive it at once, the
-Zygisk module reads its `targets.txt` file every time a target app's process
-starts, and the Ports rules are re-applied. Core also re-delivers them at every
-boot, and VPN Hide asks core to repair the native delivery once whenever it starts
-fresh, so they cannot drift from the saved configuration for long. They list apps by UID, not by name: if you
-reinstall a target app, it may get a new UID, so tap Save again (a reboot or a
-fresh start of VPN Hide does the same) before force-stopping it.
+Core saves your choices by package name. It prepares rules for the Android
+user IDs (UIDs) of the installed apps. A reinstall can change an app’s UID.
+Core refreshes kernel and Ports rules when the new package information
+becomes available.
+
+Zygisk reads the settings when the app process starts. A ready backend means
+that the settings are available to new processes. If a reinstall changed the
+UID, the next startup of Core can publish the updated rules. Restarting just
+the target app cannot update an old UID in those rules.
 
 ## Dashboard refresh
 

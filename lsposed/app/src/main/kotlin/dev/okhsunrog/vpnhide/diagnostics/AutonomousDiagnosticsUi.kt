@@ -30,7 +30,6 @@ import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
 import uniffi.vpnhide_core_ffi.CoreFrameworkControlFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkEvidencePhase
 import uniffi.vpnhide_core_ffi.CoreRequiredCheck
-import uniffi.vpnhide_core_ffi.CoreReuseBlocker
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 
 /** Wording only: every vector/outcome was evaluated by Core. No success is invented. */
@@ -70,9 +69,6 @@ internal fun AutonomousDiagnosticStatusCard(
                 Spacer(Modifier.height(8.dp))
                 val counts = it.tally()
                 Text(stringResource(R.string.autonomous_tally, counts.proven, counts.leaked, counts.unverified))
-                if (it.reuseBlockers.contains(CoreReuseBlocker.LOADED_GENERATIONS_INCOMPLETE)) {
-                    Text(stringResource(R.string.autonomous_process_coverage), style = MaterialTheme.typography.bodySmall)
-                }
                 it.failure?.let { failure -> Text(failure.detail, style = MaterialTheme.typography.bodySmall) }
                 if (it.cleanupConfirmed == false) {
                     Text(stringResource(R.string.autonomous_cleanup_unknown), style = MaterialTheme.typography.bodySmall)

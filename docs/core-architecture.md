@@ -182,6 +182,13 @@ An ambiguous write does not qualify for this retry. Observation cannot
 load a module or issue a Zygisk grant. Filesystem restart advice uses the
 active binding's load parameters and current hook observation.
 
+For Zygisk, a successful current delivery and a matching readback of its
+authorization establish setup for new processes. The filesystem setting then
+reflects the published policy. A missing, stale or different publication
+cannot establish readiness. App restart advice survives independently of
+setup. A sample of running processes can help diagnose an individual issue,
+without blocking setup or overriding a self-test result.
+
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
 policy and receiver on the writer. A request borrows the typed candidate
 and prepares only the Native and Ports roles. All selected and staged

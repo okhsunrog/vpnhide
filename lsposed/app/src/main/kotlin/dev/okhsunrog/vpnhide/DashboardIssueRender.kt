@@ -164,11 +164,10 @@ private fun DashboardIssue.Environment.environmentMessage(res: Resources): Dashb
         is DashboardIssue.FilesystemHidingPending -> {
             warn(
                 res.getString(
-                    when {
-                        enabling && zygisk -> R.string.dashboard_issue_filesystem_hiding_pending_enable_zygisk
-                        enabling -> R.string.dashboard_issue_filesystem_hiding_pending_enable
-                        zygisk -> R.string.dashboard_issue_filesystem_hiding_pending_disable_zygisk
-                        else -> R.string.dashboard_issue_filesystem_hiding_pending_disable
+                    if (enabling) {
+                        R.string.dashboard_issue_filesystem_hiding_pending_enable
+                    } else {
+                        R.string.dashboard_issue_filesystem_hiding_pending_disable
                     },
                 ),
                 helpArticle = HelpArticle.EXPERIMENTAL_PROTECTION,

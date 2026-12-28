@@ -187,27 +187,21 @@ private fun filesystemHidingStatusText(state: FilesystemHidingState): String =
         }
 
         FilesystemHidingStatus.Active -> {
-            stringResource(R.string.settings_filesystem_hiding_active)
+            stringResource(
+                if (state.backend == NativeBackendId.Zygisk) {
+                    R.string.settings_filesystem_hiding_active_zygisk
+                } else {
+                    R.string.settings_filesystem_hiding_active
+                },
+            )
         }
 
         FilesystemHidingStatus.PendingEnable -> {
-            stringResource(
-                if (state.backend == NativeBackendId.Zygisk) {
-                    R.string.settings_filesystem_hiding_pending_enable_zygisk
-                } else {
-                    R.string.settings_filesystem_hiding_pending_enable
-                },
-            )
+            stringResource(R.string.settings_filesystem_hiding_pending_enable)
         }
 
         FilesystemHidingStatus.PendingDisable -> {
-            stringResource(
-                if (state.backend == NativeBackendId.Zygisk) {
-                    R.string.settings_filesystem_hiding_pending_disable_zygisk
-                } else {
-                    R.string.settings_filesystem_hiding_pending_disable
-                },
-            )
+            stringResource(R.string.settings_filesystem_hiding_pending_disable)
         }
 
         FilesystemHidingStatus.HookSetupError -> {

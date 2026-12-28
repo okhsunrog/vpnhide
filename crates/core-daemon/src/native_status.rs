@@ -325,7 +325,6 @@ mod tests {
         );
         assert_eq!(view.setup, NativeSetupHealth::SetupReady);
         assert_eq!(view.missing_hooks, Some(0));
-        assert!(!view.process_coverage_complete);
         let required = view.required_hooks;
         status_mut(&mut snapshot).installed_hooks = 0;
         snapshot.refresh_restart_scope();
@@ -401,6 +400,9 @@ mod tests {
     }
     #[test]
     fn zygisk_publication_with_no_legacy_module_is_not_absence_or_global_hook_success() {
+        use NativeFilesystemSetup as Paths;
+        use NativeSetupHealth as Health;
+        use ZygiskPublication as Publication;
         let mut snapshot = state(NativeBackend::Zygisk);
         snapshot.runtime.native.observation.owner = ObservedOwner::Absent;
         snapshot.refresh_restart_scope();
@@ -415,11 +417,71 @@ mod tests {
         assert!(snapshot.native_view().legacy_installed.is_empty());
         assert_eq!(snapshot.native_view().observed, None);
         assert_eq!(snapshot.native_view().installed_hooks, None);
-        assert_eq!(
-            snapshot.native_view().setup,
-            NativeSetupHealth::AwaitingProcessEvidence
-        );
-        assert!(!snapshot.native_view().process_coverage_complete);
+        assert_eq!(snapshot.native_view().setup, Health::DeliveryUnknown);
+        let native = &mut snapshot.runtime.native;
+        native.boot.as_mut().unwrap().zygisk_targets = ZygiskTargets::Published;
+        let grant = ZygiskAuthorizationRef {
+            operation: 3,
+            boot_id: "boot".into(),
+            generation: 3,
+            policy_sha256: native.delivery().unwrap().wire_sha256.unwrap(),
+            directory_device: 1,
+            directory_inode: 2,
+        };
+        native.zygisk_lifecycle = Some(ZygiskLifecycle::pending(grant, 1));
+        for (publication, expected) in [
+            (Publication::NotObserved, Health::DeliveryPending),
+            (Publication::Absent, Health::DeliveryUnknown),
+            (Publication::Unknown, Health::DeliveryUnknown),
+            (Publication::PriorBoot, Health::DeliveryUnknown),
+            (Publication::Different, Health::DeliveryUnknown),
+            (Publication::Matching, Health::SetupReady),
+        ] {
+            snapshot
+                .runtime
+                .native
+                .zygisk_lifecycle
+                .as_mut()
+                .unwrap()
+                .publication = publication;
+            assert_eq!(snapshot.native_view().setup, expected, "{publication:?}");
+            if publication != Publication::Matching {
+                assert_eq!(snapshot.native_view().filesystem, Paths::Unknown);
+            }
+        }
+        let measured = snapshot.runtime.native.zygisk_lifecycle.as_ref().unwrap();
+        assert!(!measured.hook_health_measured);
+        assert!(!measured.process_inventory_complete);
+        assert!(measured.processes.is_empty());
+        assert_eq!(snapshot.native_view().filesystem, Paths::Disabled);
+        snapshot
+            .config
+            .as_mut()
+            .unwrap()
+            .settings
+            .optional_features
+            .insert(crate::config_edit::FILESYSTEM_FEATURE.into());
+        snapshot.refresh_restart_scope();
+        let view = snapshot.native_view();
+        assert_eq!(view.setup, Health::SetupReady);
+        assert_eq!(view.filesystem, Paths::Enabled);
+        assert!(matches!(
+            view.policy,
+            ApplyState::RestartRequired {
+                scope: RestartScope::TargetApplications,
+                ..
+            }
+        ));
+        assert_eq!(view.installed_hooks, None);
+        snapshot
+            .runtime
+            .native
+            .boot
+            .as_mut()
+            .unwrap()
+            .zygisk_targets = ZygiskTargets::Retired;
+        assert_eq!(snapshot.native_view().setup, Health::DeliveryUnknown);
+        assert_eq!(snapshot.native_view().filesystem, Paths::Unknown);
     }
     #[test]
     fn restart_scope_uses_the_bound_receiver_even_with_an_older_boot_report() {

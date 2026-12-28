@@ -73,8 +73,6 @@ pub enum NativeSetupHealth {
     BackendError,
     /// Installation/delivery setup only; diagnostic HookHealth is independent.
     SetupReady,
-    /// Authorization/publication is not global process consumption or hook proof.
-    AwaitingProcessEvidence,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -111,8 +109,6 @@ pub struct NativeReadModel {
     pub missing_hooks: Option<u32>,
     pub setup: NativeSetupHealth,
     pub filesystem: NativeFilesystemSetup,
-    /// No claim of loaded-game process coverage is made by this setup model.
-    pub process_coverage_complete: bool,
     /// Standalone legacy artifacts only; bundled alternatives are not conflicts.
     pub legacy_installed: Vec<NativeBackend>,
 }
@@ -174,6 +170,22 @@ fn source_for(snapshot: &StateSnapshot, backend: NativeBackend) -> NativeImpleme
         .cloned()
         .unwrap_or_else(|| unknown_source(backend))
 }
+/// New processes read the confirmed policy at startup. A census of older
+/// processes is neither available nor required to finish setup.
+fn zygisk_setup(native: &crate::NativeRuntime) -> NativeSetupHealth {
+    use crate::ZygiskPublication as P;
+    use NativeSetupHealth as H;
+    match native
+        .zygisk_lifecycle
+        .as_ref()
+        .map(|state| state.publication)
+    {
+        Some(P::Matching) => H::SetupReady,
+        Some(P::NotObserved) => H::DeliveryPending,
+        None | Some(P::Absent | P::Different | P::Unknown | P::PriorBoot) => H::DeliveryUnknown,
+    }
+}
+
 fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth {
     use crate::{InactiveReason, NativeState, ObservationProblem};
     use NativeSetupHealth as H;
@@ -205,7 +217,7 @@ fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth 
         return H::DeliveryUnknown;
     }
     if selected == NativeBackend::Zygisk {
-        return H::AwaitingProcessEvidence;
+        return zygisk_setup(&snapshot.runtime.native);
     }
     if view.observation != ObservationFreshness::Current || view.runtime.is_none() {
         return H::AwaitingRuntime;
@@ -255,10 +267,10 @@ fn filesystem(snapshot: &StateSnapshot) -> NativeFilesystemSetup {
         .optional_features
         .contains(crate::config_edit::FILESYSTEM_FEATURE);
     if backend == NativeBackend::Zygisk {
-        return if desired {
-            F::PendingEnable
-        } else {
-            F::Unknown
+        return match zygisk_setup(native) {
+            NativeSetupHealth::SetupReady if desired => F::Enabled,
+            NativeSetupHealth::SetupReady => F::Disabled,
+            _ => F::Unknown,
         };
     }
     let Some(installed) = observation

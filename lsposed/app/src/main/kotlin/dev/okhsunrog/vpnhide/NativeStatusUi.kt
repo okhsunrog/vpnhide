@@ -50,7 +50,7 @@ internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
             val capacity = snapshot.deliveryCapacity()
             val message =
                 if (capacity == null) {
-                    stringResource(nativeSetupResource(status))
+                    stringResource(nativeSetupResource(status, backend))
                 } else {
                     stringResource(
                         R.string.native_status_capacity,
@@ -81,7 +81,10 @@ internal fun nativeBackendNameResource(id: NativeBackendId): Int =
         NativeBackendId.Zygisk -> R.string.dashboard_backend_zygisk
     }
 
-internal fun nativeSetupResource(status: Setup?): Int =
+internal fun nativeSetupResource(
+    status: Setup?,
+    backend: NativeBackendId? = null,
+): Int =
     when (status) {
         null, Setup.UNAVAILABLE -> R.string.native_status_unavailable
         Setup.NO_SELECTION -> R.string.native_status_no_selection
@@ -91,8 +94,7 @@ internal fun nativeSetupResource(status: Setup?): Int =
         Setup.DELIVERY_FAILED, Setup.BACKEND_ERROR -> R.string.native_status_failed
         Setup.DELIVERY_UNKNOWN, Setup.POLICY_UNKNOWN -> R.string.native_status_unknown
         Setup.PARTIAL_HOOKS -> R.string.native_status_partial
-        Setup.SETUP_READY -> R.string.native_status_ready
-        Setup.AWAITING_PROCESS_EVIDENCE -> R.string.native_status_processes
+        Setup.SETUP_READY -> if (backend == NativeBackendId.Zygisk) R.string.native_status_zygisk_ready else R.string.native_status_ready
     }
 
 private fun nativeSourceResource(source: CoreNativeImplementationSource?): Int? =

@@ -41,8 +41,17 @@ class DashboardOverviewDataTest {
         assertEquals(DashboardHeadline.NeedsSetup, status(core = ready.copy(health = CoreHealth.Stale)))
         assertEquals(DashboardHeadline.NeedsSetup, status(core = ready.copy(health = CoreHealth.ProtocolMismatch)))
         assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.DELIVERY_FAILED))
-        assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.AWAITING_PROCESS_EVIDENCE))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.DELIVERY_PENDING))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = Setup.DELIVERY_UNKNOWN))
         assertEquals(DashboardHeadline.NeedsSetup, status(native = null))
+    }
+
+    @Test fun `a confirmed Zygisk publication explains when settings take effect without hiding leaks`() {
+        assertEquals(R.string.native_status_zygisk_ready, nativeSetupResource(Setup.SETUP_READY, NativeBackendId.Zygisk))
+        assertEquals(R.string.native_status_ready, nativeSetupResource(Setup.SETUP_READY, NativeBackendId.Kpm))
+        assertEquals(R.string.native_status_pending, nativeSetupResource(Setup.DELIVERY_PENDING, NativeBackendId.Zygisk))
+        val leak = complete.copy(verdict = CoreDiagnosticVerdict.LEAKED)
+        assertEquals(DashboardHeadline.Leaked, status(leak, native = Setup.SETUP_READY))
     }
 
     @Test fun `unconfirmed is distinct from leak and historical results never count`() {

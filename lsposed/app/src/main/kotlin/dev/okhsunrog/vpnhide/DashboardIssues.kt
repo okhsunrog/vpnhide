@@ -107,7 +107,6 @@ internal sealed interface DashboardIssue {
 
     data class FilesystemHidingPending(
         val enabling: Boolean,
-        val zygisk: Boolean,
     ) : Environment
 
     data object FilesystemHidingSetupError : Environment
@@ -356,15 +355,14 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
         }
     }
 
-private fun filesystemHidingIssues(state: FilesystemHidingState): List<DashboardIssue> {
-    val zygisk = state.backend == NativeBackendId.Zygisk
-    return when (state.status) {
+private fun filesystemHidingIssues(state: FilesystemHidingState): List<DashboardIssue> =
+    when (state.status) {
         FilesystemHidingStatus.PendingEnable -> {
-            listOf(DashboardIssue.FilesystemHidingPending(enabling = true, zygisk = zygisk))
+            listOf(DashboardIssue.FilesystemHidingPending(enabling = true))
         }
 
         FilesystemHidingStatus.PendingDisable -> {
-            listOf(DashboardIssue.FilesystemHidingPending(enabling = false, zygisk = zygisk))
+            listOf(DashboardIssue.FilesystemHidingPending(enabling = false))
         }
 
         FilesystemHidingStatus.HookSetupError -> {
@@ -379,7 +377,6 @@ private fun filesystemHidingIssues(state: FilesystemHidingState): List<Dashboard
             emptyList()
         }
     }
-}
 
 /**
  * One banner per module, from the diagnosis already computed for its card, then

@@ -41,8 +41,7 @@ status_enum!(
     PolicyUnknown,
     PartialHooks,
     BackendError,
-    SetupReady,
-    AwaitingProcessEvidence
+    SetupReady
 );
 status_enum!(
     CoreNativeFilesystemSetup,
@@ -189,7 +188,6 @@ pub struct CoreNativeReadModel {
     pub missing_hooks: Option<u32>,
     pub setup: CoreNativeSetupHealth,
     pub filesystem: CoreNativeFilesystemSetup,
-    pub process_coverage_complete: bool,
     pub legacy_installed: Vec<CoreNativeBackend>,
 }
 impl From<rpc::NativeReadModel> for CoreNativeReadModel {
@@ -212,7 +210,6 @@ impl From<rpc::NativeReadModel> for CoreNativeReadModel {
             missing_hooks: v.missing_hooks,
             setup: v.setup.into(),
             filesystem: v.filesystem.into(),
-            process_coverage_complete: v.process_coverage_complete,
             legacy_installed: v.legacy_installed.into_iter().map(Into::into).collect(),
         }
     }

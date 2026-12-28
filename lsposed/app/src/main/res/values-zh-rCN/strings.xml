@@ -395,8 +395,7 @@
     <string name="settings_filesystem_hiding_active">已对选定的原生目标应用生效。</string>
     <string name="settings_filesystem_hiding_pending_enable">将在重启后开启。</string>
     <string name="settings_filesystem_hiding_pending_disable">将在重启后关闭。</string>
-    <string name="settings_filesystem_hiding_pending_enable_zygisk">重启指定应用后开启。</string>
-    <string name="settings_filesystem_hiding_pending_disable_zygisk">重启指定应用后关闭。</string>
+    <string name="settings_filesystem_hiding_active_zygisk">所选应用启动时生效。</string>
     <string name="settings_filesystem_hiding_setup_error">当前后端未能安装它的文件系统钩子。详情见诊断。</string>
     <string name="settings_filesystem_hiding_confirm_title">开启实验性文件系统钩子？</string>
     <string name="settings_filesystem_hiding_confirm_body">这些全局 VFS 钩子可能拖慢文件系统操作，而且已知的真实应用目前并不需要它们。通常普通的原生保护就够了。只在明确要测试文件系统路径检测时才开启；需要重启。</string>
@@ -408,8 +407,6 @@
     <string name="native_hooks_filesystem_hiding_disabled">文件系统路径钩子未在设置中开启。请在“设置 → 实验性保护”中开启它；在依赖它之前，Zygisk 需重启目标应用，kmod/KPM 需重启设备。</string>
     <string name="dashboard_issue_filesystem_hiding_pending_enable">实验性文件系统路径隐藏已在设置中开启，但正在等待重启。</string>
     <string name="dashboard_issue_filesystem_hiding_pending_disable">实验性文件系统路径隐藏在下次重启前仍然生效。</string>
-    <string name="dashboard_issue_filesystem_hiding_pending_enable_zygisk">文件系统路径隐藏已开启；请重启指定应用来安装 Zygisk 钩子。</string>
-    <string name="dashboard_issue_filesystem_hiding_pending_disable_zygisk">在正在运行的目标应用重启之前，文件系统路径隐藏仍然生效。</string>
     <string name="dashboard_issue_filesystem_hiding_setup_error">已请求开启实验性文件系统路径隐藏，但当前后端未能安装它的钩子。</string>
     <string name="settings_diagnostics_title">详细诊断</string>
     <string name="settings_diagnostics_sub">运行完整的隐藏检查套件</string>
@@ -568,7 +565,6 @@
     <string name="autonomous_history">显示之前的结果</string>
     <string name="autonomous_blocked_by_android">已被 Android 阻止</string>
     <string name="autonomous_tally">%1$d 已验证 · %2$d 泄露 · %3$d 未验证</string>
-    <string name="autonomous_process_coverage">尚未确认对现有应用进程的覆盖</string>
     <string name="autonomous_cleanup_unknown">无法确认测试环境已清理</string>
     <string name="autonomous_retry_rejected">暂时无法开始新检查</string>
     <string name="autonomous_verified">已验证</string>
@@ -629,7 +625,7 @@
     <string name="native_status_unknown">尚未确认应用状态</string>
     <string name="native_status_partial">部分配置的挂钩不可用</string>
     <string name="native_status_ready">后端已就绪</string>
-    <string name="native_status_processes">等待目标进程确认</string>
+    <string name="native_status_zygisk_ready">设置已就绪。请重启更改设置时正在运行的所选应用。</string>
     <string name="native_status_bundled">包含在 Core 中</string>
     <string name="native_status_builtin">内核内置</string>
     <string name="native_status_legacy">独立模块</string>

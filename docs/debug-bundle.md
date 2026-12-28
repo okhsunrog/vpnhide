@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema 21, paired APK/Core RPC53 and diagnostic contract 16. Historical captures use
+schema 22, paired APK/Core RPC53 and diagnostic contract 16. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -47,6 +47,7 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
+| 22 | main (unreleased) | A matching Zygisk publication can complete setup. Removed the always-false `nativeStatus.model.processCoverageComplete` field and the `awaiting_process_evidence` status. The pending filesystem reboot reason keeps `enabling` and drops the redundant `zygisk` parameter. Process observations remain separate. |
 | 21 | main (unreleased) | Removed the native RAW receipt. Kernel checks use the TUN twin. |
 | 20 | main (unreleased) | The boot outcome describes startup only. `nativeStatus.model.delivery.detail` carries the failed attempt’s capacity report or technical message. The typed reason stays under `result`. |
 | 19 | development | Native delivery identifies a direct sequence within a worker epoch or a retained command ID. Its `result` uses the typed policy state, error reason and restart scope. Do not query a direct sequence as a journal operation. |
@@ -130,6 +131,9 @@ the saved settings. Check `model.delivery.result` first. If `detail.kind` is
 absent when no extra detail is available.
 When present, `model.kpmObservationError` records a KPM observation or status
 failure independently of the observed kernel runtime.
+For Zygisk, `setup_ready` describes the policy for new processes. Existing
+apps can still need a restart. See the separate delivery restart scope and
+the measured outcomes in `autonomousDiagnostics`.
 These facts must stay distinct. Legacy module directories in `backends` are
 inventory evidence; bundled alternatives are not independently active modules.
 `activeBackend` is a Core-derived display projection, not an APK priority selector.
