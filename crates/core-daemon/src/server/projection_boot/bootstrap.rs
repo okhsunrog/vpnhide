@@ -9,6 +9,27 @@ use crate::native_boot::prepared::{BundleIdentity, validate_bundle_binding_owned
 use crate::payloads::{Catalog, selection::Ownership};
 use crate::zygisk::{PublishError, ZygiskTarget};
 
+fn require_clear_ownership(env: &crate::native_boot::NativeEnv, stage: &str) -> Result<(), String> {
+    use crate::native_boot::{KernelFact, KpmFact, gather, probe_kpm};
+    let facts = gather(env, probe_kpm(env.kpm_lock.as_deref()).fact);
+    let ownership = crate::payloads::device::ownership(env, &facts);
+    if ownership == Ownership::Clear {
+        return Ok(());
+    }
+    // Do not include raw manager replies or paths in the published detail.
+    let reason = match (&facts.kernel, &facts.kpm) {
+        (KernelFact::Unreadable(_), _) => "kernel control unreadable",
+        (_, KpmFact::Broken(_) | KpmFact::Unrecognized(_)) => "KPM inventory unavailable",
+        (_, KpmFact::AuthFailed(_)) => "KPM authentication required",
+        (_, KpmFact::Incompatible { .. }) => "incompatible KPM present",
+        _ if !facts.installed.is_empty() => "independent module present",
+        _ => "module ownership conflict or unknown",
+    };
+    Err(format!(
+        "managed bootstrap {stage}: {reason} ({ownership:?})"
+    ))
+}
+
 fn previous_authority(
     journal: &Journal,
     target: &ZygiskTarget,
@@ -175,15 +196,7 @@ impl CoreState {
         }
         let mut env = env.clone();
         env.loader = Some(self.loader.clone());
-        let facts = crate::native_boot::gather(
-            &env,
-            crate::native_boot::probe_kpm(env.kpm_lock.as_deref()).fact,
-        );
-        if crate::payloads::device::observe(&env, &facts).ownership != Ownership::Clear {
-            return Err(
-                "managed bootstrap cannot overlap unknown or resident kernel ownership".into(),
-            );
-        }
+        require_clear_ownership(&env, "preparation")?;
         self.call_writer(move |state| -> Result<(), String> {
             if state.snapshot().startup_error.is_some() || state.snapshot().storage_fault.is_some()
             {
@@ -204,13 +217,7 @@ impl CoreState {
                 return Err("managed bootstrap intent changed before admission".into());
             }
             validate_bundle_binding_owned(Some(&binding), uid)?;
-            let facts = crate::native_boot::gather(
-                &env,
-                crate::native_boot::probe_kpm(env.kpm_lock.as_deref()).fact,
-            );
-            if crate::payloads::device::observe(&env, &facts).ownership != Ownership::Clear {
-                return Err("managed bootstrap ownership changed before admission".into());
-            }
+            require_clear_ownership(&env, "admission")?;
             if previous_authority(&journal, &target, &recipient.path)? != previous {
                 return Err("managed bootstrap previous grant changed before admission".into());
             }

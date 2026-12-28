@@ -131,7 +131,8 @@ mod load_options_tests {
 /// reads must not enter ctl0 concurrently even though the handler also guards
 /// its own live config snapshot.
 // Coordinate threads in this daemon before taking the process-external flock.
-// Observations are opportunistic; delivery waits only before its first dispatch.
+// Background observations are opportunistic. Activation, including its
+// ownership check, waits for a local observer before the first dispatch.
 // No failed or uncertain config command is retried.
 static LOCAL_KPM_GATE: std::sync::LazyLock<(
     Mutex<std::collections::HashSet<PathBuf>>,
@@ -186,7 +187,7 @@ impl KpmCtlLock {
         Self::acquire_coordinated(path, nonblocking, false)
     }
 
-    fn acquire_delivery(path: &Path) -> Result<Self> {
+    fn acquire_for_activation(path: &Path) -> Result<Self> {
         Self::acquire_coordinated(path, true, true)
     }
 
@@ -501,7 +502,7 @@ impl CoreKpm {
     /// a reported version must be at least [`MIN_KPM_VERSION`]. Transport failures stay
     /// errors (the runtime could not be queried).
     pub fn verify_live(&self) -> Result<KpmLiveCheck> {
-        let _lock = KpmCtlLock::acquire_at(&self.lock_path, true)?;
+        let _lock = KpmCtlLock::acquire_for_activation(&self.lock_path)?;
         if !self.client.list_contains()? {
             return Ok(KpmLiveCheck::NotLoaded);
         }
@@ -567,7 +568,7 @@ impl CoreKpm {
         filesystem_hiding: bool,
     ) -> std::result::Result<(), KpmLoadFailure> {
         let preflight = || -> Result<KpmCtlLock> {
-            let lock = KpmCtlLock::acquire_delivery(&self.lock_path)?;
+            let lock = KpmCtlLock::acquire_for_activation(&self.lock_path)?;
             require_no_kernel_owner(ctl)?;
             if self.status_locked()?.is_some() {
                 return Err(
@@ -613,7 +614,7 @@ impl CoreKpm {
             if parse_config(wire.as_bytes()).is_none() {
                 return Err("invalid KPM config snapshot".into());
             }
-            let lock = KpmCtlLock::acquire_delivery(&self.lock_path)?;
+            let lock = KpmCtlLock::acquire_for_activation(&self.lock_path)?;
             require_no_kernel_owner(ctl)?;
             let status = self.status_locked()?.ok_or("KPM is not loaded")?;
             if !status.allows_configuration() {
@@ -1304,6 +1305,11 @@ mod identity_tests {
             },
             lock_path: path.clone(),
         };
+        let busy = client.verify_live().unwrap_err();
+        assert_eq!(
+            busy.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
         let result = client.configure_once(
             &path.with_extension("no-ctl"),
             "vpnhide 2 config\ndebug 0\nend 0\n",
@@ -1337,7 +1343,7 @@ mod identity_tests {
             }
         }
         drop(owner);
-        let replacement = KpmCtlLock::acquire_delivery(&path);
+        let replacement = KpmCtlLock::acquire_for_activation(&path);
         unsafe {
             libc::kill(child, libc::SIGKILL);
             while libc::waitpid(child, std::ptr::null_mut(), 0) < 0 {
@@ -1355,7 +1361,7 @@ mod identity_tests {
     }
 
     #[test]
-    fn delivery_waits_for_local_observation_and_dispatches_once() {
+    fn admission_and_delivery_wait_for_local_observation_and_dispatch_once() {
         use super::{CoreKpm, KpmClient};
         use std::os::unix::fs::PermissionsExt;
         let nonce = std::time::SystemTime::now()
@@ -1399,6 +1405,8 @@ esac
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(root.join("observing").exists());
+        let admission = client();
+        let verifier = std::thread::spawn(move || admission.verify_live());
         let delivery = client();
         let ctl = root.join("no-kernel-ctl");
         let (finished, result) = std::sync::mpsc::channel();
@@ -1421,13 +1429,16 @@ esac
         let delivered = result
             .recv_timeout(std::time::Duration::from_secs(2))
             .unwrap();
-        assert!(delivered.is_ok(), "delivery failed: {delivered:?}");
+        let verified = verifier.join().unwrap();
         writer.join().unwrap();
-        assert_eq!(
-            std::fs::read_to_string(root.join("dispatched")).unwrap(),
-            "config\n"
-        );
+        let writes = std::fs::read_to_string(root.join("dispatched"));
         std::fs::remove_dir_all(root).unwrap();
+        assert!(
+            matches!(verified, Ok(super::KpmLiveCheck::Compatible { .. })),
+            "live check failed during boot admission: {verified:?}"
+        );
+        assert!(delivered.is_ok(), "delivery failed: {delivered:?}");
+        assert_eq!(writes.unwrap(), "config\n");
     }
 
     #[test]

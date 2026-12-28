@@ -278,7 +278,10 @@ fn bootstrap_noops_on_ordinary_or_requested_boot_and_refuses_unknown_authorizati
         } else {
             fs::write(&path, b"unowned grant").unwrap();
         }
-        assert!(bootstrap(&state, &env).is_err());
+        let reason = bootstrap(&state, &env).unwrap_err();
+        if kernel {
+            assert!(reason.contains("Resident(Builtin)"), "{reason}");
+        }
         assert!(
             journal::read(&paths.persistent.join("journal.json"))
                 .unwrap()
