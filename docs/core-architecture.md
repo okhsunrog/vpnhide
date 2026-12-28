@@ -198,6 +198,13 @@ cannot establish readiness. App restart advice survives independently of
 setup. A sample of running processes can help diagnose an individual issue,
 without blocking setup or overriding a self-test result.
 
+The read model distinguishes unconfirmed explicit Zygisk startup from an
+unreadable KPM inventory blocking selection. It uses the current boot's
+selection decision, observed owner and preference stage. It does not parse
+log text, infer a provider version or schedule a self-test. A pending restart
+or an unrelated KPM observation alongside a working Builtin keeps its own
+status. The dashboard can show both a setup issue and a measured leak.
+
 [Reconciliation](../crates/core-daemon/src/server/save.rs) compares resolved
 policy and receiver on the writer. A request borrows the typed candidate
 and prepares only the Native and Ports roles. All selected and staged

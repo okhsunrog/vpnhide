@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
 
 /**
  * The dashboard's guard list, which used to be ~290 lines inline in
@@ -21,6 +22,19 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
     @Test
     fun `a fully working setup produces no issues at all`() {
         assertEquals(emptyList<DashboardIssue>(), dashboardIssues(facts()))
+    }
+
+    @Test
+    fun `actionable native setup issues match the current Core reason and clear on recovery`() {
+        val initial = facts()
+        val zygisk = initial.copy(nativeSetup = Setup.ZYGISK_UNCONFIRMED)
+        val kpm = initial.copy(nativeSetup = Setup.KPM_INVENTORY_UNAVAILABLE)
+        assertEquals(listOf(DashboardIssue.ZygiskUnconfirmed), dashboardIssues(zygisk))
+        assertEquals(listOf(DashboardIssue.KpmInventoryUnavailable), dashboardIssues(kpm))
+        assertEquals(listOf(DashboardIssue.StandaloneMigrationRequired), dashboardIssues(kpm.copy(standaloneMigrationRequired = true)))
+        for (setup in listOf(null, Setup.SETUP_READY, Setup.NO_SELECTION, Setup.DELIVERY_PENDING)) {
+            assertTrue(dashboardIssues(zygisk.copy(nativeSetup = setup)).isEmpty())
+        }
     }
 
     @Test

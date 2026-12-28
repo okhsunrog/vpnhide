@@ -73,6 +73,8 @@ pub enum NativeSetupHealth {
     BackendError,
     /// Installation/delivery setup only; diagnostic HookHealth is independent.
     SetupReady,
+    KpmInventoryUnavailable,
+    ZygiskUnconfirmed,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -186,6 +188,47 @@ fn zygisk_setup(native: &crate::NativeRuntime) -> NativeSetupHealth {
     }
 }
 
+/// Explain only an unsuccessful selection from this boot. A missing callback
+/// cannot identify which provider is installed or why it failed.
+fn startup_issue(snapshot: &StateSnapshot) -> NativeSetupHealth {
+    use crate::{
+        BackendChoiceStage, BackendPreference, NativeBootOutcome, NativeSelectionDecision,
+        ObservedOwner,
+    };
+    use NativeSetupHealth as H;
+    let native = &snapshot.runtime.native;
+    let (Some(boot), Some(choice)) = (&native.boot, &snapshot.backend_choice) else {
+        return H::NoSelection;
+    };
+    if !matches!(boot.outcome, NativeBootOutcome::Unknown { .. })
+        || choice.stage(native) != BackendChoiceStage::Unverified
+        || choice.migration_offer.is_some()
+        || snapshot.mutation_held
+    {
+        return H::NoSelection;
+    }
+    let decision = boot
+        .selection_evidence
+        .as_ref()
+        .filter(|e| e.boot_id == boot.boot_id)
+        .map(|e| &e.decision);
+    match decision {
+        Some(NativeSelectionDecision::NoEligibleCandidate)
+            if choice.desired == BackendPreference::Zygisk =>
+        {
+            H::ZygiskUnconfirmed
+        }
+        Some(NativeSelectionDecision::BlockedOwnership)
+            if native.observation.owner == ObservedOwner::KpmUnavailable
+                && native.observation.installed.is_empty()
+                && boot.obsolete_modules.is_empty() =>
+        {
+            H::KpmInventoryUnavailable
+        }
+        _ => H::NoSelection,
+    }
+}
+
 fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth {
     use crate::{InactiveReason, NativeState, ObservationProblem};
     use NativeSetupHealth as H;
@@ -198,7 +241,12 @@ fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth 
         | NativeState::Inactive(InactiveReason::ReceiverLost) => return H::AwaitingRuntime,
         NativeState::Inactive(InactiveReason::AuthorizationRetired)
         | NativeState::Unknown(ObservationProblem::Authorization) => return H::DeliveryUnknown,
-        NativeState::Failed(_) | NativeState::Inactive(_) | NativeState::Unknown(_) => {
+        NativeState::Unknown(ObservationProblem::Startup) => return startup_issue(snapshot),
+        NativeState::Unknown(ObservationProblem::Kpm)
+        | NativeState::Inactive(InactiveReason::AuthenticationRequired) => {
+            return H::KpmInventoryUnavailable;
+        }
+        NativeState::Failed(_) | NativeState::Inactive(_) => {
             return H::NoSelection;
         }
     };

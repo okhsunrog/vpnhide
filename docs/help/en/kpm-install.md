@@ -21,6 +21,12 @@ install a separate VPN Hide KPM ZIP alongside Core.
 
 ## SuperKey storage
 
+Core checks which KPMs are already running before starting another backend.
+APatch can answer a status request while refusing access to that list.
+This can delay even kmod in Auto mode. If the app reports that the list is
+unavailable, check **Settings → Security → APatch/FolkPatch SuperKey**.
+If access still fails, collect a report without including the key.
+
 If authentication needs your APatch/FolkPatch SuperKey, use **Settings → Security**.
 The saved copy is root-only; clearing it removes that copy. Never include the key
 in a report. See [Security and privacy](security-and-privacy.md#saved-credentials).

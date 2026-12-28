@@ -793,15 +793,17 @@ private fun assembleDashboardState(
     coreUpdate: CoreSessionUpdate = facts.coreUpdate,
 ): DashboardState {
     val localized = AppLanguageContext.localized(context)
+    val native = coreUpdate.nativeStatusSnapshot()
     val dashboardFacts =
         DashboardFacts(
             facts.modules,
             facts.lsposed,
             facts.targets,
-            facts.environment.copy(filesystemHiding = resolveFilesystemHidingState(coreUpdate.nativeStatusSnapshot())),
+            facts.environment.copy(filesystemHiding = resolveFilesystemHidingState(native)),
             protection,
             facts.appVersion,
             developer,
+            nativeSetup = native.model?.setup?.takeIf { native.current },
             standaloneMigrationRequired =
                 coreUpdate.current &&
                     coreUpdate.state?.backendChoice?.migrationOffer?.let {
@@ -820,6 +822,6 @@ private fun assembleDashboardState(
     VpnHideLog.i(TAG, "protection=${protection.check} messages=$messages")
     return dashboardFacts.toDashboardState(messages = messages, legacyImport = facts.legacyImport).copy(
         core = coreDashboardData(coreUpdate, (facts.modules.ports.state as? ModuleState.Installed)?.version),
-        nativeStatus = coreUpdate.nativeStatusSnapshot(),
+        nativeStatus = native,
     )
 }

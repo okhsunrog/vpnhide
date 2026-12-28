@@ -170,6 +170,51 @@ mod tests {
     }
 
     #[test]
+    fn only_failed_current_selection_explains_provider_or_kpm_inventory_problems() {
+        use NativeSetupHealth as H;
+        let mut s = state(NativeBackend::Zygisk);
+        s.runtime.native.binding = NativeBinding::Unbound;
+        s.runtime.native.observation.owner = ObservedOwner::Absent;
+        s.backend_choice = Some(BackendChoiceStatus {
+            migration_offer: None,
+            revision: 1,
+            operation: Some(OperationId(1)),
+            desired: BackendPreference::Zygisk,
+            requested_in_boot: Some("prior".into()),
+        });
+        let boot = s.runtime.native.boot.as_mut().unwrap();
+        boot.live.clear();
+        boot.outcome = NativeBootOutcome::Unknown {
+            detail: "unspecified".into(),
+        };
+        let mut evidence = crate::journal::selection_evidence_tests::fixture();
+        boot.selection_evidence = Some(evidence.clone());
+        assert_eq!(s.native_view().setup, H::NoSelection, "previous boot");
+        evidence.boot_id = "boot".into();
+        s.runtime.native.boot.as_mut().unwrap().selection_evidence = Some(evidence.clone());
+        assert_eq!(s.native_view().setup, H::ZygiskUnconfirmed);
+        s.backend_choice.as_mut().unwrap().requested_in_boot = Some("boot".into());
+        assert_eq!(s.native_view().setup, H::NoSelection, "pending reboot");
+        s.backend_choice.as_mut().unwrap().requested_in_boot = None;
+        s.backend_choice.as_mut().unwrap().desired = BackendPreference::Auto;
+        assert_eq!(
+            s.native_view().setup,
+            H::NoSelection,
+            "Auto never requests Zygisk"
+        );
+        evidence.decision = NativeSelectionDecision::BlockedOwnership;
+        s.runtime.native.boot.as_mut().unwrap().selection_evidence = Some(evidence);
+        assert_eq!(s.native_view().setup, H::NoSelection);
+        s.runtime.native.observation.owner = ObservedOwner::KpmUnavailable;
+        assert_eq!(s.native_view().setup, H::KpmInventoryUnavailable);
+        s.runtime.native.observation.owner = ObservedOwner::Conflict;
+        assert_eq!(s.native_view().setup, H::RuntimeConflict);
+        s.runtime.native = state(NativeBackend::Builtin).runtime.native;
+        s.runtime.native.observation.kpm_observation_error = Some("secondary error".into());
+        assert_eq!(s.native_view().setup, H::SetupReady);
+    }
+
+    #[test]
     fn builtin_override_never_replaces_the_stored_preference() {
         for desired in BackendPreference::OPTIONS {
             let choice = BackendChoiceStatus {

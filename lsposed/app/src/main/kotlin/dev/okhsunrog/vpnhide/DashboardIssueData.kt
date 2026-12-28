@@ -100,6 +100,14 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
             DashboardIssueReason("standalone_migration_required")
         }
 
+        DashboardIssue.ZygiskUnconfirmed -> {
+            DashboardIssueReason("zygisk_unconfirmed")
+        }
+
+        DashboardIssue.KpmInventoryUnavailable -> {
+            DashboardIssueReason("kpm_inventory_unavailable")
+        }
+
         is DashboardIssue.ObsoleteModulesInstalled -> {
             DashboardIssueReason("obsolete_modules_installed", mapOf("modules" to moduleIds.joinToString(",")))
         }

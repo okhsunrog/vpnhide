@@ -41,7 +41,9 @@ status_enum!(
     PolicyUnknown,
     PartialHooks,
     BackendError,
-    SetupReady
+    SetupReady,
+    KpmInventoryUnavailable,
+    ZygiskUnconfirmed
 );
 status_enum!(
     CoreNativeFilesystemSetup,

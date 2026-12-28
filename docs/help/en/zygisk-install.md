@@ -31,6 +31,12 @@ new processes receive the change.
 
 ## Updates and recovery
 
+If Core cannot confirm loading, check that your Zygisk provider is enabled
+and supports your Android version. A module can appear in the provider's
+list even when it never loads in an app. Check Java on the Dashboard too.
+After a provider update, restart the device. If the problem persists,
+[collect a report](collect-report.md). The message alone cannot identify a faulty provider.
+
 Install an updated full Core ZIP through your root manager. Core prepares
 the new libraries if you selected Zygisk. Restart the device. If you disabled
 the Zygisk provider in Magisk and Core became unavailable, restore the

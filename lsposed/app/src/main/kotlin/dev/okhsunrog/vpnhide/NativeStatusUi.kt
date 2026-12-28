@@ -61,7 +61,7 @@ internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
                     )
                 }
             Text(message, style = MaterialTheme.typography.bodyMedium)
-            if (current && model?.kpmObservationError != null) {
+            if (current && model?.kpmObservationError != null && status != Setup.KPM_INVENTORY_UNAVAILABLE) {
                 Text(stringResource(R.string.native_status_kpm_unavailable), style = MaterialTheme.typography.bodySmall)
             }
             val source = if (current) nativeSourceResource(model?.displayed?.source) else null
@@ -88,6 +88,8 @@ internal fun nativeSetupResource(
     when (status) {
         null, Setup.UNAVAILABLE -> R.string.native_status_unavailable
         Setup.NO_SELECTION -> R.string.native_status_no_selection
+        Setup.ZYGISK_UNCONFIRMED -> R.string.native_status_zygisk_unconfirmed
+        Setup.KPM_INVENTORY_UNAVAILABLE -> R.string.native_status_kpm_unavailable
         Setup.AWAITING_RUNTIME -> R.string.native_status_awaiting_runtime
         Setup.RUNTIME_CONFLICT -> R.string.native_status_conflict
         Setup.DELIVERY_PENDING -> R.string.native_status_pending

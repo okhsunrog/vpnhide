@@ -649,6 +649,9 @@
 
     <string name="native_status_unavailable">Core status unavailable</string>
     <string name="native_status_no_selection">No native backend selected</string>
+    <string name="native_status_zygisk_unconfirmed">Zygisk loading unconfirmed</string>
+    <string name="dashboard_issue_zygisk_unconfirmed">Core could not confirm that VPN Hide loaded through Zygisk. Check that your Zygisk provider is enabled and supports this Android version. If needed, update the provider and restart the device.</string>
+    <string name="dashboard_issue_kpm_inventory">Core could not check which KPMs are running. To avoid a conflict, it did not start another backend. If you use APatch or FolkPatch, check SuperKey in Settings. Never share your key.</string>
     <string name="native_status_awaiting_runtime">Waiting for runtime confirmation</string>
     <string name="native_status_kpm_unavailable">KPM status could not be checked</string>
     <string name="native_status_conflict">Conflicting native backends</string>

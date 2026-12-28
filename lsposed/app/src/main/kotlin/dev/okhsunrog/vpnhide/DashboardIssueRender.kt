@@ -47,6 +47,7 @@ private fun info(
 private object HelpArticle {
     const val CHOOSING_NATIVE = "choosing-native"
     const val KPM_INSTALL = "kpm-install"
+    const val ZYGISK_INSTALL = "zygisk-install"
     const val FIRST_INSTALL = "first-install"
     const val MODULE_NOT_ACTIVE = "module-not-active"
     const val UPDATING = "updating"
@@ -199,6 +200,14 @@ private fun DashboardIssue.Environment.environmentMessage(res: Resources): Dashb
 
         DashboardIssue.StandaloneMigrationRequired -> {
             err(res.getString(R.string.standalone_migration_required), helpArticle = HelpArticle.UPDATING)
+        }
+
+        DashboardIssue.ZygiskUnconfirmed -> {
+            err(res.getString(R.string.dashboard_issue_zygisk_unconfirmed), helpArticle = HelpArticle.ZYGISK_INSTALL)
+        }
+
+        DashboardIssue.KpmInventoryUnavailable -> {
+            err(res.getString(R.string.dashboard_issue_kpm_inventory), helpArticle = HelpArticle.KPM_INSTALL)
         }
 
         is DashboardIssue.ObsoleteModulesInstalled -> {

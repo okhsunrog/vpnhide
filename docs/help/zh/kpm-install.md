@@ -20,6 +20,11 @@ Core 负责加载和配置 KPM。不要提取并手动加载内部 payload，也
 
 ## SuperKey 存储
 
+启动其他后端之前，Core 会检查哪些 KPM 正在运行。APatch 有时会响应状态请求，
+但拒绝读取列表，此时即使在自动模式下也可能无法启动 kmod。若应用提示无法
+读取列表，请检查**设置 → 安全 → APatch/FolkPatch SuperKey**。若仍失败，
+请收集报告，切勿附上密钥。
+
 认证需要 APatch/FolkPatch SuperKey 时，使用**设置 → 安全**。保存的副本仅供 root
 访问；清除操作移除该副本。不要把密钥加入报告。见
 [安全与隐私](security-and-privacy.md#保存的密钥)。

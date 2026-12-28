@@ -633,6 +633,9 @@
 
     <string name="native_status_unavailable">Статус Core недоступен</string>
     <string name="native_status_no_selection">Native backend не выбран</string>
+    <string name="native_status_zygisk_unconfirmed">Загрузка через Zygisk не подтверждена</string>
+    <string name="dashboard_issue_zygisk_unconfirmed">Core не смог подтвердить загрузку VPN Hide через Zygisk. Проверьте, включён ли провайдер Zygisk и поддерживает ли он вашу версию Android. При необходимости обновите провайдер и перезагрузите устройство.</string>
+    <string name="dashboard_issue_kpm_inventory">Core не смог получить список активных KPM и не запустил другой бэкенд, чтобы избежать конфликта. Если вы используете APatch или FolkPatch, проверьте SuperKey в настройках. Никому не передавайте ключ.</string>
     <string name="native_status_awaiting_runtime">Ожидается подтверждение запуска</string>
     <string name="native_status_kpm_unavailable">Не удалось проверить статус KPM</string>
     <string name="native_status_conflict">Конфликт native backend</string>

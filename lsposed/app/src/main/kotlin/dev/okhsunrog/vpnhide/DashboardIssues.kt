@@ -3,21 +3,16 @@ package dev.okhsunrog.vpnhide
 import dev.okhsunrog.vpnhide.generated.HookIds
 import dev.okhsunrog.vpnhide.settings.FilesystemHidingState
 import dev.okhsunrog.vpnhide.settings.FilesystemHidingStatus
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
 
 internal const val CORE_PACKAGE_ARTIFACT = "vpnhide-core.zip"
 
 /**
  * What the dashboard has to say about this device, as data.
  *
- * The banner list used to be built inline in `loadDashboardState`: ~25 guards
- * interleaved with `res.getString` calls, which made the decision logic
- * unreachable from a unit test — every branch needed a real `Resources`, and
- * this module has no Robolectric. Splitting the decision (here, pure) from the
- * wording ([toMessage], thin) follows what the rest of the codebase already
- * does: `classifyKmodProblem`/`renderKmodProblem`,
- * `classifyKpmProblem`/`renderKpmProblem`. The filesystem-hiding banner used to
- * be the odd one out with its own decide-and-word function; it folds into the
- * same two halves here.
+ * Core classifies Native setup. The dashboard combines current component
+ * status and Android observations into issues. [toMessage] localizes them.
+ * A setup issue never changes a measured self-test result.
  *
  * A case carries exactly the data its wording needs, never a pre-formatted
  * string — otherwise the split would be cosmetic.
@@ -128,6 +123,10 @@ internal sealed interface DashboardIssue {
 
     data object StandaloneMigrationRequired : Environment
 
+    data object ZygiskUnconfirmed : Environment
+
+    data object KpmInventoryUnavailable : Environment
+
     /** Installed in more than one user profile; a Save from the wrong one drops targets. */
     data class InstalledInMultipleProfiles(
         val profileCount: Int,
@@ -236,6 +235,7 @@ internal data class DashboardFacts(
     val appVersion: String,
     val developer: DeveloperFlags = DeveloperFlags(),
     val standaloneMigrationRequired: Boolean = false,
+    val nativeSetup: CoreNativeSetupHealth? = null,
 )
 
 // ── The guard list ────────────────────────────────────────────────────────
@@ -346,6 +346,12 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
             add(DashboardIssue.StandaloneMigrationRequired)
         } else if (env.obsoleteModules.isNotEmpty()) {
             add(DashboardIssue.ObsoleteModulesInstalled(env.obsoleteModules))
+        } else {
+            when (facts.nativeSetup) {
+                CoreNativeSetupHealth.ZYGISK_UNCONFIRMED -> add(DashboardIssue.ZygiskUnconfirmed)
+                CoreNativeSetupHealth.KPM_INVENTORY_UNAVAILABLE -> add(DashboardIssue.KpmInventoryUnavailable)
+                else -> Unit
+            }
         }
         addAll(filesystemHidingIssues(env.filesystemHiding))
         // Only adb/root can read the verbose lines, so this is a neutral note
