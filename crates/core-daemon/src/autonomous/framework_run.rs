@@ -13,6 +13,8 @@ use std::{
 use vpnhide_diagnostic_model::{DiagnosticError, DiagnosticWorkerTask, framework::*};
 use vpnhide_loader_ipc::image;
 
+const ACK_WAIT: Duration = Duration::from_millis(800);
+
 pub(super) struct FrameworkRun {
     envelope: FrameworkEnvelope,
     phases: Vec<FrameworkPhaseEvidence>,
@@ -114,8 +116,9 @@ impl FrameworkRun {
         &mut self,
         store: &FrameworkStore,
         validate: fn(&FrameworkAcknowledgement) -> bool,
+        wait: Duration,
     ) -> Result<FrameworkAcknowledgement, DiagnosticError> {
-        let until = BootDeadline::from_now(Duration::from_millis(800)).map_err(failed)?;
+        let until = BootDeadline::from_now(wait).map_err(failed)?;
         loop {
             self.failure_context = "framework deadline";
             if boot_ms().map_err(failed)? >= self.envelope.expires_boot_ms {
@@ -259,6 +262,7 @@ impl FrameworkRun {
         if request.previous.as_ref().is_some_and(|v| !v.bounded()) {
             return Err(DiagnosticError::Malformed);
         }
+        let first = self.last.is_none();
         if self.last.as_ref() != Some(&request) {
             if self.finished {
                 return Err(DiagnosticError::StaleSession);
@@ -269,7 +273,15 @@ impl FrameworkRun {
         if self.finished {
             return Ok(None);
         }
-        let ack = self.acknowledgement(store, validate)?;
+        // The first reply also constructs the detached Android network objects.
+        // A current-boot report lets initialization use up to a quarter of
+        // the four-phase lease. It cannot authorize a reply or extend the lease.
+        let wait = if first && store.hook_reported(&self.envelope.boot_id) {
+            Duration::from_millis(FRAMEWORK_LEASE_MS / 4)
+        } else {
+            ACK_WAIT
+        };
+        let ack = self.acknowledgement(store, validate, wait)?;
         Ok(Some(FrameworkWorkerTask {
             phase: request.phase,
             vpn_handle: ack.sources.vpn_handle,
@@ -311,7 +323,7 @@ impl FrameworkRun {
                 return Err(DiagnosticError::StaleSession);
             }
             let observation = request.previous.clone().ok_or(DiagnosticError::Malformed)?;
-            let acknowledgement = self.acknowledgement(store, validate)?;
+            let acknowledgement = self.acknowledgement(store, validate, ACK_WAIT)?;
             let evidence = FrameworkPhaseEvidence {
                 envelope: self.envelope.clone(),
                 acknowledgement,
@@ -490,6 +502,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let owner = unsafe { libc::geteuid() };
         let store = Arc::new(FrameworkStore::open(directory.path(), owner, owner).unwrap());
+        let mut run = run();
+        let status = directory.path().join("vpnhide_lsposed_state");
+        assert!(!store.hook_reported(&run.envelope.boot_id));
+        fs::write(&status, "meta boot_id previous\n").unwrap();
+        assert!(!store.hook_reported(&run.envelope.boot_id));
+        fs::write(&status, format!("meta boot_id {}\n", run.envelope.boot_id)).unwrap();
+        assert!(store.hook_reported(&run.envelope.boot_id));
         let stop = Arc::new(AtomicBool::new(false));
         let writer = {
             let store = store.clone();
@@ -503,6 +522,11 @@ mod tests {
                         && old.as_ref() != Some(&envelope)
                     {
                         use std::io::Write;
+                        if old.is_none() {
+                            // Cold initialization in system_server can exceed the
+                            // ordinary poll limit even with a healthy channel.
+                            std::thread::sleep(Duration::from_millis(1100));
+                        }
                         let mut file = tempfile::NamedTempFile::new_in(&path).unwrap();
                         file.write_all(&serde_json::to_vec(&ack(&envelope)).unwrap())
                             .unwrap();
@@ -514,7 +538,6 @@ mod tests {
                 }
             })
         };
-        let mut run = run();
         let expiry = run.envelope.expires_boot_ms;
         assert_eq!(
             run.step_with(request(&run, FrameworkWorkerPhase::Raw), &store, |_| true),

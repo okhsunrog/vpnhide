@@ -86,6 +86,10 @@ impl FrameworkStore {
     fn pinned(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.directory.as_raw_fd()))
     }
+    pub(super) fn hook_reported(&self, boot: &str) -> bool {
+        super::environment::framework_reported(&self.pinned().join("vpnhide_lsposed_state"), boot)
+            .unwrap_or(false)
+    }
     fn revalidate(&self) -> io::Result<()> {
         let active = OpenOptions::new()
             .read(true)

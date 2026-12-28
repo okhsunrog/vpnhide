@@ -28,17 +28,21 @@ fn present(path: &Path) -> io::Result<bool> {
         Err(error) => Err(error),
     }
 }
-pub(super) fn framework_at(modules: &Path, state: &Path, boot: &Path) -> FrameworkCoverage {
-    let current = image::bounded_text(boot, 128).ok();
-    let telemetry = image::bounded_text(
+pub(super) fn framework_reported(state: &Path, boot: &str) -> io::Result<bool> {
+    let raw = image::bounded_text(
         state,
         vpnhide_protocol::telemetry::MAX_TELEMETRY_BYTES as u64,
-    );
-    if let (Some(boot), Ok(raw)) = (&current, &telemetry)
-        && vpnhide_protocol::telemetry::metadata(raw)
+    )?;
+    Ok(!boot.is_empty()
+        && vpnhide_protocol::telemetry::metadata(&raw)
             .get("boot_id")
-            .is_some_and(|id| id == boot.trim())
-    {
+            .is_some_and(|id| id == boot))
+}
+
+pub(super) fn framework_at(modules: &Path, state: &Path, boot: &Path) -> FrameworkCoverage {
+    let current = image::bounded_text(boot, 128).unwrap_or_default();
+    let telemetry = framework_reported(state, current.trim());
+    if matches!(telemetry, Ok(true)) {
         // This can only add expected checks. It never authorizes a fixture or
         // substitutes telemetry for actual observations in an assessment.
         return FrameworkCoverage::Expected;

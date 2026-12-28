@@ -139,6 +139,15 @@ interfaces rather than guessing from prefixes. In Protected the ordinary route
 must survive and the test VPN marker must not be visible. Missing observations,
 missing test routes and contradictory callbacks cannot establish success.
 
+Creating the test networks can take longer than checking an existing phase.
+When the Java module has reported in this boot, Core allows the initial
+Prepared reply up to one quarter of the existing 25-second framework
+lease. The ordinary 800 ms wait applies to later acknowledgements,
+lost-reply replays and a missing or stale module report. Neither limit
+overrides the absolute expiry. Only an authenticated reply can start
+measurements. Repeated reads of identical fixture text reuse the decoded
+values in system_server. The file, caller and time checks still run.
+
 [Core](../crates/diagnostic-model/src/framework.rs) evaluates the network
 list, capabilities and link properties independently, including their positive,
 negative and ordinary controls. A missing link reply cannot invalidate the
