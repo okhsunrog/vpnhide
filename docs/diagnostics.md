@@ -165,8 +165,10 @@ other apps, automatic package lists or logging alone retains the result.
 Delivery errors, backend changes and changes to the test plan still matter.
 The monitor rechecks eligibility
 about every five seconds, **not** a full suite every five seconds. There are up
-to two delayed retries for eligible transient failures. An unresolved cleanup
-can prevent admission even on explicit Retry.
+to two delayed retries for eligible transient failures. A late cleanup
+observation for a known interface or route can keep the retry pending.
+Core must verify cleanup before starting or counting the next attempt.
+Unknown resources block admission, including explicit Retry.
 
 Previous 1.x routing gates, the foreground VPN poller and the standalone
 uncontrolled suite are retired. For report provenance see [debug bundles](debug-bundle.md)

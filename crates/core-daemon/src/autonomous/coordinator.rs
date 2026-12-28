@@ -75,6 +75,20 @@ struct Inner {
     unidentified_cleanup: bool,
     pending_framework: Option<Arc<Mutex<FrameworkRun>>>,
 }
+
+impl Inner {
+    fn native_cleanup_can_be_rechecked(&self, confirmed: Option<bool>) -> bool {
+        !self.unidentified_cleanup
+            && match confirmed {
+                Some(true) => true,
+                Some(false) => {
+                    !self.pending_cleanup.is_empty() || self.pending_route_cleanup.is_some()
+                }
+                None => false,
+            }
+    }
+}
+
 type Spawn = fn(Box<dyn FnOnce() + Send>) -> std::io::Result<()>;
 pub struct Coordinator {
     inner: Mutex<Inner>,
@@ -384,11 +398,11 @@ fn stage_label(stage: DiagnosticStage) -> &'static str {
 fn retry_delay(
     attempts: u8,
     transient: bool,
-    clean: bool,
+    cleanup_recoverable: bool,
     current: bool,
     leaked: bool,
 ) -> Option<Duration> {
-    if !transient || !clean || !current || leaked {
+    if !transient || !cleanup_recoverable || !current || leaked {
         return None;
     }
     match attempts {
@@ -605,16 +619,17 @@ impl Coordinator {
             return;
         }
         inner.active = None;
-        let clean = result
-            .as_ref()
-            .err()
-            .is_none_or(|failure| failure.cleanup_confirmed == Some(true))
-            && framework.as_ref().is_none_or(|(_, clean)| *clean)
-            && ports.as_ref().is_none_or(|result| {
-                !result
-                    .controls
-                    .contains(&ControlFailure::CleanupUnconfirmed)
-            });
+        // Reserving a retry is not admission. request() still rechecks every
+        // pending interface, route and receipt before it can spend the attempt.
+        let cleanup_recoverable =
+            result.as_ref().err().is_none_or(|failure| {
+                inner.native_cleanup_can_be_rechecked(failure.cleanup_confirmed)
+            }) && framework.as_ref().is_none_or(|(_, clean)| *clean)
+                && ports.as_ref().is_none_or(|result| {
+                    !result
+                        .controls
+                        .contains(&ControlFailure::CleanupUnconfirmed)
+                });
         let transient = match &result {
             Ok(evidence) => evidence.address_snapshot_unstable,
             Err(failure) => failure.transient,
@@ -649,7 +664,7 @@ impl Coordinator {
         if let Some(delay) = retry_delay(
             inner.attempts,
             transient,
-            clean,
+            cleanup_recoverable,
             !run.stale,
             run.assessment().verdict() == vpnhide_diagnostic_model::DiagnosticVerdict::Leaked,
         ) {
@@ -1530,6 +1545,13 @@ mod tests {
         assert_eq!(retry_delay(1, true, false, true, false), None);
         assert_eq!(retry_delay(1, true, true, false, false), None);
         assert_eq!(retry_delay(1, true, true, true, true), None);
+        let mut inner = Inner::default();
+        assert!(!inner.native_cleanup_can_be_rechecked(Some(false)));
+        inner.pending_cleanup.push(task().fixture.unwrap());
+        assert!(inner.native_cleanup_can_be_rechecked(Some(false)));
+        assert!(!inner.native_cleanup_can_be_rechecked(None));
+        inner.unidentified_cleanup = true;
+        assert!(!inner.native_cleanup_can_be_rechecked(Some(false)));
     }
 
     fn task() -> DiagnosticWorkerTask {
@@ -2293,6 +2315,46 @@ mod tests {
             Err(DiagnosticError::Busy)
         );
         assert!(coordinator.inner.lock().unwrap().active.is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an isolated network namespace with lo up and /dev/net/tun"]
+    fn transient_retry_waits_for_identified_cleanup_without_spending_the_next_attempt() {
+        assert_ne!(
+            fs::read_link("/proc/self/ns/net").unwrap(),
+            PathBuf::from(std::env::var_os("VPNHIDE_HOST_NETNS").unwrap())
+        );
+        let coordinator = Arc::new(Coordinator {
+            spawn: |_| Ok(()),
+            ..Default::default()
+        });
+        let state = state();
+        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let first = coordinator.request(state.clone(), false).unwrap();
+        let fixture = TunFixture::create(first.session).unwrap();
+        coordinator.queue_native_cleanup(&fixture.spec);
+        {
+            let mut inner = coordinator.inner.lock().unwrap();
+            inner.active = None;
+            let tracked = inner.native_cleanup_can_be_rechecked(Some(false));
+            let delay = retry_delay(inner.attempts, true, tracked, true, false).unwrap();
+            assert_eq!(delay, Duration::from_secs(5));
+            inner.retry_at = BootDeadline::from_now(Duration::ZERO).ok();
+        }
+        assert_eq!(
+            coordinator.request(state.clone(), false),
+            Err(DiagnosticError::Busy)
+        );
+        assert_eq!(coordinator.inner.lock().unwrap().attempts, 1);
+        drop(fixture);
+        assert_eq!(
+            coordinator.request(state, false).unwrap().session,
+            first.session + 1
+        );
+        let inner = coordinator.inner.lock().unwrap();
+        assert_eq!(inner.attempts, 2);
+        assert!(inner.pending_cleanup.is_empty());
     }
 
     #[test]
