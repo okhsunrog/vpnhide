@@ -879,17 +879,47 @@ impl Journal {
                         .into(),
                 );
             }
-            if !explicit
-                && intent.payload.as_ref().is_some_and(|payload| {
-                    self.native_quarantine
-                        .iter()
-                        .any(|q| q.backend == backend && q.sha256 == payload.sha256)
-                })
-            {
+            if !explicit && self.quarantined(intent) {
                 return Err("previous payload activation was not confirmed; explicit RepairActivation is required".into());
             }
         }
         Ok(())
+    }
+
+    fn quarantined(&self, intent: &crate::native_boot::prepared::TransitionIntent) -> bool {
+        use crate::native_boot::prepared::TransitionAction::Load;
+        self.native_quarantine.iter().any(|q| {
+            intent.action == Load(q.backend)
+                && intent
+                    .payload
+                    .as_ref()
+                    .is_some_and(|p| p.sha256 == q.sha256)
+        })
+    }
+
+    /// A quarantine alone never authorizes fallback. Find the latest load of
+    /// this family, even if another family ran between it and this boot.
+    pub(crate) fn previously_refused(
+        &self,
+        intent: &crate::native_boot::prepared::TransitionIntent,
+    ) -> bool {
+        self.quarantined(intent)
+            && self
+                .native_startup
+                .iter()
+                .chain(self.native_attempts.iter().rev().map(|h| &h.attempt))
+                .find(|a| a.intent.as_ref().is_some_and(|i| i.action == intent.action))
+                .is_some_and(|prior| {
+                    prior.boot_id != intent.boot_id
+                        && prior
+                            .completed
+                            .as_ref()
+                            .and_then(|result| result.rejection.as_ref())
+                            .is_some_and(|proof| {
+                                Some(&proof.payload) == intent.payload.as_ref()
+                                    && proof.valid_for(prior)
+                            })
+                })
     }
 
     /// A consumed budget is never refunded. Its candidate can only be skipped

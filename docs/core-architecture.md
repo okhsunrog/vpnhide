@@ -386,6 +386,14 @@ module format rejection seen with incompatible `module_layout` CRCs. A numeric
 process exit or a kernel log line cannot establish it. Older records without
 this evidence stay unresolved until explicit recovery.
 
+On a later boot Auto can find the same payload still quarantined. When the
+latest attempt for that family has an exact, verified refusal for those
+bytes, Core keeps the quarantine, skips that payload and reassesses the
+other kernel backend. The alternative must still match the current boot
+and bundle and pass ownership, load budget and withdrawal checks. A quarantine
+with no retained evidence does not authorize this step. Fixed choices and
+explicit repair keep their original behavior.
+
 See the
 [selector](../crates/core-daemon/src/payloads/selection.rs), [boot preparation](../crates/core-daemon/src/native_boot/prepared/bundled.rs)
 and [0007](rfcs/0007-native-lifecycle.md) for the remaining lifecycle work.

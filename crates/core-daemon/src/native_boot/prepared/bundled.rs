@@ -1755,6 +1755,36 @@ mod tests {
                     assert!(writer.journal.backend_rejected("boot-a", other));
                     assert!(writer.journal.backend_rejected("boot-a", first));
                 }
+                if matches!(case, "manual" | "unknown") {
+                    // A user can leave the failed fixed preference on the next
+                    // boot. The quarantined bytes must not be dispatched again.
+                    fs::write(&env.boot_id_path, "boot-b").unwrap();
+                    for manual in [true, false] {
+                        let mut dispatched = vec![];
+                        let res = activate_boot_with(
+                            bind(first, manual),
+                            &mut writer,
+                            2,
+                            |candidate| {
+                                assert!(!manual && case != "unknown");
+                                assert_eq!(candidate, other);
+                                Some(bind(candidate, false))
+                            },
+                            |p, epoch| {
+                                dispatched.push(p.selected().unwrap());
+                                rejected(p, epoch, true)
+                            },
+                        );
+                        if !manual && case == "manual" {
+                            assert_eq!(dispatched, [NativeBackend::from(other)]);
+                            assert!(res.is_ok());
+                        } else {
+                            assert!(dispatched.is_empty());
+                            assert!(res.is_err());
+                        }
+                    }
+                    fs::write(&env.boot_id_path, "boot-a").unwrap();
+                }
             }
         }
     }

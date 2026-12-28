@@ -230,8 +230,35 @@ pub(super) fn activate_boot_with(
     rescan: impl FnOnce(super::LoadableKernelBackend) -> Option<super::prepared::Prepared>,
     mut execute: impl FnMut(super::prepared::Prepared, u64) -> super::prepared::PreparedExecution,
 ) -> Result<super::NativeBoot, PhaseOutcome> {
-    use super::{LoadableKernelBackend::*, prepared::TransitionAction::Load};
+    use super::{
+        LoadableKernelBackend::*,
+        prepared::{TransitionAction::Load, TransitionIntent},
+    };
     let auto = prepared.environment().backend_choice == vpnhide_core_rpc::BackendChoice::Auto;
+    let alternate = |intent: &TransitionIntent| {
+        let (Load(rejected), Some(source)) = (intent.action, &intent.bundle) else {
+            return None;
+        };
+        let other = match rejected {
+            Kmod => Kpm,
+            Kpm => Kmod,
+        };
+        let next = rescan(other)?;
+        // The policy wire can differ, but the source and boot must stay put.
+        (next.intent.action == Load(other)
+            && next.intent.boot_id == intent.boot_id
+            && next.intent.bundle.as_ref().is_some_and(|b| {
+                b.root_identity == source.root_identity
+                    && b.manifest_file_sha256 == source.manifest_file_sha256
+            }))
+        .then_some(next)
+    };
+    if auto && writer.can_dispatch() && writer.journal().previously_refused(&prepared.intent) {
+        // Keep the rejected payload quarantined. The new candidate still
+        // passes ordinary boot admission, including any withdrawal checks.
+        let next = alternate(&prepared.intent).ok_or(PhaseOutcome::FailedKnown)?;
+        return activate_with(next, writer, epoch, false, execute);
+    }
     let first = activate_with(prepared, writer, epoch, false, &mut execute)?;
     let journal = writer.journal();
     let Some(intent) = journal
@@ -241,7 +268,7 @@ pub(super) fn activate_boot_with(
     else {
         return Ok(first);
     };
-    let (Load(rejected), Some(source)) = (intent.action, &intent.bundle) else {
+    let Load(rejected) = intent.action else {
         return Ok(first);
     };
     if !auto
@@ -251,29 +278,15 @@ pub(super) fn activate_boot_with(
     {
         return Ok(first);
     }
-    let other = match rejected {
-        Kmod => Kpm,
-        Kpm => Kmod,
-    };
-    let Some(next) = rescan(other) else {
+    let Some(next) = alternate(intent) else {
         return Ok(first);
     };
-    // A changed owner or bundle is not a continuation of this attempt.
-    // The projected wire itself can differ between the two recipients.
-    if next.intent.action != Load(other)
-        || next.intent.boot_id != intent.boot_id
-        || next.intent.bundle.as_ref().is_none_or(|b| {
-            b.root_identity != source.root_identity
-                || b.manifest_file_sha256 != source.manifest_file_sha256
-        })
-    {
-        return Ok(first);
-    }
     let Ok(next) = next.admit(journal, false) else {
         return Ok(first);
     };
     crate::alog::info(&format!(
-        "native: Auto trying {other:?} after confirmed {rejected:?} refusal"
+        "native: Auto trying {:?} after confirmed {rejected:?} refusal",
+        next.intent.action
     ));
     dispatch(next, writer, epoch, execute)
 }
