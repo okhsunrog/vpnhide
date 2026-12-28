@@ -127,9 +127,11 @@ for the proposed separation of admission and proof.
 Core publishes the source run and assessment atomically. Use current evidence
 for claims about the present. Preserve the affected row and its reason on
 late failure. [Publisher](../crates/core-daemon/src/publisher.rs) invalidates
-evidence on epoch or context changes. Today the coordinator still hashes most
-of the configuration, excluding the package-visibility fixture target. Ordinary
-edits or logging can thus invalidate a run. The monitor rechecks eligibility
+evidence on epoch or context changes. The settings that affect the self-test
+are VPN Hide's own target and the optional interface path checks. Changing
+other apps, automatic package lists or logging alone retains the result.
+Delivery errors, backend changes and changes to the test plan still matter.
+The monitor rechecks eligibility
 about every five seconds, **not** a full suite every five seconds. There are up
 to two delayed retries for eligible transient failures. An unresolved cleanup
 can prevent admission even on explicit Retry.

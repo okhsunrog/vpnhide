@@ -174,8 +174,7 @@ pub fn has_user_apps(config: &CanonicalConfig, self_package: &str) -> bool {
         pkg != self_package && (a.java || a.native.enabled || a.app_hiding || a.ports)
     })
 }
-pub fn with_self_target(mut config: CanonicalConfig, self_package: &str) -> CanonicalConfig {
-    let app = config.apps.entry(self_package.into()).or_default();
+fn set_self_target(app: &mut AppConfig) {
     app.java = true;
     app.java_hooks = None;
     app.native = NativeRole {
@@ -186,6 +185,19 @@ pub fn with_self_target(mut config: CanonicalConfig, self_package: &str) -> Cano
     app.hidden = true;
     app.ports = false;
     app.port_policy = None;
+}
+
+/// Check the same roles we install, without cloning every unrelated app.
+pub fn has_self_target(config: &CanonicalConfig, self_package: &str) -> bool {
+    config.apps.get(self_package).is_some_and(|app| {
+        let mut expected = app.clone();
+        set_self_target(&mut expected);
+        *app == expected
+    })
+}
+
+pub fn with_self_target(mut config: CanonicalConfig, self_package: &str) -> CanonicalConfig {
+    set_self_target(config.apps.entry(self_package.into()).or_default());
     config
 }
 pub fn apply(
@@ -269,6 +281,20 @@ mod tests {
         assert!(candidate.covered_by(&first));
         assert!(first.apps[APP_PACKAGE].native.enabled);
         assert!(!first.apps[APP_PACKAGE].ports);
+    }
+    #[test]
+    fn self_target_readiness_matches_the_canonical_roles() {
+        let mut config = CanonicalConfig::default();
+        assert!(!has_self_target(&config, APP_PACKAGE));
+        let app = config.apps.entry(APP_PACKAGE.into()).or_default();
+        app.app_hiding = true;
+        app.ports = true;
+        assert!(!has_self_target(&config, APP_PACKAGE));
+        let mut ready = with_self_target(config, APP_PACKAGE);
+        assert!(has_self_target(&ready, APP_PACKAGE));
+        assert!(ready.apps[APP_PACKAGE].app_hiding);
+        ready.apps.get_mut(APP_PACKAGE).unwrap().java_hooks = Some(vec![]);
+        assert!(!has_self_target(&ready, APP_PACKAGE));
     }
     #[test]
     fn unresolved_invalid_unreadable_and_incomplete_inventory_cannot_grant_cleanup() {

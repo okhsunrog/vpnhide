@@ -10,6 +10,10 @@ results and **Retry** to request another run. You can close the screen.
 Tap **Java** or **Core** for component details. **Ready to use** means the
 self-test passed and you still need to choose apps in **Hiding**.
 
+Opening the app, editing another app’s settings or switching logging on and
+off does not request another test. Core runs it again when the backend or
+the set of checks changes.
+
 ## What evidence proves
 
 A check needs a valid comparison. An empty answer alone cannot establish

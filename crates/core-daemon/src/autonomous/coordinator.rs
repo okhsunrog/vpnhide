@@ -1,7 +1,6 @@
 //! One Core-owned bounded run. No network/VPN prerequisite, app-supplied root
 //! path, shell command, per-open restart, or inference from worker-owned PASS.
 use super::boot_time::{BootDeadline, BootInstant};
-use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -14,6 +13,7 @@ use sha2::{Digest, Sha256};
 use vpnhide_core_rpc::ObservedOwner;
 use vpnhide_diagnostic_model::*;
 use vpnhide_loader_ipc::image::{self, ProcessIdentity};
+use vpnhide_migration_policy::{APP_PACKAGE, has_self_target};
 
 use super::framework_run::FrameworkRun;
 use super::native_fixture::{FixtureCreateFailure, TunFixture};
@@ -118,21 +118,20 @@ fn platform_identity() -> Option<String> {
     material.extend_from_slice(&manifest);
     Some(hash(material))
 }
+fn filesystem_enabled(config: &vpnhide_core_rpc::CanonicalConfig) -> bool {
+    config
+        .settings
+        .optional_features
+        .contains(vpnhide_activator::OPTIONAL_FEATURE_FILESYSTEM_IFACE_PATHS)
+}
 fn policy_digest(snapshot: &vpnhide_core_rpc::StateSnapshot) -> String {
-    let target = vpnhide_diagnostic_model::framework_packages::PACKAGE_VISIBILITY_TARGET;
-    let mut config = Cow::Borrowed(&snapshot.config);
-    if snapshot.config.as_ref().is_some_and(|config| {
-        config.apps.contains_key(target)
-            || config.settings.auto_hidden_packages.contains(target)
-            || config.settings.auto_hide_excluded_packages.contains(target)
-    }) {
-        let config = config.to_mut().as_mut().expect("existing config");
-        // The test owns the visibility of this fixture package.
-        config.apps.remove(target);
-        config.settings.auto_hidden_packages.remove(target);
-        config.settings.auto_hide_excluded_packages.remove(target);
-    }
-    hash(serde_json::to_vec(config.as_ref()).expect("config codec"))
+    // The worker exercises its own roles and Core's fixtures. Other apps'
+    // policies and debug logging are not inputs to those observations.
+    let policy = snapshot
+        .config
+        .as_ref()
+        .map(|config| (config.apps.get(APP_PACKAGE), filesystem_enabled(config)));
+    hash(serde_json::to_vec(&policy).expect("self-test policy codec"))
 }
 
 fn context_digests(snapshot: &vpnhide_core_rpc::StateSnapshot) -> (String, String) {
@@ -268,12 +267,7 @@ fn plan_with_platform(
         native,
         framework,
         android_sdk,
-        filesystem: snapshot.config.as_ref().is_some_and(|config| {
-            config
-                .settings
-                .optional_features
-                .contains("filesystem_iface_paths")
-        }),
+        filesystem: snapshot.config.as_ref().is_some_and(filesystem_enabled),
     })
 }
 fn namespace_identity(path: &Path) -> Result<(u64, u64), DiagnosticError> {
@@ -424,14 +418,11 @@ impl Coordinator {
             || snapshot.runtime.native.observation.conflict()
             || !snapshot.operations_in_flight.is_empty()
             || snapshot.runtime.applying()
-            || snapshot.config.is_none()
             || snapshot.runtime.native.boot.is_none()
-            || snapshot.config.as_ref().is_some_and(|config| {
-                vpnhide_migration_policy::with_self_target(
-                    config.clone(),
-                    vpnhide_migration_policy::APP_PACKAGE,
-                ) != *config
-            })
+            || !snapshot
+                .config
+                .as_ref()
+                .is_some_and(|config| has_self_target(config, APP_PACKAGE))
         {
             return Err(DiagnosticError::Busy);
         }
@@ -1949,6 +1940,19 @@ mod tests {
         assert_eq!(retained.session, 3);
         assert!(!retained.stale);
         assert!(coordinator.inner.lock().unwrap().active.is_none());
+        state.publisher.update(|s| {
+            let config = s.config.as_mut().unwrap();
+            config.debug = true;
+            config.debug_switch = true;
+            config
+                .apps
+                .entry("com.example.reader".into())
+                .or_default()
+                .java = true;
+            s.config_revision += 1;
+        });
+        assert_eq!(coordinator.request(state.clone(), false).unwrap(), last);
+        assert!(coordinator.inner.lock().unwrap().active.is_none());
         // A concurrent mutation/unknown effect prohibits even explicit force.
         state.publisher.update(|s| s.mutation_held = true);
         assert_eq!(coordinator.request(state, true), Err(DiagnosticError::Busy));
@@ -1979,9 +1983,12 @@ mod tests {
             .publisher
             .update(|s| s.autonomous_diagnostics = Some(last));
         assert!(!state.snapshot().autonomous_diagnostics.unwrap().stale);
-        state
-            .publisher
-            .update(|s| s.config.as_mut().unwrap().debug = true);
+        state.publisher.update(|s| {
+            s.config.as_mut().unwrap().debug = true;
+            s.debug_lease = true;
+        });
+        assert!(!state.snapshot().autonomous_diagnostics.unwrap().stale);
+        state.publisher.update(enable_filesystem_checks);
         assert!(state.snapshot().autonomous_diagnostics.unwrap().stale);
         state.publisher.update(|s| {
             let (policy, runtime) = context_digests(s);
@@ -2027,8 +2034,18 @@ mod tests {
         assert_ne!(fingerprint(&state, &state.snapshot()), current);
     }
 
+    fn enable_filesystem_checks(snapshot: &mut StateSnapshot) {
+        snapshot
+            .config
+            .as_mut()
+            .unwrap()
+            .settings
+            .optional_features
+            .insert(vpnhide_activator::OPTIONAL_FEATURE_FILESYSTEM_IFACE_PATHS.to_owned());
+    }
+
     #[test]
-    fn package_visibility_and_ports_stay_required_without_configured_targets() {
+    fn package_visibility_and_ports_do_not_depend_on_user_targets() {
         use vpnhide_core_rpc::AppConfig;
         let plan =
             |snapshot: &_| plan_with_platform(snapshot, FrameworkCoverage::Expected, Some(37));
@@ -2053,7 +2070,7 @@ mod tests {
             },
         );
         assert_eq!(plan(&snapshot), base_plan);
-        assert_ne!(policy_digest(&snapshot), base_policy);
+        assert_eq!(policy_digest(&snapshot), base_policy);
         snapshot.config.as_mut().unwrap().apps.remove(user_target);
         assert_eq!(plan(&snapshot), base_plan);
         assert_eq!(policy_digest(&snapshot), base_policy);
@@ -2072,10 +2089,19 @@ mod tests {
         config.settings.auto_hidden_packages.insert(fixture.into());
         config
             .settings
+            .auto_hidden_packages
+            .insert("com.example.vpn".into());
+        config.settings.auto_hide_vpn_services = false;
+        config.settings.auto_hide_vpn_name = true;
+        config
+            .settings
             .auto_hide_excluded_packages
             .insert(fixture.into());
         assert_eq!(plan(&snapshot), base_plan);
         assert_eq!(policy_digest(&snapshot), base_policy);
+        enable_filesystem_checks(&mut snapshot);
+        assert_ne!(plan(&snapshot), base_plan);
+        assert_ne!(policy_digest(&snapshot), base_policy);
     }
 
     #[test]
@@ -2199,9 +2225,13 @@ mod tests {
                 .reuse_blockers
                 .contains(&ReuseBlocker::ConditionsChanged)
         );
-        state
-            .publisher
-            .update(|s| s.config.as_mut().unwrap().debug = true);
+        state.publisher.update(|s| {
+            s.config
+                .as_mut()
+                .unwrap()
+                .apps
+                .remove(vpnhide_migration_policy::APP_PACKAGE);
+        });
         let published = state.snapshot();
         assert!(published.autonomous_diagnostics.as_ref().unwrap().stale);
         assert_eq!(
@@ -2266,9 +2296,7 @@ mod tests {
             coordinator.request(state.clone(), true),
             Err(DiagnosticError::Busy)
         );
-        state
-            .publisher
-            .update(|s| s.config.as_mut().unwrap().debug = true);
+        state.publisher.update(enable_filesystem_checks);
         assert_eq!(
             coordinator.request(state, false),
             Err(DiagnosticError::Busy)

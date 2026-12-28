@@ -143,7 +143,8 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [ ] Qualify Zygisk. Qualify new controls with enabled and deliberately disabled filtering, cleanup and supported reader scope. Complete integrated Builtin qualification separately.
 - [x] Compared the 1.3.1 Java hook groups and autonomous self-test. The eight hook groups remain. The [network checks](docs/diagnostics.md#android-network-observations) now isolate three synchronous outcomes and cover NOT_VPN, LinkProperties routes and matching callbacks within the existing rows.
 - [ ] Compare the active legacy network with its modern counterpart using a controlled scenario ([368](https://github.com/okhsunrog/vpnhide/issues/368)). Investigate device coverage of `getNetworkForType(TYPE_VPN)` ([144](https://github.com/okhsunrog/vpnhide/pull/144)) and `VpnTransportInfo` with a real positive control. Keep reachability from the app distinct from registration in system_server.
-- [ ] Narrow invalidation, retain last complete results, expose specific admission failures and check fixture address conflicts. Test Android restriction, controls missing, real leaks, late timeout and ordinary user edits on every consumer.
+- [x] [Self-test settings](docs/diagnostics.md#read-models-and-captures) now track VPN Hide's own role and the optional interface path checks. Ordinary edits to other apps and logging preserve measurements when delivery succeeds.
+- [ ] Retain last complete results, expose specific admission failures and check fixture address conflicts. Test Android restriction, controls missing, real leaks, late timeout and ordinary user edits on every consumer.
 
 ## Backend policy implementation boundary
 
