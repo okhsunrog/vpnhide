@@ -91,7 +91,10 @@ pub(super) fn require_layout(
                 pending.push((file, path));
             } else if !meta.is_file()
                 || meta.nlink() != 1
-                || (path == "update" && meta.len() != 0)
+                || ((path == "update"
+                    || path.strip_prefix("zygisk/").unwrap_or(&path)
+                        == vpnhide_artifact_model::core_layout::ZYGISK_UNLOADED)
+                    && meta.len() != 0)
                 || (!large_files.contains(&path) && meta.len() > 64 * 1024)
             {
                 return Err(invalid());

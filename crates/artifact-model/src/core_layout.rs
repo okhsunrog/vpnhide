@@ -5,6 +5,10 @@ use std::{collections::BTreeSet, io};
 
 use crate::manifest::{Manifest, PayloadKind};
 
+/// Magisk can create this empty metadata file after attempting to load a
+/// module. It never belongs to a producer ZIP or authorizes code.
+pub const ZYGISK_UNLOADED: &str = "unloaded";
+
 pub enum CoreLayout<'a> {
     Producer,
     Bundle(&'a Manifest),
@@ -47,6 +51,9 @@ impl CoreLayout<'_> {
                     }
                 }
                 if !matches!(self, Self::Bundle(_)) {
+                    if matches!(self, Self::InstalledZygisk(_)) {
+                        files.insert(format!("zygisk/{ZYGISK_UNLOADED}"));
+                    }
                     files.insert("vpnhide-core".into());
                     // This is inert manager staging metadata, not running-image
                     // proof. The device reader additionally requires an empty,

@@ -4,6 +4,7 @@ use super::*;
 use crate::maintenance::legacy_modules::LegacyInventory;
 use crate::payloads::{Abi, PayloadKind};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use vpnhide_artifact_model::core_layout::ZYGISK_UNLOADED;
 use vpnhide_core_rpc::{BackendChoiceRequest, BackendPreference, PhaseOutcome};
 
 const TEMP: &str = ".vpnhide-zygisk";
@@ -50,7 +51,8 @@ fn names() -> BTreeSet<String> {
 // entries. Checking the two expected hashes alone would miss an extra ABI.
 fn check_directory(dir: &File, uid: u32) -> io::Result<()> {
     owned(dir, uid)?;
-    let files = names();
+    let mut files = names();
+    files.insert(ZYGISK_UNLOADED.into());
     require_layout(dir, &files, &files, uid, Instant::now() + BUDGET)
 }
 
@@ -62,7 +64,7 @@ fn cleanup(root: &File, uid: u32) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     check_directory(&temp, uid)?;
-    for name in names() {
+    for name in names().into_iter().chain([ZYGISK_UNLOADED.to_owned()]) {
         match fs::remove_file(pinned(&temp).join(name)) {
             Ok(()) => (),
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),

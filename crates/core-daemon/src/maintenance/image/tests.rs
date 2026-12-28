@@ -367,6 +367,12 @@ fn signed_combined_image_requires_exactly_the_expected_mirrors_and_no_grant() {
     }
     assert!(f.inspect().is_err());
     let verified = inspect().unwrap();
+    let unloaded = live.join("unloaded");
+    fs::write(&unloaded, b"").unwrap();
+    assert_eq!(inspect().unwrap(), verified);
+    fs::write(&unloaded, b"unexpected").unwrap();
+    assert!(inspect().is_err());
+    fs::remove_file(unloaded).unwrap();
     verified
         .require_unchanged_owned(f.root.path(), f.uid)
         .unwrap();

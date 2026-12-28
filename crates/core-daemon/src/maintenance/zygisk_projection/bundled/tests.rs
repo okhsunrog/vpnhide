@@ -366,3 +366,28 @@ fn withdrawal_preserves_the_same_live_owner_only_until_reboot() {
     registry.retain_withdrawing_owner(&journal);
     assert!(registry.target(&module).is_err());
 }
+
+#[test]
+fn magisk_unloaded_marker_does_not_trap_a_user_in_a_failed_backend() {
+    let (_root, paths) = source();
+    let mut store = Journal::default();
+    let enter = prepare(&paths, true).unwrap();
+    begin(&paths, &enter, &mut store);
+    enter.apply(&mut store).unwrap();
+    let marker = paths.source().join("zygisk/unloaded");
+    fs::write(&marker, b"foreign bytes").unwrap();
+    assert!(prepare(&paths, false).is_err());
+    fs::remove_file(&marker).unwrap();
+    symlink(paths.source().join("module.prop"), &marker).unwrap();
+    assert!(prepare(&paths, false).is_err());
+    fs::remove_file(&marker).unwrap();
+    fs::write(&marker, b"").unwrap();
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(prepare(&paths, false).is_err());
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o644)).unwrap();
+    let exit = prepare(&paths, false).unwrap();
+    begin(&paths, &exit, &mut store);
+    exit.apply(&mut store).unwrap();
+    assert!(!selected(&store));
+    assert!(!marker.exists() && !paths.source().join(TEMP).exists());
+}

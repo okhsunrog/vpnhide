@@ -252,6 +252,13 @@ grant. The manager promotes service and libraries together on reboot.
 The previous running module keeps its own files during staging. A concurrent
 directory switch refuses a pending manager update.
 
+Magisk can [record a library load failure](https://github.com/topjohnwu/Magisk/blob/33bfff7ce750c27f157ddb4580e36bf842d6d95b/native/src/core/zygisk/daemon.rs#L203-L223)
+in `zygisk/unloaded`. Allow this empty, root-owned regular marker in a
+published installation so a failed load cannot prevent an update or exit.
+Reject links, multiple hard links, writes by other users, nonempty markers
+and unknown entries. The marker is never distributed or copied into a new
+installation. Only the loader and diagnostic evidence establish readiness.
+
 ## Managed Zygisk companion
 
 This section describes compatibility with the earlier two-entry installation.
