@@ -60,25 +60,14 @@ private fun coreHealth(update: CoreSessionUpdate): CoreHealth {
     val state = update.state.takeIf { update.current }
     return when {
         update.protocolSkew -> CoreHealth.ProtocolMismatch
-
-        !update.current && update.failureDetail?.let {
-            it.contains("Permission denied", true) || it.contains("os error 13")
-        } == true -> CoreHealth.PermissionDenied
-
+        !update.current && update.connectionFailure == CoreConnectionFailure.PermissionDenied -> CoreHealth.PermissionDenied
         !update.current && update.state != null -> CoreHealth.Stale
-
         !update.current && update.sequence > 0 -> CoreHealth.Unavailable
-
         state == null -> CoreHealth.Connecting
-
         state.storageFault != null -> CoreHealth.StorageFault
-
         state.startupError != null -> CoreHealth.StartupFault
-
         state.mutationHeld || state.heldResources.isNotEmpty() -> CoreHealth.Paused
-
         state.canonical !is RootCanonicalRead.Available -> CoreHealth.ConfigurationRequired
-
         else -> CoreHealth.Ready
     }
 }

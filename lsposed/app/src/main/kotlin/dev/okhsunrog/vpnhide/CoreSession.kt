@@ -20,15 +20,26 @@ import uniffi.vpnhide_core_ffi.SubmitReply
 import java.util.concurrent.atomic.AtomicLong
 import uniffi.vpnhide_core_ffi.CoreSession as NativeCoreSession
 
+internal enum class CoreConnectionFailure { Unavailable, PermissionDenied, ProtocolSkew }
+
+internal fun CoreException.connectionFailure(): CoreConnectionFailure =
+    when (this) {
+        is CoreException.ProtocolSkew -> CoreConnectionFailure.ProtocolSkew
+        is CoreException.PermissionDenied -> CoreConnectionFailure.PermissionDenied
+        else -> CoreConnectionFailure.Unavailable
+    }
+
 /** Last-good data remains available for display, while [current] gates decisions. */
 internal data class CoreSessionUpdate(
     val state: CoreStateView? = null,
     val current: Boolean = false,
-    val protocolSkew: Boolean = false,
+    val connectionFailure: CoreConnectionFailure? = null,
     val sequence: Long = 0,
     val connectionGeneration: Long = 0,
     val failureDetail: String? = null,
-)
+) {
+    val protocolSkew: Boolean get() = connectionFailure == CoreConnectionFailure.ProtocolSkew
+}
 
 /** Commands and an authoritative publication stream; no app-side root phase executor. */
 internal interface CoreSessionClient {
@@ -174,6 +185,7 @@ internal class FfiCoreSessionClient(
     ) {
         val generation =
             when (error) {
+                is CoreException.PermissionDenied -> error.generation.toLong()
                 is CoreException.Unavailable -> error.generation.toLong()
                 is CoreException.Transport -> error.generation.toLong()
                 is CoreException.ProtocolSkew -> error.generation.toLong()
@@ -181,7 +193,7 @@ internal class FfiCoreSessionClient(
             }
         if (generation != null) {
             synchronized(publicationLock) {
-                order = failCorePublication(order, generation, request, error is CoreException.ProtocolSkew, error.message?.take(512))
+                order = failCorePublication(order, generation, request, error.connectionFailure(), error.message?.take(512))
                 mutableUpdates.value = order.update
             }
         }
@@ -196,7 +208,7 @@ internal class FfiCoreSessionClient(
         } catch (e: CoreException) {
             failed(request, e)
             when (e) {
-                is CoreException.Unavailable -> CoreReply.Unreachable
+                is CoreException.PermissionDenied, is CoreException.Unavailable -> CoreReply.Unreachable
                 is CoreException.ProtocolSkew -> CoreReply.ProtocolSkew
                 is CoreException.Refused -> e.reason.toRefusal()
                 is CoreException.InvalidInput -> CoreReply.Refused(uniffi.vpnhide_core_ffi.CoreSubmitRefusal.Rejected("invalid input"))

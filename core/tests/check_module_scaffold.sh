@@ -17,6 +17,14 @@ need "$MOD/customize.sh"
 need "$MOD/sepolicy.rule"
 grep -q '^id=vpnhide_core$' "$MOD/module.prop" || bad "core module.prop id"
 
+# Exercise the exact grants checked with APatch and KernelSU. In particular,
+# APatch 11307 rejects the entire statement if it has a trailing semicolon.
+expected_policy='allow untrusted_app_all magisk unix_stream_socket connectto
+allow untrusted_app_all ksu unix_stream_socket connectto
+allow untrusted_app_all su unix_stream_socket connectto'
+[ "$(grep -Ev '^[[:space:]]*(#|$)' "$MOD/sepolicy.rule")" = "$expected_policy" ] ||
+  bad "core/module/sepolicy.rule must contain only the three manager-compatible connectto rules"
+
 # 1. service.sh is exactly the exec stub: no env, paths, conditionals or backgrounding.
 expected_service='#!/system/bin/sh
 exec "${0%/*}/vpnhide-core" service'

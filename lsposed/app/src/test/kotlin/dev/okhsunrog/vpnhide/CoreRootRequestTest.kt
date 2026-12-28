@@ -20,7 +20,7 @@ class CoreRootRequestTest {
             try {
                 coreRootRequest<Unit>(5, { request, error ->
                     assertSame(failure, error)
-                    owner = failCorePublication(owner, 3, request, false)
+                    owner = failCorePublication(owner, 3, request)
                 }) { throw CoreDiagnosticException.Transport(failure) }
                 error("expected transport failure")
             } catch (error: CoreException.Transport) {
@@ -36,7 +36,7 @@ class CoreRootRequestTest {
             val state = CoreStateView(8, 1, RootCanonicalRead.Missing, emptyList())
             var owner = acceptCorePublication(CorePublicationData(), 4, 6, state)
             try {
-                coreRootRequest<Unit>(7, { request, _ -> owner = failCorePublication(owner, 3, request, false) }) {
+                coreRootRequest<Unit>(7, { request, _ -> owner = failCorePublication(owner, 3, request) }) {
                     throw CoreDiagnosticException.Transport(CoreException.Unavailable(3uL, "old connection"))
                 }
                 error("expected failure")
@@ -73,7 +73,7 @@ class CoreRootRequestTest {
             val failure = CoreException.ProtocolSkew(4uL, 17u, 18u)
             try {
                 coreRootRequest<Unit>(7, { request, error ->
-                    owner = failCorePublication(owner, 4, request, error is CoreException.ProtocolSkew)
+                    owner = failCorePublication(owner, 4, request, error.connectionFailure())
                 }) { throw CoreDiagnosticException.Transport(failure) }
                 error("expected protocol mismatch")
             } catch (error: CoreException.ProtocolSkew) {

@@ -541,7 +541,8 @@
     <string name="core_health_unavailable">Core 不可用</string>
     <string name="core_health_stale">连接丢失；之前的状态已过期</string>
     <string name="core_health_protocolmismatch">Core 协议不兼容</string>
-    <string name="core_health_permissiondenied">没有连接 Core 的权限</string>
+    <string name="core_health_permissiondenied">Android 拒绝了对 VPN Hide Core 的访问</string>
+    <string name="core_connection_denied_help">应用无法连接到 Core。请在 Root 管理器中确认已安装并启用最新的完整 Core ZIP。更新后请重启设备。应用本身无需 Root 权限。</string>
     <string name="core_health_ready">已连接 · 就绪</string>
     <string name="core_health_startupfault">已连接 · 需要启动恢复</string>
     <string name="core_health_storagefault">已连接 · 存储错误</string>

@@ -33,8 +33,15 @@ class CoreDashboardTest {
         assertEquals(CoreHealth.Stale, coreDashboardData(stale).health)
         assertEquals(CorePortsHealth.Unknown, coreDashboardData(stale).ports)
         assertNull(coreDashboardData(stale).portsTargets)
-        assertEquals(CoreHealth.ProtocolMismatch, coreDashboardData(stale.copy(protocolSkew = true)).health)
-        assertEquals(CoreHealth.PermissionDenied, coreDashboardData(stale.copy(failureDetail = "Permission denied (os error 13)")).health)
+        assertEquals(
+            CoreHealth.ProtocolMismatch,
+            coreDashboardData(stale.copy(connectionFailure = CoreConnectionFailure.ProtocolSkew)).health,
+        )
+        assertEquals(
+            CoreHealth.PermissionDenied,
+            coreDashboardData(stale.copy(connectionFailure = CoreConnectionFailure.PermissionDenied)).health,
+        )
+        assertEquals(CoreHealth.Stale, coreDashboardData(stale.copy(failureDetail = "Permission denied (os error 13)")).health)
     }
 
     @Test fun `transport connection does not imply operational readiness`() {
@@ -65,9 +72,9 @@ class CoreDashboardTest {
 
     @Test fun `failure details obey publication fencing and clear on reconnect`() {
         val fresh = acceptCorePublication(CorePublicationData(), 1, 2, state())
-        val oldFailure = failCorePublication(fresh, 1, 1, false, "old permission failure")
+        val oldFailure = failCorePublication(fresh, 1, 1, CoreConnectionFailure.PermissionDenied, "old permission failure")
         assertEquals(fresh, oldFailure)
-        val failed = failCorePublication(fresh, 1, 3, false, "Permission denied")
+        val failed = failCorePublication(fresh, 1, 3, CoreConnectionFailure.PermissionDenied, "Permission denied")
         assertEquals(CoreHealth.PermissionDenied, coreDashboardData(failed.update).health)
         val recovered = acceptCorePublication(failed, 2, 4, state())
         assertEquals(CoreHealth.Ready, coreDashboardData(recovered.update).health)

@@ -553,7 +553,8 @@
     <string name="core_health_unavailable">Core недоступен</string>
     <string name="core_health_stale">Соединение потеряно; прежние данные устарели</string>
     <string name="core_health_protocolmismatch">Несовместимый протокол core</string>
-    <string name="core_health_permissiondenied">Нет разрешения на подключение к core</string>
+    <string name="core_health_permissiondenied">Android запретил доступ к VPN Hide Core</string>
+    <string name="core_connection_denied_help">Приложение не смогло подключиться к Core. Проверьте в менеджере root, что установлен и включён актуальный полный ZIP Core. После обновления перезагрузите устройство. Самому приложению права root не нужны.</string>
     <string name="core_health_ready">Подключён · готов</string>
     <string name="core_health_startupfault">Подключён · требуется восстановление запуска</string>
     <string name="core_health_storagefault">Подключён · ошибка хранилища</string>

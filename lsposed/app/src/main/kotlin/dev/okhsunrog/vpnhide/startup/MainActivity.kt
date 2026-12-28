@@ -116,18 +116,36 @@ class MainActivity : AppCompatActivity() {
 private sealed interface RootState {
     data object Granted : RootState
 
-    /** Core is unusable: not running ([versionMismatch] false) or from another release. */
     data class Denied(
-        val versionMismatch: Boolean,
+        val title: Int,
+        val message: Int,
     ) : RootState
 }
 
 /** The gate for a startup preparation failure kind; every other failure opens the app. */
 private fun rootGateState(kind: SelfTargetFailureKind?): RootState =
     when (kind) {
-        SelfTargetFailureKind.RootUnavailable -> RootState.Denied(versionMismatch = false)
-        SelfTargetFailureKind.CoreVersionMismatch -> RootState.Denied(versionMismatch = true)
-        else -> RootState.Granted
+        SelfTargetFailureKind.RootUnavailable -> {
+            RootState.Denied(R.string.root_error_title, R.string.root_error_message)
+        }
+
+        SelfTargetFailureKind.CorePermissionDenied -> {
+            RootState.Denied(
+                R.string.core_health_permissiondenied,
+                R.string.core_connection_denied_help,
+            )
+        }
+
+        SelfTargetFailureKind.CoreVersionMismatch -> {
+            RootState.Denied(
+                R.string.core_version_mismatch_title,
+                R.string.core_version_mismatch_message,
+            )
+        }
+
+        else -> {
+            RootState.Granted
+        }
     }
 
 @Composable
@@ -230,7 +248,7 @@ fun VpnHideApp(mainProfile: Boolean = isMainAppProfile(Process.myUid())) {
             val denied = rootState as? RootState.Denied
             if (denied != null) {
                 LaunchedEffect(Unit) { StartupTrace.rootDeniedReady() }
-                RootDeniedScreen(versionMismatch = denied.versionMismatch, onRecheck = { probeRoot(true) })
+                RootDeniedScreen(denied, onRecheck = { probeRoot(true) })
             } else {
                 // The main screen composes immediately, while the root gate is still
                 // resolving: its own loading skeleton sits inside the real scaffold,
@@ -817,6 +835,7 @@ private fun MainScreen() {
 private fun selfTargetErrorBodyRes(kind: SelfTargetFailureKind): Int =
     when (kind) {
         SelfTargetFailureKind.RootUnavailable -> R.string.self_targets_error_body_root
+        SelfTargetFailureKind.CorePermissionDenied -> R.string.core_connection_denied_help
         SelfTargetFailureKind.CoreVersionMismatch -> R.string.core_version_mismatch_message
         SelfTargetFailureKind.IncompleteData -> R.string.self_targets_error_body_incomplete
         SelfTargetFailureKind.ConfigWriteFailed -> R.string.self_targets_error_body_write
@@ -850,12 +869,12 @@ private fun RootPreparationErrorScreen(
 
 @Composable
 private fun RootDeniedScreen(
-    versionMismatch: Boolean,
+    denied: RootState.Denied,
     onRecheck: () -> Unit,
 ) {
     StartupBlockingScreen(
-        title = stringResource(if (versionMismatch) R.string.core_version_mismatch_title else R.string.root_error_title),
-        body = stringResource(if (versionMismatch) R.string.core_version_mismatch_message else R.string.root_error_message),
+        title = stringResource(denied.title),
+        body = stringResource(denied.message),
         actionLabel = stringResource(R.string.root_error_recheck),
         onAction = onRecheck,
         // Core missing, not running or the wrong version: all fixed by flashing the

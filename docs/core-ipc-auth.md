@@ -29,6 +29,12 @@ canonical config, `/proc/vpnhide_ctl`, Zygisk `targets.txt` and the Ports rules.
    re-resolved on every accept (a reinstall's new uid is followed automatically). Nothing is
    written by the app; there is no uid file.
 
+APatch 11307 rejects a trailing semicolon in a module rule and can still
+report successful ZIP installation. Keep one statement per line in
+[`sepolicy.rule`](../core/module/sepolicy.rule). A running worker and a
+correctly labelled socket can coexist with a denied `connectto`. Verify
+the APK connection after reboot when changing the module policy.
+
 The Rust client also validates the server's peer UID before sending the hello,
 including on reconnect. Android expects the privileged Core peer; the app-owned
 pathname alone is not server authentication. Host fixtures bind an explicit

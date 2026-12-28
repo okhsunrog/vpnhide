@@ -5,6 +5,7 @@
 # (Magisk / APatch: magisk; KernelSU: ksu or su). A rule naming a type the host does not
 # define is skipped by the manager. Core still fail-closes on SO_PEERCRED: root or the
 # uid owning the app data dir only.
-allow untrusted_app_all magisk unix_stream_socket { connectto };
-allow untrusted_app_all ksu unix_stream_socket { connectto };
-allow untrusted_app_all su unix_stream_socket { connectto };
+# APatch 11307 parses one statement per line and rejects trailing semicolons.
+allow untrusted_app_all magisk unix_stream_socket connectto
+allow untrusted_app_all ksu unix_stream_socket connectto
+allow untrusted_app_all su unix_stream_socket connectto

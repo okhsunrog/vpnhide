@@ -365,6 +365,10 @@ pub struct OperationReply {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum CoreError {
+    PermissionDenied {
+        generation: u64,
+        detail: String,
+    },
     Unavailable {
         generation: u64,
         detail: String,
@@ -389,7 +393,8 @@ pub enum CoreError {
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unavailable { detail, .. }
+            Self::PermissionDenied { detail, .. }
+            | Self::Unavailable { detail, .. }
             | Self::Transport { detail, .. }
             | Self::InvalidInput { detail } => f.write_str(detail),
             Self::ProtocolSkew {
@@ -405,6 +410,9 @@ impl std::error::Error for CoreError {}
 impl From<ClientError> for CoreError {
     fn from(value: ClientError) -> Self {
         match value {
+            ClientError::PermissionDenied { generation, detail } => {
+                Self::PermissionDenied { generation, detail }
+            }
             ClientError::Unavailable { generation, detail } => {
                 Self::Unavailable { generation, detail }
             }

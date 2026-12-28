@@ -569,7 +569,8 @@
     <string name="core_health_unavailable">Core unavailable</string>
     <string name="core_health_stale">Connection lost; previous state is stale</string>
     <string name="core_health_protocolmismatch">Incompatible core protocol</string>
-    <string name="core_health_permissiondenied">Permission denied connecting to core</string>
+    <string name="core_health_permissiondenied">Android denied access to VPN Hide Core</string>
+    <string name="core_connection_denied_help">The app could not open the connection to Core. Check that the full Core ZIP is up to date and enabled in your root manager. Restart the device after updating. The app itself does not need root access.</string>
     <string name="core_health_ready">Connected · ready</string>
     <string name="core_health_startupfault">Connected · startup recovery required</string>
     <string name="core_health_storagefault">Connected · storage error</string>

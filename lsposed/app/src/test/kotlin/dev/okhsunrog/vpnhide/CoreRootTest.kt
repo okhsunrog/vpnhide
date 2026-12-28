@@ -36,6 +36,19 @@ class CoreRootTest {
     @After fun detach() = CoreRoot.setTransport(null)
 
     @Test
+    fun `OS socket rejection has a separate startup message even without an English error`() =
+        runTest {
+            CoreRoot.setTransport(
+                object : TestCoreRootTransport() {
+                    override suspend fun collectDiagnostics(request: CoreDiagnosticsRequest): CoreDiagnosticsReport =
+                        throw uniffi.vpnhide_core_ffi.CoreException.PermissionDenied(1uL, "Отказано в доступе")
+                },
+            )
+            val result = CoreRoot.collect(listOf(CoreDiagnosticProbe.RootSnapshot(true)))
+            assertEquals(SelfTargetFailureKind.CorePermissionDenied, startupProbeFailure(result)?.first)
+        }
+
+    @Test
     fun `transport protocol skew reaches the startup version gate`() =
         runTest {
             CoreRoot.setTransport(

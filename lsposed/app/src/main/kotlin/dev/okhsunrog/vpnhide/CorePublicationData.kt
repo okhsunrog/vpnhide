@@ -38,7 +38,7 @@ internal fun failCorePublication(
     order: CorePublicationData,
     connectionGeneration: Long,
     request: Long,
-    protocolSkew: Boolean,
+    failure: CoreConnectionFailure = CoreConnectionFailure.Unavailable,
     failureDetail: String? = null,
 ): CorePublicationData {
     if (connectionGeneration < order.update.connectionGeneration ||
@@ -51,7 +51,7 @@ internal fun failCorePublication(
         update =
             order.update.copy(
                 current = false,
-                protocolSkew = protocolSkew,
+                connectionFailure = failure,
                 failureDetail = failureDetail,
                 sequence = order.update.sequence + 1,
                 connectionGeneration = connectionGeneration,

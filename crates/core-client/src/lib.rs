@@ -13,6 +13,10 @@ use vpnhide_core_rpc::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
+    PermissionDenied {
+        generation: u64,
+        detail: String,
+    },
     Unavailable {
         generation: u64,
         detail: String,
@@ -30,9 +34,9 @@ pub enum ClientError {
 impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unavailable { detail, .. } | Self::Transport { detail, .. } => {
-                f.write_str(detail)
-            }
+            Self::PermissionDenied { detail, .. }
+            | Self::Unavailable { detail, .. }
+            | Self::Transport { detail, .. } => f.write_str(detail),
             Self::ProtocolSkew {
                 core_protocol,
                 app_protocol,
@@ -45,6 +49,16 @@ impl fmt::Display for ClientError {
     }
 }
 impl std::error::Error for ClientError {}
+
+fn connect_error(generation: u64, error: std::io::Error) -> ClientError {
+    let detail = error.to_string();
+    match error.kind() {
+        std::io::ErrorKind::PermissionDenied => {
+            ClientError::PermissionDenied { generation, detail }
+        }
+        _ => ClientError::Unavailable { generation, detail },
+    }
+}
 
 /// Only generations are comparable across sockets; core epochs are opaque identities.
 #[derive(Debug)]
@@ -243,7 +257,7 @@ impl CoreClient {
         )
         .await
         .map_err(|error| unavailable(error.to_string()))?
-        .map_err(|error| unavailable(error.to_string()))?;
+        .map_err(|error| connect_error(generation, error))?;
         if let Some(expected) = self.expected_server_uid {
             let peer = stream
                 .peer_cred()
@@ -354,6 +368,22 @@ mod tests {
             );
         }
         server.await.unwrap();
+    }
+
+    #[test]
+    fn socket_access_is_classified_before_formatting_the_error() {
+        use std::io::{Error, ErrorKind};
+        assert!(matches!(
+            connect_error(7, Error::new(ErrorKind::PermissionDenied, "denied")),
+            ClientError::PermissionDenied { generation: 7, .. }
+        ));
+        assert!(matches!(
+            connect_error(
+                9,
+                Error::new(ErrorKind::ConnectionRefused, "Permission denied")
+            ),
+            ClientError::Unavailable { generation: 9, .. }
+        ));
     }
 
     #[tokio::test]

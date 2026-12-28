@@ -107,6 +107,9 @@ internal enum class SelfTargetFailureKind {
     /** Core did not answer: the VPN Hide Core module is missing, disabled or not running. */
     RootUnavailable,
 
+    /** The OS refused the app's connection to the Core socket. */
+    CorePermissionDenied,
+
     /** Core answered but speaks another protocol version: the app and the core module
      *  come from different releases, so one of them must be updated. */
     CoreVersionMismatch,
@@ -222,10 +225,10 @@ internal fun startupProbeFailure(diagnostics: CoreDiagnostics): Pair<SelfTargetF
     when (diagnostics) {
         is CoreDiagnostics.Failed -> {
             val kind =
-                if (diagnostics.status == "protocol_skew") {
-                    SelfTargetFailureKind.CoreVersionMismatch
-                } else {
-                    SelfTargetFailureKind.RootUnavailable
+                when (diagnostics.status) {
+                    "protocol_skew" -> SelfTargetFailureKind.CoreVersionMismatch
+                    "permission_denied" -> SelfTargetFailureKind.CorePermissionDenied
+                    else -> SelfTargetFailureKind.RootUnavailable
                 }
             kind to listOf(diagnostics.status, diagnostics.detail).filter { it.isNotBlank() }.joinToString(": ")
         }
