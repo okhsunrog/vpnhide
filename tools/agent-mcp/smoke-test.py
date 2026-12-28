@@ -10,9 +10,9 @@
 Launches the MCP server (`server.py`) over stdio, performs the MCP handshake,
 lists the exposed tools, and calls one read-only tool to confirm the full
 host -> MCP -> HTTP bridge -> app path works. Requires a debug build with
-Settings -> Debugging -> Agent control enabled and the device reachable over adb.
+Settings -> For developers -> Agent control enabled and the device reachable over adb.
 
-    ./tools/agent-mcp/smoke-test.py --serial 3B241FDJG003LP
+    uv run tools/agent-mcp/smoke-test.py --serial "$ANDROID_SERIAL"
 
 Exits non-zero on any failure so it can gate CI/manual checks.
 """

@@ -57,6 +57,24 @@ class BridgeClient:
     def call(self, name: str, args: dict[str, Any]) -> Any:
         return self._request("POST", "/call", {"fn": name, "args": args})
 
+    def _resume_frozen_bridge(self) -> None:
+        # ADB can still forward a socket to a frozen APK. Detect it before
+        # sending a command, since a queued mutation might run after a timeout.
+        package = self.config.package
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+", package):
+            return
+        activity = ("shell", "cmd", "activity")
+        probe = self._adb_result(*activity, "isfrozen", package)
+        if probe.returncode or probe.stdout.strip() != "true":
+            # Older Android versions may have no freezer query.
+            return
+        wake = self._adb_result(*activity, "unfreeze", package)
+        check = self._adb_result(*activity, "isfrozen", package)
+        if wake.returncode or check.returncode or check.stdout.strip() != "false":
+            raise RuntimeError(
+                "Android froze the bridge. Open VPN Hide to resume it. No HTTP request was sent."
+            )
+
     def _request(
         self,
         method: str,
@@ -65,6 +83,7 @@ class BridgeClient:
     ) -> Any:
         if self.token is None:
             raise RuntimeError("Bridge token is not loaded")
+        self._resume_frozen_bridge()
         data = None if body is None else json.dumps(body).encode("utf-8")
         request = urllib.request.Request(
             f"http://127.0.0.1:{self.config.host_port}{path}",
@@ -83,10 +102,14 @@ class BridgeClient:
             raise RuntimeError(
                 f"Bridge {method} {path} failed: HTTP {error.code}: {detail}"
             ) from error
+        except TimeoutError as error:
+            raise RuntimeError(
+                "The bridge timed out. Check the current state before repeating a change."
+            ) from error
         except OSError as error:
             raise RuntimeError(
-                "Could not reach VPN Hide bridge. Install a debug build, open the app, "
-                "and enable Settings -> Debugging -> Agent control.",
+                "Could not reach the bridge. Open VPN Hide and enable "
+                "Settings -> For developers -> Agent control.",
             ) from error
         return json.loads(raw) if raw else None
 
