@@ -347,6 +347,21 @@ are not fixture entry points. Host process tests retain crash/delay hooks; Andro
 binaries compile those hooks out. These choices do not isolate arbitrary host OS access.
 See [IPC authorization](core-ipc-auth.md) for validation and preparation rules.
 
+The Linux [TUN pair test](../crates/core-ffi/tests/tun_twin.rs) calls the
+Android collector's Rust binding with two real, deliberately visible
+interfaces. It checks the reported names, a leak and cleanup. Run it on a
+host with `/dev/net/tun`, iproute2 and user namespaces. This covers the
+collector and wire format only. A real Android process is still needed for
+Zygisk qualification.
+
+```sh
+test_binary=$(cargo test -p vpnhide_core_ffi --test tun_twin --no-run --message-format=json |
+    jq -r 'select(.target.name == "tun_twin" and .executable != null) | .executable')
+VPNHIDE_HOST_NETNS=$(readlink /proc/self/ns/net) \
+  unshare --user --net --map-user=10000 --map-group=10000 --keep-caps \
+  sh -c 'ip link set lo up && "$1" --ignored' _ "$test_binary"
+```
+
 ## RPC during local development
 
 The current handshake requires equal APK and Core protocol numbers. Editing a
