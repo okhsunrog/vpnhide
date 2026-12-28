@@ -411,6 +411,12 @@ impl Coordinator {
         force: bool,
     ) -> Result<DiagnosticRun, DiagnosticError> {
         self.reconcile_cleanup()?;
+        // Android may publish PackageManager and deviceidle before it accepts
+        // background services. The existing monitor will request the first run
+        // after boot, without consuming a run ID or a fixture retry.
+        if !force && !super::android_worker::boot_completed() {
+            return Err(DiagnosticError::Busy);
+        }
         let snapshot = state.snapshot();
         if snapshot.startup_error.is_some()
             || snapshot.storage_fault.is_some()

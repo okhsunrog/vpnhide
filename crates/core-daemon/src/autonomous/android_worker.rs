@@ -11,6 +11,12 @@ use vpnhide_loader_ipc::{WORKER_PROCESS, image};
 static OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(crate) const START_BUDGET: Duration = Duration::from_secs(30);
 const CMD_BUDGET: Duration = Duration::from_secs(2);
+
+pub(super) fn boot_completed() -> bool {
+    !cfg!(target_os = "android")
+        || vpnhide_activator::sys::property("sys.boot_completed").as_deref() == Some("1")
+}
+
 pub(crate) fn lease() -> io::Result<std::sync::MutexGuard<'static, ()>> {
     OWNER.try_lock().map_err(|error| match error {
         std::sync::TryLockError::WouldBlock => io::Error::new(
@@ -28,7 +34,27 @@ pub(crate) fn lease() -> io::Result<std::sync::MutexGuard<'static, ()>> {
 pub(crate) fn lease_before(
     deadline: BootDeadline,
 ) -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    lease_from_before(&OWNER, deadline)
+    let guard = lease_from_before(&OWNER, deadline)?;
+    // Only the loader probe needs a fresh fork during Native startup. The
+    // deviceidle binder can exist before its ActivityManager link is ready.
+    // Use the remainder of this lease acquisition budget for Android startup.
+    // A missing boot property must not suppress the actual launch indefinitely.
+    wait_for_framework(deadline, boot_completed)?;
+    Ok(guard)
+}
+
+fn wait_for_framework(
+    deadline: BootDeadline,
+    mut ready: impl FnMut() -> bool,
+) -> Result<(), String> {
+    while !ready() {
+        let Some(delay) = deadline.wait_slice(BootInstant::now().map_err(|e| e.to_string())?)
+        else {
+            break;
+        };
+        std::thread::sleep(delay);
+    }
+    Ok(())
 }
 fn lease_from_before(
     owner: &std::sync::Mutex<()>,
@@ -59,9 +85,16 @@ fn run(args: &[&str], budget: Duration) -> io::Result<()> {
     let output = vpnhide_activator::output_with_timeout(&mut command, budget)
         .map_err(|error| io::Error::new(error.kind(), format!("Android worker {name}: {error}")))?;
     if !output.status.success() {
+        // deviceidle writes shell-command exceptions to stdout. Activity
+        // service errors normally use stderr.
+        let detail = if output.stderr.trim_ascii().is_empty() {
+            &output.stdout
+        } else {
+            &output.stderr
+        };
         return Err(io::Error::other(format!(
             "Android worker {name} refused: {}",
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(detail)
                 .chars()
                 .take(256)
                 .collect::<String>()
@@ -167,6 +200,19 @@ pub fn launch() -> io::Result<()> {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn loader_uses_only_the_remaining_startup_budget_before_launch() {
+        let mut calls = 0;
+        for (window, ready) in [(Duration::ZERO, false), (START_BUDGET, true)] {
+            wait_for_framework(BootDeadline::from_now(window).unwrap(), || {
+                calls += 1;
+                ready
+            })
+            .unwrap();
+        }
+        assert_eq!(calls, 2);
+    }
 
     #[test]
     fn only_early_boot_on_supported_android_waits_for_the_service() {
