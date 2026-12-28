@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::fs::{FileExt, MetadataExt};
+use std::os::unix::fs::{DirEntryExt, FileExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 const MAX_MAPS: u64 = 1024 * 1024;
@@ -151,10 +151,10 @@ pub fn matches(file: &File, mapping: Mapping) -> io::Result<bool> {
         && minor == mapping.device_minor)
 }
 
-/// Neo keeps the library memfd open through pre-specialization. Duplicate its
-/// matching inode before returning; never reopen dladdr's synthetic pathname or
-/// assume a reported `/proc/self/fd/N` still denotes that image.
-pub fn own_backing_image(anchor: u64) -> io::Result<File> {
+/// Prefer the provider's retained descriptor. Some providers map the regular
+/// module file and close the descriptor before the callback. In that case
+/// require the very same device and inode in the API-supplied module directory.
+pub fn own_backing_image(anchor: u64, directory: &impl AsRawFd) -> io::Result<File> {
     let expected = mapping(Path::new("/proc"), std::process::id(), anchor)?;
     for entry in fs::read_dir("/proc/self/fd")?.take(4096) {
         let entry = entry?;
@@ -172,6 +172,25 @@ pub fn own_backing_image(anchor: u64) -> io::Result<File> {
         }
         // SAFETY: fcntl created a fresh owned fd; every nonmatch drops it.
         let file = unsafe { File::from_raw_fd(duplicate) };
+        if matches(&file, expected)? {
+            return Ok(file);
+        }
+    }
+    let libraries = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(format!("/proc/self/fd/{}/zygisk", directory.as_raw_fd()))?;
+    // Only inspect the small discovery directory, never a path from maps.
+    let base = format!("/proc/self/fd/{}", libraries.as_raw_fd());
+    for item in fs::read_dir(base)?.take(8) {
+        let item = item?;
+        if item.ino() != expected.inode || !item.file_type()?.is_file() {
+            continue;
+        }
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(item.path())?;
         if matches(&file, expected)? {
             return Ok(file);
         }
@@ -324,7 +343,7 @@ mod tests {
         .unwrap();
         assert!(matches(&file, location).unwrap());
         assert!(!matches(&other, location).unwrap());
-        let duplicated = own_backing_image(mapped as usize as u64).unwrap();
+        let duplicated = own_backing_image(mapped as usize as u64, &other).unwrap();
         assert_eq!(
             duplicated.metadata().unwrap().ino(),
             file.metadata().unwrap().ino()
@@ -338,6 +357,46 @@ mod tests {
         assert_eq!(file.stream_position().unwrap(), before);
         assert!(file.write_all(b"changed").is_err());
         assert_eq!(unsafe { libc::munmap(mapped, 4096) }, 0);
+    }
+
+    #[test]
+    fn closed_regular_mapping_can_be_reopened_only_from_the_original_inode() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = File::open(root.path()).unwrap();
+        let libraries = root.path().join("zygisk");
+        fs::create_dir(&libraries).unwrap();
+        let path = libraries.join("arm64-v8a.so");
+        fs::write(&path, vec![5; 4096]).unwrap();
+        let file = File::open(&path).unwrap();
+        let addr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                4096,
+                libc::PROT_READ | libc::PROT_EXEC,
+                libc::MAP_PRIVATE,
+                file.as_raw_fd(),
+                0,
+            )
+        };
+        assert_ne!(addr, libc::MAP_FAILED);
+        let inode = file.metadata().unwrap().ino();
+        drop(file);
+        let lookup = || own_backing_image(addr as usize as u64, &dir);
+        assert_eq!(lookup().unwrap().metadata().unwrap().ino(), inode);
+        let retained = root.path().join("previous");
+        fs::rename(&path, &retained).unwrap();
+        fs::copy(&retained, &path).unwrap();
+        assert!(lookup().is_err(), "identical bytes in a replacement file");
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&retained, &path).unwrap();
+        assert!(lookup().is_err(), "redirect through library symlink");
+        fs::remove_file(&path).unwrap();
+        fs::rename(&retained, &path).unwrap();
+        let renamed = root.path().join("moved");
+        fs::rename(&libraries, &renamed).unwrap();
+        std::os::unix::fs::symlink(renamed, &libraries).unwrap();
+        assert!(lookup().is_err(), "redirect through directory symlink");
+        assert_eq!(unsafe { libc::munmap(addr, 4096) }, 0);
     }
 
     #[test]

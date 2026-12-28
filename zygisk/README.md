@@ -63,22 +63,25 @@ We carry a small fork at [okhsunrog/android-inline-hook](https://github.com/okhs
 
 ## Compatibility
 
-The module declares Zygisk API v2 but only calls v1-era functions (`pre_app_specialize`, `post_app_specialize`, `args.nice_name`, `set_option(DlCloseModuleLibrary)`). The inline hooks happen via shadowhook inside the process, not through the Zygisk API.
+The provider must deliver the app specialization callbacks and support the
+module directory and companion APIs. Core checks the actual mapped library.
+It first looks for an open descriptor retained by the provider. When a provider
+closes a regular file after mapping it, the module can use the same device and
+inode in the provider's module directory. A replacement with identical bytes
+does not qualify. The same image and authorization checks apply to both cases.
 
-| Setup | Works |
-|-------|-------|
-| Stock Magisk (API v5) + LSPosed | Yes |
-| Magisk + ZygiskNext + LSPosed | Yes |
-| Magisk + NeoZygisk + LSPosed | Yes |
-| KernelSU + ZygiskNext + LSPosed | Yes |
-| KernelSU-Next + NeoZygisk + LSPosed/Vector | Yes (tested baseline) |
-| APatch + any Zygisk implementation + LSPosed | Yes (untested in CI) |
+The APK and Zygisk payloads support ARM64 and ARMv7. A 64-bit-only Zygote uses
+the ARM64 payload. Test a real 32-bit app separately on mixed-ABI installations.
+The Java layer also needs [LSPosed or Vector](../lsposed).
 
-Hard requirements:
-
-- arm64 / `aarch64-linux-android` only -- `build.rs` hard-fails on other targets.
-- A Zygisk implementation that exposes API >= v1.
-- [LSPosed/Vector](../lsposed) for the Java-side companion.
+In the 28 December 2026 Pixel 7 Pro test with Android 17, KernelSU Next 3.4.2
+and Vector 2.2, NeoZygisk 2.4 and Zygisk Next 1.5.3 (880) passed all 22 checks
+with interface paths enabled. ReZygisk 1.0.0 (515) did not deliver app
+callbacks on that Android build. An [upstream test build](https://github.com/PerformanC/ReZygisk/actions/runs/48936198513)
+with [updated Android 17 signatures](https://github.com/PerformanC/ReZygisk/commit/946708e0337166fb80b7a9523c6b8392e1fd78c5)
+passed the same checks. These observations do not establish a minimum version
+for other phones. Check the provider's Android support when Core cannot verify
+loading. Missing confirmation alone cannot identify the cause.
 
 ## Build
 
@@ -94,8 +97,8 @@ Requirements:
 Build and package:
 
 ```bash
-./build.py
-# Output: target/vpnhide-zygisk.zip (~180 KB)
+uv run build.py
+# Output: target/vpnhide-zygisk.zip
 ```
 
 `build.rs` invokes the NDK's CMake toolchain on the shadowhook submodule, pulls in `libclang_rt.builtins-aarch64-android.a` for `__clear_cache`, and statically links everything into `libvpnhide_zygisk.so`.
@@ -176,8 +179,9 @@ adb shell am force-stop <pkg>
 
 ## Core delivery (2.0)
 
-The complete Core ZIP carries both manager-discoverable Zygisk libraries and
-verified payload copies. Core owns the selected full policy, durable grant/revoke
+The Core ZIP carries the libraries in `payloads/zygisk/`. Only an explicit
+choice of Zygisk publishes the top-level `zygisk/` directory for discovery.
+Core owns the selected full policy, durable grant/revoke
 lifecycle and exact process-generation observations. A published authorization
 or fresh worker heartbeat does not prove every existing game has consumed it.
 Revocation does not unload hooks already resident in those processes, so safe

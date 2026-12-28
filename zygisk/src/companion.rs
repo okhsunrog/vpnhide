@@ -22,7 +22,7 @@ pub fn report(
     generation: Option<u64>,
     policy_sha256: Option<[u8; 32]>,
 ) -> io::Result<()> {
-    let image = image::own_backing_image(anchor as *const () as usize as u64)?;
+    let image = image::own_backing_image(anchor as *const () as usize as u64, directory)?;
     api.with_companion(|stream| {
         let ready = transport::receive::<Challenge>(stream, 0, false)?.value;
         if !ready.valid() {
