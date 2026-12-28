@@ -148,7 +148,7 @@ impl crate::server::CoreState {
         // A real fresh Android specialization is required by ordinary selection.
         // The probe is off-writer and never publishes or revokes authorization.
         self.loader
-            .probe_worker()
+            .probe_worker(false)
             .map_err(|reason| SubmitError::Rejected { reason })
     }
 }

@@ -1004,7 +1004,7 @@ impl LoaderRegistry {
     /// Off-writer adapter: fixed component, no caller-chosen commands/paths. A
     /// short allowlist may permit the background start on AOSP; ROM acceptance
     /// remains required. Its expiry is left intact for concurrent owners.
-    pub fn probe_worker(&self) -> Result<(), String> {
+    pub(crate) fn probe_worker(&self, wait_for_boot: bool) -> Result<(), String> {
         let _probe = self
             .probe
             .try_lock()
@@ -1019,6 +1019,14 @@ impl LoaderRegistry {
         let expected = target.read_authorized(&context.boot_id)?;
         if target.is_managed()? && expected.is_none() {
             return Err("managed projection requires journaled bootstrap authority".into());
+        }
+        // The independent boot thread already waits for PackageManager.
+        // Wait for Android only once a real Zygisk recipient needs an app
+        // process, before acquiring a diagnostic lease or spending its budget.
+        if wait_for_boot {
+            while !crate::autonomous::android_worker::boot_completed() {
+                std::thread::sleep(Duration::from_secs(1));
+            }
         }
         let _worker_lease = crate::autonomous::android_worker::lease_before(
             crate::boot_time::BootDeadline::from_now(
@@ -1922,7 +1930,7 @@ mod tests {
         registry.configure_test_context(missing.clone(), "boot".into(), 7);
         let expected = crate::zygisk::ZygiskTarget::open(&missing).err().unwrap();
         let _other_run = crate::autonomous::android_worker::lease().unwrap();
-        assert_eq!(registry.probe_worker().unwrap_err(), expected);
+        assert_eq!(registry.probe_worker(false).unwrap_err(), expected);
     }
     fn managed_image(
         f: &Fixture,

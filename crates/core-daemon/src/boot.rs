@@ -141,7 +141,7 @@ pub fn run_boot_with_native(
             return report;
         }
         if state.loader().enabled()
-            && let Err(reason) = state.loader().probe_worker()
+            && let Err(reason) = state.loader().probe_worker(true)
         {
             crate::alog::info(&format!("boot: loader probe unverified: {reason}"));
         }

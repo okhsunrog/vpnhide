@@ -18,14 +18,16 @@ suite. A real VPN, external connectivity and the APK's split-tunnel membership
 are not prerequisites. Network facts in a debug capture have a different purpose.
 
 The existing monitor defers the first automatic measurement until Android
-reports `sys.boot_completed=1`. A manual request can still run earlier.
-Android can publish [DeviceIdleController before it connects to ActivityManager](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/DeviceIdleController.java#2695).
-The Zygisk loader probe uses the remainder of its worker acquisition budget
-to wait for startup. If the property is still unset, the
-[launcher](../crates/core-daemon/src/autonomous/android_worker.rs) can still
-request a bounded [service wait on Android 11+](https://android.googlesource.com/platform/frameworks/native/+/android-11.0.0_r1/cmds/cmd/cmd.cpp#206).
-This readiness check never postpones kernel backend selection. A launch
-failure leaves the observation unverified.
+reports `sys.boot_completed=1`. Manual requests during startup return Busy.
+[Android publishes DeviceIdleController](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/DeviceIdleController.java#2695)
+before connecting it to ActivityManager and BatteryStats. Waiting only for the
+Binder service can therefore leave an incomplete temporary exemption when
+[the first battery event fails](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/DeviceIdleController.java#3293).
+The [launcher](../crates/core-daemon/src/autonomous/android_worker.rs)
+checks readiness before issuing any command. For an authorized Zygisk
+recipient the off-writer boot thread waits for the same system property
+before taking the worker lease. Kernel backend startup needs no Android
+worker. The APK and its split-tunnel membership do not trigger the run.
 
 [Coverage](../crates/diagnostic-model/src/coverage.rs) derives expected readers
 from the selected family, framework expectation, SDK and optional filesystem

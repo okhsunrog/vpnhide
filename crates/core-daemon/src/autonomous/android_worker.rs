@@ -12,7 +12,7 @@ static OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(crate) const START_BUDGET: Duration = Duration::from_secs(30);
 const CMD_BUDGET: Duration = Duration::from_secs(2);
 
-pub(super) fn boot_completed() -> bool {
+pub(crate) fn boot_completed() -> bool {
     !cfg!(target_os = "android")
         || vpnhide_activator::sys::property("sys.boot_completed").as_deref() == Some("1")
 }
@@ -34,28 +34,9 @@ pub(crate) fn lease() -> io::Result<std::sync::MutexGuard<'static, ()>> {
 pub(crate) fn lease_before(
     deadline: BootDeadline,
 ) -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    let guard = lease_from_before(&OWNER, deadline)?;
-    // Only the loader probe needs a fresh fork during Native startup. The
-    // deviceidle binder can exist before its ActivityManager link is ready.
-    // Use the remainder of this lease acquisition budget for Android startup.
-    // A missing boot property must not suppress the actual launch indefinitely.
-    wait_for_framework(deadline, boot_completed)?;
-    Ok(guard)
+    lease_from_before(&OWNER, deadline)
 }
 
-fn wait_for_framework(
-    deadline: BootDeadline,
-    mut ready: impl FnMut() -> bool,
-) -> Result<(), String> {
-    while !ready() {
-        let Some(delay) = deadline.wait_slice(BootInstant::now().map_err(|e| e.to_string())?)
-        else {
-            break;
-        };
-        std::thread::sleep(delay);
-    }
-    Ok(())
-}
 fn lease_from_before(
     owner: &std::sync::Mutex<()>,
     deadline: BootDeadline,
@@ -81,7 +62,7 @@ const COMPONENT: &str = "dev.okhsunrog.vpnhide/.diagnostics.LoaderProbeService";
 fn run(args: &[&str], budget: Duration) -> io::Result<()> {
     let mut command = std::process::Command::new("/system/bin/cmd");
     command.args(args);
-    let name = args.strip_prefix(&["-w"]).unwrap_or(args)[..2].join(" ");
+    let name = args[..2].join(" ");
     let output = vpnhide_activator::output_with_timeout(&mut command, budget)
         .map_err(|error| io::Error::new(error.kind(), format!("Android worker {name}: {error}")))?;
     if !output.status.success() {
@@ -161,35 +142,34 @@ pub fn prepare_fresh(app_dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn idle_command(
-    sdk: Option<u32>,
-    boot_completed: Option<&str>,
-) -> (&'static [&'static str], Duration) {
-    const REQUEST: &[&str] = &[
-        "-w",
-        "deviceidle",
-        "tempwhitelist",
-        "-u",
-        "0",
-        "-d",
-        "5000",
-        "dev.okhsunrog.vpnhide",
-    ];
-    // PackageManager can answer before DeviceIdleController is published.
-    // Android 11+ can wait for that Binder service as part of the same call.
-    if sdk.is_some_and(|api| api >= 30) && boot_completed != Some("1") {
-        (REQUEST, START_BUDGET)
-    } else {
-        (&REQUEST[1..], CMD_BUDGET)
-    }
+pub fn launch() -> io::Result<()> {
+    launch_when_ready(boot_completed(), run)
 }
 
-pub fn launch() -> io::Result<()> {
-    let (args, budget) = idle_command(
-        super::environment::sdk(),
-        vpnhide_activator::sys::property("sys.boot_completed").as_deref(),
-    );
-    run(args, budget)?;
+fn launch_when_ready(
+    ready: bool,
+    run: impl Fn(&[&str], Duration) -> io::Result<()>,
+) -> io::Result<()> {
+    // DeviceIdleController can be published before it can safely accept
+    // temporary exemptions. Never run either command during that interval.
+    if !ready {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Android is still booting",
+        ));
+    }
+    run(
+        &[
+            "deviceidle",
+            "tempwhitelist",
+            "-u",
+            "0",
+            "-d",
+            "5000",
+            "dev.okhsunrog.vpnhide",
+        ],
+        CMD_BUDGET,
+    )?;
     run(
         &["activity", "start-service", "--user", "0", "-n", COMPONENT],
         CMD_BUDGET,
@@ -202,34 +182,29 @@ mod tests {
     use std::sync::Mutex;
 
     #[test]
-    fn loader_uses_only_the_remaining_startup_budget_before_launch() {
-        let mut calls = 0;
-        for (window, ready) in [(Duration::ZERO, false), (START_BUDGET, true)] {
-            wait_for_framework(BootDeadline::from_now(window).unwrap(), || {
-                calls += 1;
-                ready
-            })
-            .unwrap();
-        }
-        assert_eq!(calls, 2);
-    }
+    fn no_early_exemption_and_no_service_dispatch_when_the_exemption_fails() {
+        let early =
+            launch_when_ready(false, |_, _| panic!("unexpected Android command")).unwrap_err();
+        assert_eq!(early.kind(), io::ErrorKind::WouldBlock);
 
-    #[test]
-    fn only_early_boot_on_supported_android_waits_for_the_service() {
-        let (normal, budget) = idle_command(Some(37), Some("1"));
-        assert_eq!(normal[..2], ["deviceidle", "tempwhitelist"]);
-        assert_eq!(budget, CMD_BUDGET);
-        for api in [None, Some(28), Some(29)] {
-            assert_eq!(idle_command(api, None), (normal, CMD_BUDGET));
-        }
-        for api in [30, 37] {
-            for boot in [None, Some("0")] {
-                let (early, budget) = idle_command(Some(api), boot);
-                assert_eq!(early[0], "-w");
-                assert_eq!(&early[1..], normal);
-                assert_eq!(budget, START_BUDGET);
-            }
-        }
+        let refusal = launch_when_ready(true, |args, _| {
+            assert_eq!(args[..2], ["deviceidle", "tempwhitelist"]);
+            Err(io::ErrorKind::PermissionDenied.into())
+        })
+        .unwrap_err();
+        assert_eq!(refusal.kind(), io::ErrorKind::PermissionDenied);
+
+        let calls = std::cell::RefCell::new(Vec::new());
+        launch_when_ready(true, |args, budget| {
+            assert_eq!(budget, CMD_BUDGET);
+            calls.borrow_mut().push(args[..2].join(" "));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            calls.take(),
+            ["deviceidle tempwhitelist", "activity start-service"]
+        );
     }
 
     #[test]
