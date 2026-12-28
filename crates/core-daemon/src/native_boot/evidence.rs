@@ -19,6 +19,20 @@ pub enum RejectionCause {
     KpmBeforeDispatch,
     ArtifactAbsent,
     AndroidSignatureRejected { errno: i32 },
+    AndroidFormatRejected,
+}
+
+// The bundled v1 driver normalizes all init errors to EIO, EUCLEAN, ENOENT
+// or ENOMEM. In particular, a module_layout mismatch returns ENOEXEC from
+// the kernel loader, before the driver can start. Never infer this from logs.
+fn loader_refusal(contract: Option<u32>, errno: i32) -> Option<RejectionCause> {
+    match (contract, errno) {
+        (Some(1), libc::ENOKEY | libc::EKEYREJECTED) => {
+            Some(RejectionCause::AndroidSignatureRejected { errno })
+        }
+        (Some(1), libc::ENOEXEC) => Some(RejectionCause::AndroidFormatRejected),
+        _ => None,
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,12 +94,9 @@ impl RejectionProof {
                     exit: Some(code),
                     ..
                 },
-                RejectionCause::AndroidSignatureRejected { errno },
-            ) => {
-                *code == errno
-                    && matches!(errno, libc::ENOKEY | libc::EKEYREJECTED)
-                    && self.payload.init_contract == Some(1)
-            }
+                refusal @ (RejectionCause::AndroidSignatureRejected { .. }
+                | RejectionCause::AndroidFormatRejected),
+            ) => loader_refusal(self.payload.init_contract, *code) == Some(refusal),
             (
                 TransitionAction::Load(backend),
                 NativeBootOutcome::MissingArtifact {
@@ -110,9 +121,7 @@ fn cause(
         Some(CapturedFailure::Kmod {
             origin: KmodLoadOrigin::AndroidFinitModuleErrno,
             code,
-        }) if contract == Some(1) && matches!(code, libc::ENOKEY | libc::EKEYREJECTED) => {
-            Some(RejectionCause::AndroidSignatureRejected { errno: code })
-        }
+        }) => loader_refusal(contract, code),
         Some(CapturedFailure::KpmBeforeDispatch) => Some(RejectionCause::KpmBeforeDispatch),
         None if matches!(outcome, NativeBootOutcome::MissingArtifact { .. }) => {
             Some(RejectionCause::ArtifactAbsent)
@@ -296,6 +305,58 @@ mod tests {
             }),
         }
     }
+    #[test]
+    fn module_format_error_requires_the_android_syscall_and_verified_init_contract() {
+        let dispatch = |origin, code, contract| {
+            cause(
+                Some(CapturedFailure::Kmod { origin, code }),
+                contract,
+                &outcome(),
+            )
+        };
+        use KmodLoadOrigin::{AndroidFinitModuleErrno, HostProcessStatus};
+        assert_eq!(dispatch(HostProcessStatus, libc::ENOEXEC, Some(1)), None);
+        assert_eq!(dispatch(AndroidFinitModuleErrno, libc::ENOEXEC, None), None);
+        assert_eq!(
+            dispatch(AndroidFinitModuleErrno, libc::ENOEXEC, Some(2)),
+            None
+        );
+        for code in [
+            libc::EIO,
+            libc::ENOENT,
+            libc::ENOMEM,
+            libc::EUCLEAN,
+            libc::ETIMEDOUT,
+        ] {
+            assert_eq!(dispatch(AndroidFinitModuleErrno, code, Some(1)), None);
+        }
+        let mut load = attempt();
+        let result = load.completed.as_mut().unwrap();
+        result.rejection.as_mut().unwrap().cause =
+            dispatch(AndroidFinitModuleErrno, libc::ENOEXEC, Some(1))
+                .expect("a verified module reports initialization errors outside ENOEXEC");
+        assert!(
+            load.uncertain(),
+            "a signature error cannot match a format refusal"
+        );
+        let result = load.completed.as_mut().unwrap();
+        let NativeBootOutcome::LoadFailed {
+            exit,
+            signature_rejected,
+            ..
+        } = &mut result.status.outcome
+        else {
+            unreachable!()
+        };
+        *exit = Some(libc::ENOEXEC);
+        *signature_rejected = false;
+        let bytes = serde_json::to_vec(&load).unwrap();
+        let mut restored: crate::journal::NativeStartup = serde_json::from_slice(&bytes).unwrap();
+        assert!(!restored.uncertain());
+        restored.completed.as_mut().unwrap().rejection = None;
+        assert!(restored.uncertain(), "an old numeric exit is not evidence");
+    }
+
     #[test]
     fn proof_is_bound_to_the_exact_durable_attempt_and_old_signature_reports_stay_unknown() {
         let original = attempt();

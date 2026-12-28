@@ -9,7 +9,7 @@
 
 #define VPNHIDE_INIT_CONTRACT_VERSION "1"
 
-/* Keep loader-signature errno values outside every possible driver-init return.
+/* Keep loader format and signature errors outside every driver-init return.
  * This does not make late initialization failures safe: fallible work must still
  * precede externally reachable redirection hooks. See vpnhide_init_impl().
  */

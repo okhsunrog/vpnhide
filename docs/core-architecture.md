@@ -376,7 +376,17 @@ eligibility and ownership again and admits the second attempt under the usual
 budget and quarantine. A timeout, uncertain result, manual choice, explicit
 repair or failed self-test cannot trigger that transition. A worker restart
 restores the recorded outcome, including a refusal, without starting a new
-cycle. See the
+cycle.
+
+The [kmod init contract](../kmod/shared/vpnhide_init_contract.h) excludes
+`ENOEXEC`, `ENOKEY` and `EKEYREJECTED` from driver returns. A direct Android
+`finit_module` error with one of these values can identify a loader refusal
+only for a verified contract-1 payload and clear ownership. This covers the
+module format rejection seen with incompatible `module_layout` CRCs. A numeric
+process exit or a kernel log line cannot establish it. Older records without
+this evidence stay unresolved until explicit recovery.
+
+See the
 [selector](../crates/core-daemon/src/payloads/selection.rs), [boot preparation](../crates/core-daemon/src/native_boot/prepared/bundled.rs)
 and [0007](rfcs/0007-native-lifecycle.md) for the remaining lifecycle work.
 
