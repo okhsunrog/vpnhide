@@ -218,7 +218,6 @@ pub enum CoreCommand {
     ImportLegacyTargets {
         base_revision: u64,
     },
-    FullReset,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreLegacyImportMode {
@@ -315,7 +314,6 @@ impl From<CoreCommand> for rpc::CoreCommand {
                     revision: base_revision,
                 },
             },
-            CoreCommand::FullReset => Self::FullReset,
         }
     }
 }

@@ -339,7 +339,7 @@ fun SettingsScreen(
             ConfigBackupSection()
             SuperkeySettingsSection()
             CommunitySettingsSection()
-            ResetSettingsSection(selfNeedsRestart = selfNeedsRestart)
+            ResetSettingsSection()
             DeveloperSettingsSection(onOpen = { developerOpen = true })
         }
     }

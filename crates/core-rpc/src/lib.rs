@@ -128,6 +128,22 @@ pub const ROOT_SNAPSHOT_MAX_RUNTIME: Duration = Duration::from_secs(35);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OperationId(pub u64);
 
+/// Removing VPN Hide is distinct from resetting its policy. A successful
+/// request still needs a user-controlled reboot and Android APK removal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemovalResult {
+    PendingReboot,
+    Busy,
+    Changed,
+    PendingUpdate,
+    LegacyModules,
+    UnverifiedInstall,
+    CleanupFailed,
+    NotScheduled,
+    Incomplete,
+}
+
 /// Only commands requiring dedicated recovery enter the durable command lane.
 /// Secret values exist only in the submitted request and the command worker's memory.
 /// A submitted SetSuperkey is recovered with get_operation; resubmission refuses
@@ -612,6 +628,8 @@ pub trait VpnhideCore {
     /// Reapply current policy or prepare the managed target. This never
     /// retries or starts an unresolved maintenance operation.
     async fn reconcile_policy(request: ReconcileRequest) -> Result<ReconcileOutcome, SaveError>;
+    /// Explicit user request. No caller-supplied file, module or command.
+    async fn remove_vpn_hide(epoch: u64, base: BaseRef) -> RemovalResult;
     /// After transport loss, wait behind admitted work and read current state.
     async fn writer_barrier() -> Result<(), SubmitError>;
 

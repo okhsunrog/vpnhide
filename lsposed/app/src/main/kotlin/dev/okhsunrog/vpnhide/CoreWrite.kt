@@ -8,6 +8,8 @@ import uniffi.vpnhide_core_ffi.previewPolicyReset
 internal sealed interface CoreWrite {
     data object Fields : CoreWrite
 
+    data object RemoveVpnHide : CoreWrite
+
     data class Reconcile(
         val action: CoreReconcileAction,
     ) : CoreWrite
@@ -42,9 +44,12 @@ internal fun coreWrite(
                 CoreCommand.Import(revision, previewPolicyReset(intent.candidate.toCore()), false)
             }
 
-            CoreRootEffect.FullReset -> {
-                require(mutation.removesCanonical && intent.edits.isEmpty())
-                CoreCommand.FullReset
+            CoreRootEffect.RemoveVpnHide -> {
+                require(mutation.removesCanonical)
+                require(mutation.protectAllDrafts)
+                require(mutation.edits.isEmpty())
+                require(intent.edits.isEmpty())
+                return CoreWrite.RemoveVpnHide
             }
 
             is CoreRootEffect.MigrateLegacy -> {

@@ -12,7 +12,7 @@ internal fun recoveryAllowed(
     return when (mutation.coupledEffects.singleOrNull()) {
         is CoreRootEffect.SetSuperkey -> access.setSuperkey == null
         CoreRootEffect.ClearSuperkey -> access.clearSuperkey == null
-        CoreRootEffect.FullReset -> access.fullReset == null
+        CoreRootEffect.RemoveVpnHide -> access.fullReset == null
         is CoreRootEffect.MigrateLegacy, is CoreRootEffect.StageBackendChoice, is CoreRootEffect.AcknowledgeBackendOffer -> false
         CoreRootEffect.PrepareSelfTargets, CoreRootEffect.ResetRules -> false
         CoreRootEffect.DeleteLegacyConfig -> mutation.edits.isEmpty() && !mutation.protectAllDrafts && access.cleanup == null

@@ -100,3 +100,33 @@ pub struct CoreReplacementTarget {
 pub fn core_replacement_envelope_limit() -> u32 {
     vpnhide_package_trust::MAX_ENVELOPE_BYTES as u32
 }
+
+#[derive(uniffi::Enum)]
+pub enum CoreRemovalResult {
+    PendingReboot,
+    Busy,
+    Changed,
+    PendingUpdate,
+    LegacyModules,
+    UnverifiedInstall,
+    CleanupFailed,
+    NotScheduled,
+    Incomplete,
+}
+
+impl From<vpnhide_core_rpc::RemovalResult> for CoreRemovalResult {
+    fn from(value: vpnhide_core_rpc::RemovalResult) -> Self {
+        use vpnhide_core_rpc::RemovalResult as R;
+        match value {
+            R::PendingReboot => Self::PendingReboot,
+            R::Busy => Self::Busy,
+            R::Changed => Self::Changed,
+            R::PendingUpdate => Self::PendingUpdate,
+            R::LegacyModules => Self::LegacyModules,
+            R::UnverifiedInstall => Self::UnverifiedInstall,
+            R::CleanupFailed => Self::CleanupFailed,
+            R::NotScheduled => Self::NotScheduled,
+            R::Incomplete => Self::Incomplete,
+        }
+    }
+}

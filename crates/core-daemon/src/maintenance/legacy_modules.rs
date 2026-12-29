@@ -66,7 +66,7 @@ impl LegacyModuleFence {
     }
 }
 
-fn directory(path: &Path, uid: u32) -> io::Result<File> {
+pub(super) fn directory(path: &Path, uid: u32) -> io::Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -281,33 +281,44 @@ impl LegacyInventory {
                 return Err(invalid());
             }
             for marker in [c"disable", c"remove"] {
-                let fd = unsafe {
-                    libc::openat(
-                        dir.as_raw_fd(),
-                        marker.as_ptr(),
-                        libc::O_WRONLY
-                            | libc::O_CREAT
-                            | libc::O_EXCL
-                            | libc::O_CLOEXEC
-                            | libc::O_NOFOLLOW
-                            | libc::O_NONBLOCK,
-                        0o600,
-                    )
-                };
-                if fd >= 0 {
-                    unsafe { File::from_raw_fd(fd) }.sync_all()?;
-                } else if io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
-                    return Err(io::Error::last_os_error());
-                }
-                let name = marker.to_str().map_err(|_| invalid())?;
-                let file = crate::payloads::open_beneath(&dir, name)?;
-                let m = file.metadata()?;
-                if m.uid() != uid || m.mode() & 0o022 != 0 || m.nlink() != 1 || m.len() != 0 {
-                    return Err(invalid());
-                }
+                mark(&dir, marker, uid)?;
             }
             dir.sync_all()?;
         }
         self.require_unchanged_owned(root, uid)
     }
+}
+
+/// The root manager consumes these empty files on the next boot. Always
+/// address the already opened module, including when retiring Core itself.
+pub(super) fn mark(dir: &File, marker: &std::ffi::CStr, uid: u32) -> io::Result<()> {
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            marker.as_ptr(),
+            libc::O_WRONLY
+                | libc::O_CREAT
+                | libc::O_EXCL
+                | libc::O_CLOEXEC
+                | libc::O_NOFOLLOW
+                | libc::O_NONBLOCK,
+            0o600,
+        )
+    };
+    if fd >= 0 {
+        unsafe { File::from_raw_fd(fd) }.sync_all()?;
+    } else if io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
+        return Err(io::Error::last_os_error());
+    }
+    check_marker(dir, marker, uid)
+}
+
+pub(super) fn check_marker(dir: &File, marker: &std::ffi::CStr, uid: u32) -> io::Result<()> {
+    let name = marker.to_str().map_err(|_| invalid())?;
+    let file = crate::payloads::open_beneath(dir, name)?;
+    let m = file.metadata()?;
+    if m.uid() != uid || m.mode() & 0o022 != 0 || m.nlink() != 1 || m.len() != 0 {
+        return Err(invalid());
+    }
+    Ok(())
 }

@@ -86,7 +86,7 @@ fn merge_backend_observation(
 pub async fn supervise(state: Arc<CoreState>) {
     let mut watch = crate::runtime::RuntimeWatch::default();
     let mut publications = state.publisher.subscribe();
-    loop {
+    while !state.retired() {
         let refresh = refresh_backend(&state).await;
         let worker = state.clone();
         watch = tokio::task::spawn_blocking(move || {

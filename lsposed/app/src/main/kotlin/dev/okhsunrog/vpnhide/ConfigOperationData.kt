@@ -1,5 +1,6 @@
 package dev.okhsunrog.vpnhide
 
+import uniffi.vpnhide_core_ffi.CoreRemovalResult
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 /** Evidence reported by core; the app never dispatches these phases. */
@@ -15,6 +16,10 @@ internal sealed interface ConfigCompletion {
     data object Unchanged : ConfigCompletion
 
     data object NoReply : ConfigCompletion
+
+    data class Removal(
+        val result: CoreRemovalResult,
+    ) : ConfigCompletion
 
     data class Direct(
         val reply: CoreSaveReply,

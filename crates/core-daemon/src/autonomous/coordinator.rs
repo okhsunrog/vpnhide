@@ -432,6 +432,19 @@ impl Coordinator {
             .app_dir
             .is_some()
     }
+    /// Keep another fixture from starting while its recovery files are removed.
+    pub(crate) fn while_idle<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
+        let inner = self.inner.try_lock().ok()?;
+        if inner.active.is_some()
+            || inner.pending_framework.is_some()
+            || !inner.pending_cleanup.is_empty()
+            || inner.pending_route_cleanup.is_some()
+            || inner.unidentified_cleanup
+        {
+            return None;
+        }
+        Some(work())
+    }
     pub fn cancel(&self) {
         self.inner.lock().expect("diagnostic coordinator").cancelled = true;
         self.changed.notify_all();

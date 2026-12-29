@@ -14,12 +14,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.okhsunrog.vpnhide.CanonicalConfigRepository
 import dev.okhsunrog.vpnhide.CanonicalMutation
-import dev.okhsunrog.vpnhide.FullResetDialog
 import dev.okhsunrog.vpnhide.LocalConfigWriteAccess
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
@@ -38,8 +38,8 @@ private enum class ResetAction(
 }
 
 @Composable
-internal fun ResetSettingsSection(selfNeedsRestart: Boolean?) {
-    var action by remember { mutableStateOf<ResetAction?>(null) }
+internal fun ResetSettingsSection() {
+    var action by rememberSaveable { mutableStateOf<ResetAction?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         SettingsSectionHeader(stringResource(R.string.settings_reset_section))
         ResetAction.entries.forEach { item ->
@@ -60,7 +60,7 @@ internal fun ResetSettingsSection(selfNeedsRestart: Boolean?) {
     }
     when (val selected = action) {
         null -> Unit
-        ResetAction.Remove -> FullResetDialog(selfNeedsRestart == true) { action = null }
+        ResetAction.Remove -> RemovalDialog { action = null }
         else -> ResetDialog(selected) { action = null }
     }
 }

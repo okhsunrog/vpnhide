@@ -82,6 +82,17 @@ impl CoreSession {
         Ok(self.client.save(request).await?.into())
     }
 
+    pub async fn remove_vpn_hide(
+        &self,
+        epoch: u64,
+        base_revision: u64,
+    ) -> Result<CoreRemovalResult, CoreError> {
+        let base = rpc::BaseRef {
+            revision: base_revision,
+        };
+        Ok(self.client.remove_vpn_hide(epoch, base).await?.into())
+    }
+
     pub async fn reconcile_policy(
         &self,
         epoch: u64,

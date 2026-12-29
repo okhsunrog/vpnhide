@@ -11,6 +11,7 @@ import uniffi.vpnhide_core_ffi.CoreApplyState
 import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreObservationFreshness
 import uniffi.vpnhide_core_ffi.CoreReconcileReply
+import uniffi.vpnhide_core_ffi.CoreRemovalResult
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
 private data class ConfigIntentRequest(
@@ -280,6 +281,14 @@ internal class ConfigCoordinator(
         val command =
             try {
                 when (val write = coreWrite(state.configRevision, request.mutation, intent)) {
+                    CoreWrite.RemoveVpnHide -> {
+                        val result = session.removeVpnHide(state)
+                        return ConfigIntentOutcome(
+                            ConfigCompletion.Removal(result),
+                            if (result == CoreRemovalResult.PENDING_REBOOT) null else TransitionFailure.ExecutionFailed,
+                        )
+                    }
+
                     CoreWrite.Fields -> {
                         if (intent.edits.isEmpty()) return ConfigIntentOutcome(ConfigCompletion.Unchanged)
                         return directOutcome(session.save(state, intent.edits.map(::coreFieldEdit)))
@@ -485,7 +494,9 @@ internal class ConfigCoordinator(
         active = null
         // Startup checks auto-hide after the first dashboard read. Nothing
         // changed in Core when that comparison produced no field edits.
-        if (message.outcome.completion != ConfigCompletion.Unchanged) {
+        if (message.outcome.completion != ConfigCompletion.Unchanged &&
+            message.outcome.completion !is ConfigCompletion.Removal
+        ) {
             invalidateObservations()
             refreshRequests.trySend(Unit)
         }

@@ -64,17 +64,4 @@ class BuiltinAppIntegrationTest {
             assertEquals(if (stats.isEmpty()) 0uL else 2uL, native.totalCount)
         }
     }
-
-    @Test
-    fun `a live built-in driver blocks reset through its control node`() {
-        val blockers =
-            resetBlockers(
-                kmod = ModuleState.NotInstalled,
-                kpm = ModuleState.NotInstalled,
-                zygisk = ModuleState.NotInstalled,
-                lsposed = LsposedState.NotInstalled,
-                kernelCtlPresent = builtinSections["proc_exists"] == "1",
-            )
-        assertEquals(listOf(ResetBlocker.KernelStillHooked), blockers)
-    }
 }

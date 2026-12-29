@@ -127,6 +127,13 @@ pub fn apply(paths: &EffectPaths, effect: &RootEffect) -> Result<(), EffectError
     }
 }
 
+/// Explicit removal only, after a settled reset and manager readback.
+/// The writer is retiring and will not create a new journal.
+pub(crate) fn erase_private_state(root: &Path) -> Result<(), EffectError> {
+    remove_dir_all(&root.join("data/adb/vpnhide"))?;
+    remove_file(&root.join("data/system/vpnhide_config.json.lock"))
+}
+
 fn remove_file(path: &Path) -> Result<(), EffectError> {
     match fs::remove_file(path) {
         Ok(()) => sync_parent(path),

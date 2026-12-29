@@ -18,6 +18,7 @@ pub mod image;
 pub mod legacy_modules;
 pub mod manager;
 pub mod package;
+pub(crate) mod removal;
 pub mod replacement;
 
 const MAX_SOURCE_BYTES: u64 = 64 * 1024;

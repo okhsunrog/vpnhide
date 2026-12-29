@@ -156,6 +156,10 @@ impl CommandEngine {
                         Ok(Message::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
+                    // Do not let a queued Save or refresh recreate erased state.
+                    if state.retired() {
+                        break;
+                    }
                     timed = state.logging_pending();
                     if timed {
                         state.expire_debug_leases();

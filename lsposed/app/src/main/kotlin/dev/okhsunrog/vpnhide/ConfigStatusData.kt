@@ -83,7 +83,7 @@ internal fun configNeedsAttention(mode: ConfigCoordinatorMode): Boolean =
 internal fun configFailureNotice(view: ConfigCoordinatorView): ConfigFailureNotice? {
     if (view.mode != ConfigCoordinatorMode.Open || view.rechecking || view.operations.isNotEmpty()) return null
     val result = view.lastResult ?: return null
-    if (result.failure == null) return null
+    if (result.failure == null || result.completion is ConfigCompletion.Removal) return null
     return configStatus(view)?.let { ConfigFailureNotice(result.id, it, view.lastNativeCapacity) }
 }
 

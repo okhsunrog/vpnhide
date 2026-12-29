@@ -14,6 +14,7 @@ import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreFieldEdit
 import uniffi.vpnhide_core_ffi.CoreReconcileAction
 import uniffi.vpnhide_core_ffi.CoreReconcileReply
+import uniffi.vpnhide_core_ffi.CoreRemovalResult
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 import uniffi.vpnhide_core_ffi.StateReply
 import uniffi.vpnhide_core_ffi.SubmitReply
@@ -56,6 +57,8 @@ internal interface CoreSessionClient {
         state: CoreStateView,
         action: CoreReconcileAction,
     ): CoreReconcileReply
+
+    suspend fun removeVpnHide(state: CoreStateView): CoreRemovalResult
 
     suspend fun readSettled(): CoreReply
 
@@ -127,6 +130,9 @@ internal class FfiCoreSessionClient(
         state: CoreStateView,
         action: CoreReconcileAction,
     ): CoreReconcileReply = rootRequest { native.reconcilePolicy(state.epoch.toULong(), state.configRevision.toULong(), action) }
+
+    override suspend fun removeVpnHide(state: CoreStateView): CoreRemovalResult =
+        rootRequest { native.removeVpnHide(state.epoch.toULong(), state.configRevision.toULong()) }
 
     override suspend fun readSettled(): CoreReply =
         call { request ->

@@ -65,7 +65,7 @@ internal sealed class CoreRootEffect {
 
     data object ResetRules : CoreRootEffect()
 
-    data object FullReset : CoreRootEffect()
+    data object RemoveVpnHide : CoreRootEffect()
 }
 
 /**

@@ -4,6 +4,7 @@ import dev.okhsunrog.vpnhide.core.CoreRootEffect
 import dev.okhsunrog.vpnhide.picker.AppAutoHideSignal
 import dev.okhsunrog.vpnhide.picker.AutoHideScan
 import dev.okhsunrog.vpnhide.picker.applyAutoHiddenPackages
+import dev.okhsunrog.vpnhide.settings.removalMutation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -21,6 +22,7 @@ import uniffi.vpnhide_core_ffi.CoreException
 import uniffi.vpnhide_core_ffi.CoreFieldEdit
 import uniffi.vpnhide_core_ffi.CoreReconcileAction
 import uniffi.vpnhide_core_ffi.CoreReconcileReply
+import uniffi.vpnhide_core_ffi.CoreRemovalResult
 import uniffi.vpnhide_core_ffi.CoreRestartScope
 import uniffi.vpnhide_core_ffi.CoreSaveReply
 
@@ -565,30 +567,6 @@ class ConfigCoordinatorTest {
         }
 
     @Test
-    fun `published capture ownership blocks full reset before dispatch`() =
-        runTest {
-            val core = FakeSession()
-            core.updates.value = CoreSessionUpdate(core.state.copy(activeCaptures = 1), true)
-            val owner = ConfigCoordinator({ core }, backgroundScope)
-            val init = async { owner.initialize() }
-            runCurrent()
-            init.await()
-            val reset =
-                async {
-                    owner.submit(
-                        CanonicalMutation(
-                            emptyList(),
-                            removesCanonical = true,
-                            coupledEffects = listOf(CoreRootEffect.FullReset),
-                        ),
-                    )
-                }
-            runCurrent()
-            assertEquals("capture_active", reset.await().output)
-            assertEquals(0, core.submitCount)
-        }
-
-    @Test
     fun `accepted pending operation stays active until publication and receipt settle`() =
         runTest {
             val core = FakeSession(recoveryRequired = true)
@@ -639,116 +617,7 @@ class ConfigCoordinatorTest {
             assertEquals(1, core.submitCount)
         }
 
-    private class FakeSession(
-        private val recoveryRequired: Boolean = false,
-    ) : CoreSessionClient {
-        val actions = mutableListOf<CoreReconcileAction>()
-        val directReply = CompletableDeferred<CoreReconcileReply>()
-
-        override suspend fun reconcile(
-            state: CoreStateView,
-            action: CoreReconcileAction,
-        ): CoreReconcileReply {
-            actions += action
-            if (recoveryRequired) {
-                check(action == CoreReconcileAction.REPAIR)
-                return CoreReconcileReply.RecoveryRequired(CoreCommand.RecoverActivation(state.configRevision.toULong()))
-            }
-            return directReply.await()
-        }
-
-        override val updates = MutableStateFlow(CoreSessionUpdate(state(), current = true))
-        val state: CoreStateView get() = requireNotNull(updates.value.state)
-        val saves = Channel<Save>(Channel.UNLIMITED)
-        val submissions = Channel<Submission>(Channel.UNLIMITED)
-        val queries = Channel<Query>(Channel.UNLIMITED)
-        var submitCount = 0
-
-        override suspend fun read(): CoreReply = CoreReply.Observed(state)
-
-        override suspend fun requestDiagnosticRun(force: Boolean): uniffi.vpnhide_core_ffi.CoreDiagnosticRun =
-            error("config coordination must not request a suite")
-
-        private var next = 1000L
-
-        val barrier = CompletableDeferred<CoreReply>()
-        val allocations: Int get() = (next - 1000).toInt()
-
-        override suspend fun readSettled(): CoreReply = barrier.await()
-
-        override suspend fun save(
-            state: CoreStateView,
-            edits: List<CoreFieldEdit>,
-        ): CoreSaveReply {
-            submitCount++
-            val request = Save(edits)
-            saves.send(request)
-            return request.reply.await()
-        }
-
-        override suspend fun allocateOperationId(): Long = ++next
-
-        override suspend fun submit(
-            op: Long,
-            command: CoreCommand,
-        ): CoreReply {
-            submitCount++
-            return Submission(op, command).let {
-                submissions.send(it)
-                it.reply.await()
-            }
-        }
-
-        override suspend fun operation(op: Long): CoreReply =
-            Query(op).let {
-                queries.send(it)
-                it.reply.await()
-            }
-
-        fun publish(
-            config: CanonicalConfig,
-            debugLease: Boolean = false,
-        ) {
-            updates.value =
-                CoreSessionUpdate(
-                    state.copy(
-                        configRevision = state.configRevision + 1,
-                        revision = state.revision + 1,
-                        canonical = RootCanonicalRead.Available(config),
-                        debugLease = debugLease,
-                    ),
-                    current = true,
-                )
-        }
-
-        fun complete(
-            request: Save,
-            config: CanonicalConfig,
-        ) {
-            publish(config)
-            request.reply.complete(CoreSaveReply.Saved(state.configRevision.toULong(), true, null, null))
-        }
-    }
-
-    private data class Save(
-        val edits: List<CoreFieldEdit>,
-        val reply: CompletableDeferred<CoreSaveReply> = CompletableDeferred(),
-    )
-
-    private data class Submission(
-        val op: Long,
-        val command: CoreCommand,
-        val reply: CompletableDeferred<CoreReply> = CompletableDeferred(),
-    )
-
-    private data class Query(
-        val op: Long,
-        val reply: CompletableDeferred<CoreReply> = CompletableDeferred(),
-    )
-
     private companion object {
-        fun state() = CoreStateView(1, 0, RootCanonicalRead.Available(CanonicalConfig()), emptyList())
-
         fun receipt(op: Long) =
             CoreOperationRecord(
                 op,
@@ -760,3 +629,173 @@ class ConfigCoordinatorTest {
             )
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RemovalCoordinatorTest {
+    @Test
+    fun `removal respects drafts and returns only the explicit terminal result`() =
+        runTest {
+            val core = FakeSession()
+            val owner = ConfigCoordinator({ core }, backgroundScope)
+            val init = async { owner.initialize() }
+            runCurrent()
+            init.await()
+            owner.draftChanged(2, setOf(ConfigField(listOf("apps", "app.one"))))
+            val blocked = owner.submit(removalMutation())
+            assertEquals(TransitionFailure.UiEditConflict, blocked.operation?.failure)
+            assertTrue(core.removals.isEmpty())
+            owner.draftChanged(2, emptySet())
+            core.removalReply = CoreRemovalResult.PENDING_UPDATE
+            val deferred = owner.submit(removalMutation())
+            assertFalse(deferred.succeeded)
+            assertEquals(ConfigCompletion.Removal(CoreRemovalResult.PENDING_UPDATE), deferred.operation?.completion)
+            core.removalReply = CoreRemovalResult.PENDING_REBOOT
+            val result = owner.submit(removalMutation())
+            assertTrue(result.succeeded)
+            assertEquals(ConfigCompletion.Removal(CoreRemovalResult.PENDING_REBOOT), result.operation?.completion)
+            assertEquals(listOf(core.state, core.state), core.removals)
+            assertEquals(0, core.allocations)
+            assertEquals(0, core.submitCount)
+        }
+
+    @Test
+    fun `published capture ownership blocks full reset before dispatch`() =
+        runTest {
+            val core = FakeSession()
+            core.updates.value = CoreSessionUpdate(core.state.copy(activeCaptures = 1), true)
+            val owner = ConfigCoordinator({ core }, backgroundScope)
+            val init = async { owner.initialize() }
+            runCurrent()
+            init.await()
+            val reset =
+                async {
+                    owner.submit(
+                        CanonicalMutation(
+                            emptyList(),
+                            removesCanonical = true,
+                            coupledEffects = listOf(CoreRootEffect.RemoveVpnHide),
+                        ),
+                    )
+                }
+            runCurrent()
+            assertEquals("capture_active", reset.await().output)
+            assertEquals(0, core.submitCount)
+        }
+}
+
+private class FakeSession(
+    private val recoveryRequired: Boolean = false,
+) : CoreSessionClient {
+    val actions = mutableListOf<CoreReconcileAction>()
+    val directReply = CompletableDeferred<CoreReconcileReply>()
+    val removals = mutableListOf<CoreStateView>()
+    var removalReply = CoreRemovalResult.PENDING_REBOOT
+
+    override suspend fun removeVpnHide(state: CoreStateView): CoreRemovalResult {
+        removals += state
+        return removalReply
+    }
+
+    override suspend fun reconcile(
+        state: CoreStateView,
+        action: CoreReconcileAction,
+    ): CoreReconcileReply {
+        actions += action
+        if (recoveryRequired) {
+            check(action == CoreReconcileAction.REPAIR)
+            return CoreReconcileReply.RecoveryRequired(CoreCommand.RecoverActivation(state.configRevision.toULong()))
+        }
+        return directReply.await()
+    }
+
+    override val updates =
+        MutableStateFlow(
+            CoreSessionUpdate(CoreStateView(1, 0, RootCanonicalRead.Available(CanonicalConfig()), emptyList()), current = true),
+        )
+    val state: CoreStateView get() = requireNotNull(updates.value.state)
+    val saves = Channel<Save>(Channel.UNLIMITED)
+    val submissions = Channel<Submission>(Channel.UNLIMITED)
+    val queries = Channel<Query>(Channel.UNLIMITED)
+    var submitCount = 0
+
+    override suspend fun read(): CoreReply = CoreReply.Observed(state)
+
+    override suspend fun requestDiagnosticRun(force: Boolean): uniffi.vpnhide_core_ffi.CoreDiagnosticRun =
+        error("config coordination must not request a suite")
+
+    private var next = 1000L
+
+    val barrier = CompletableDeferred<CoreReply>()
+    val allocations: Int get() = (next - 1000).toInt()
+
+    override suspend fun readSettled(): CoreReply = barrier.await()
+
+    override suspend fun save(
+        state: CoreStateView,
+        edits: List<CoreFieldEdit>,
+    ): CoreSaveReply {
+        submitCount++
+        val request = Save(edits)
+        saves.send(request)
+        return request.reply.await()
+    }
+
+    override suspend fun allocateOperationId(): Long = ++next
+
+    override suspend fun submit(
+        op: Long,
+        command: CoreCommand,
+    ): CoreReply {
+        submitCount++
+        return Submission(op, command).let {
+            submissions.send(it)
+            it.reply.await()
+        }
+    }
+
+    override suspend fun operation(op: Long): CoreReply =
+        Query(op).let {
+            queries.send(it)
+            it.reply.await()
+        }
+
+    fun publish(
+        config: CanonicalConfig,
+        debugLease: Boolean = false,
+    ) {
+        updates.value =
+            CoreSessionUpdate(
+                state.copy(
+                    configRevision = state.configRevision + 1,
+                    revision = state.revision + 1,
+                    canonical = RootCanonicalRead.Available(config),
+                    debugLease = debugLease,
+                ),
+                current = true,
+            )
+    }
+
+    fun complete(
+        request: Save,
+        config: CanonicalConfig,
+    ) {
+        publish(config)
+        request.reply.complete(CoreSaveReply.Saved(state.configRevision.toULong(), true, null, null))
+    }
+}
+
+private data class Save(
+    val edits: List<CoreFieldEdit>,
+    val reply: CompletableDeferred<CoreSaveReply> = CompletableDeferred(),
+)
+
+private data class Submission(
+    val op: Long,
+    val command: CoreCommand,
+    val reply: CompletableDeferred<CoreReply> = CompletableDeferred(),
+)
+
+private data class Query(
+    val op: Long,
+    val reply: CompletableDeferred<CoreReply> = CompletableDeferred(),
+)

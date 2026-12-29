@@ -35,6 +35,7 @@ use durable::{CaptureChange, DurableAction};
 mod install_continuity;
 pub(crate) mod projection_boot;
 mod reconcile;
+mod removal;
 mod revocation;
 mod root_probe_admission;
 mod save;
@@ -101,6 +102,8 @@ pub struct CoreState {
     zygisk_installation: Arc<crate::zygisk::installation::Installation>,
     diagnostics: Arc<crate::autonomous::coordinator::Coordinator>,
     engine: crate::command_engine::CommandEngine,
+    // Volatile only. Never turn an ordinary manager uninstall into a data wipe.
+    removal: std::sync::OnceLock<vpnhide_core_rpc::RemovalResult>,
     shutting_down: std::sync::atomic::AtomicBool,
     shutdown_gate: Mutex<()>,
     logcat_gate: Mutex<()>,
@@ -1188,6 +1191,7 @@ impl CoreState {
             zygisk_installation: Arc::new(crate::zygisk::installation::Installation::default()),
             diagnostics: Arc::new(crate::autonomous::coordinator::Coordinator::default()),
             engine: Default::default(),
+            removal: Default::default(),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             shutdown_gate: Mutex::new(()),
             logcat_gate: Mutex::new(()),
@@ -1354,6 +1358,7 @@ impl CoreState {
                 journal,
                 edits: config_edit::EditGuard::new(config_revision),
             }),
+            removal: Default::default(),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             shutdown_gate: Mutex::new(()),
             logcat_gate: Mutex::new(()),
@@ -2989,6 +2994,27 @@ impl VpnhideCore for CoreServer {
         .unwrap_or(Err(SaveError::PersistenceUncertain))
     }
 
+    async fn remove_vpn_hide(
+        self,
+        ctx: Context,
+        epoch: u64,
+        base: BaseRef,
+    ) -> vpnhide_core_rpc::RemovalResult {
+        use vpnhide_core_rpc::RemovalResult;
+        let Ok(permit) = self.state.recovery_rpc.clone().try_acquire_owned() else {
+            return RemovalResult::Busy;
+        };
+        let token = CancellationToken::new();
+        let _cancel = token.clone().drop_guard();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let _queue_budget = crate::command_engine::RpcQueueBudget::enter();
+            self.state.remove_vpn_hide(epoch, base, ctx.deadline, token)
+        })
+        .await
+        .unwrap_or(RemovalResult::Incomplete)
+    }
+
     async fn writer_barrier(self, _ctx: Context) -> Result<(), SubmitError> {
         let permit = self
             .state
@@ -3136,7 +3162,9 @@ impl VpnhideCore for CoreServer {
             request.probes.as_slice(),
             [vpnhide_core_rpc::DiagnosticProbe::RootSnapshot { .. }]
         ) && !request.clear_dmesg;
-        let permit = if snapshot {
+        let permit = if state.retired() {
+            None
+        } else if snapshot {
             state.root_rpc.acquire(ctx.deadline).await
         } else {
             state.heavy_rpc.clone().try_acquire_owned().ok()

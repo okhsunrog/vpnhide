@@ -202,6 +202,10 @@ impl CoreClient {
         reconcile_policy(request: ReconcileRequest) -> Result<ReconcileOutcome, SaveError>,
         CALL_DEADLINE
     );
+    call!(
+        remove_vpn_hide(epoch: u64, base: BaseRef) -> RemovalResult,
+        CALL_DEADLINE
+    );
     call!(writer_barrier() -> Result<(), SubmitError>, CALL_DEADLINE);
     call!(allocate_operation_id() -> Result<OperationId, SubmitError>, CALL_DEADLINE);
     call!(

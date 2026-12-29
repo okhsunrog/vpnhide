@@ -16,7 +16,7 @@ class RecoveryAccessDataTest {
         assertTrue(
             recoveryAllowed(
                 access,
-                CanonicalMutation(emptyList(), coupledEffects = listOf(CoreRootEffect.FullReset), removesCanonical = true),
+                CanonicalMutation(emptyList(), coupledEffects = listOf(CoreRootEffect.RemoveVpnHide), removesCanonical = true),
             ),
         )
         assertTrue(recoveryAllowed(access, CanonicalMutation(emptyList(), coupledEffects = listOf(CoreRootEffect.DeleteLegacyConfig))))
