@@ -122,8 +122,6 @@
             "policySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "runtimeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "platformSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-            "loadedGenerationsSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-            "loadedGenerationsComplete": false,
             "contract": 3,
             "stale": false,
             "frameworkAttribution": {
@@ -324,9 +322,7 @@
             "frameworkControls": [
                 "probe_unavailable"
             ],
-            "reuseBlockers": [
-                "loaded_generations_incomplete"
-            ],
+            "reuseBlockers": [],
             "failure": null,
             "cleanupConfirmed": null
         },
@@ -473,8 +469,6 @@
                     "policySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "runtimeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                     "platformSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                    "loadedGenerationsSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                    "loadedGenerationsComplete": false,
                     "contract": 3,
                     "stale": false,
                     "frameworkAttribution": {
@@ -675,9 +669,7 @@
                     "frameworkControls": [
                         "probe_unavailable"
                     ],
-                    "reuseBlockers": [
-                        "loaded_generations_incomplete"
-                    ],
+                    "reuseBlockers": [],
                     "failure": null,
                     "cleanupConfirmed": null
                 },
@@ -748,8 +740,6 @@
                 "policySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "runtimeSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 "platformSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                "loadedGenerationsSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                "loadedGenerationsComplete": false,
                 "contract": 3,
                 "stale": false,
                 "frameworkAttribution": {
@@ -950,9 +940,7 @@
                 "frameworkControls": [
                     "probe_unavailable"
                 ],
-                "reuseBlockers": [
-                    "loaded_generations_incomplete"
-                ],
+                "reuseBlockers": [],
                 "failure": null,
                 "cleanupConfirmed": null
             },

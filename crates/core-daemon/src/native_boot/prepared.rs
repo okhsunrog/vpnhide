@@ -9,7 +9,7 @@ mod bundled;
 mod selection_evidence;
 pub use bundled::{BundleIdentity, ZygiskRecipientBinding, restore_environment};
 pub(crate) use bundled::{
-    preview_choice, preview_projection_adoption_choice, preview_projection_choice,
+    manifest_digest, preview_choice, preview_projection_adoption_choice, preview_projection_choice,
 };
 pub(crate) struct ChoicePreview {
     pub assessment: crate::payloads::selection::Assessment,
@@ -271,6 +271,15 @@ impl Prepared {
         {
             return Err("selected backend already rejected in this boot".into());
         }
+        if self.intent.action == TransitionAction::Adopt(NativeBackend::Zygisk)
+            && let Some(binding) = &self.intent.bundle
+        {
+            // A known previous grant may be superseded after a reboot. Never
+            // infer permission from an unrecognized file in the module tree.
+            self.env
+                .live_zygisk(binding.recipient().0)?
+                .prior_authority(journal)?;
+        }
         journal.check_native_attempt_with_withdrawal(
             &self.intent,
             explicit,
@@ -528,7 +537,7 @@ mod tests {
             backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
             previous_kernel: None,
             withdrawal: None,
-            loader: None,
+            zygisk_installation: None,
         };
         fs::write(&env.boot_id_path, boot).unwrap();
         Prepared::from_facts(

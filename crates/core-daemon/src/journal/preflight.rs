@@ -696,7 +696,7 @@ mod tests {
                 backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
                 previous_kernel: None,
                 withdrawal: None,
-                loader: None,
+                zygisk_installation: None,
             },
             1,
         );

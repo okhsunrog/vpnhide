@@ -77,7 +77,8 @@ pub struct NativeEnv {
     pub(crate) previous_kernel: Option<LoadableKernelBackend>,
     pub(crate) withdrawal:
         Option<crate::maintenance::zygisk_projection::withdrawal::observation::WithdrawalBootProof>,
-    pub(crate) loader: Option<std::sync::Arc<crate::zygisk_loader::LoaderRegistry>>,
+    pub(crate) zygisk_installation:
+        Option<std::sync::Arc<crate::zygisk::installation::Installation>>,
 }
 
 impl NativeEnv {
@@ -101,7 +102,7 @@ impl NativeEnv {
             backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
             previous_kernel: None,
             withdrawal: None,
-            loader: None,
+            zygisk_installation: None,
         })
     }
 
@@ -123,8 +124,8 @@ impl NativeEnv {
     }
 
     pub(crate) fn live_zygisk(&self, path: &Path) -> Result<crate::zygisk::ZygiskTarget, String> {
-        match &self.loader {
-            Some(loader) => loader.target(path),
+        match &self.zygisk_installation {
+            Some(installation) => installation.target(path),
             None => crate::zygisk::ZygiskTarget::open(path),
         }
     }
@@ -164,6 +165,31 @@ impl NativeEnv {
             Some(_) => None,
             None => Some(recipient),
         }
+    }
+
+    /// Restore the actual installed recipient, independently of provider startup.
+    /// Only a previously separate module can use the legacy policy format.
+    fn restored_zygisk_mode(&self) -> Option<SelectionMode> {
+        let dir = self.module_dir(NativeBackend::Zygisk)?;
+        let target = self.live_zygisk(&dir).ok()?;
+        if !target.bundled().ok()? {
+            return self
+                .bundle_identity
+                .is_none()
+                .then_some(SelectionMode::Adopted);
+        }
+        let root = self.zygisk_catalog_root(&dir)?;
+        let catalog = crate::payloads::Catalog::open(root).ok()?;
+        let installed = self
+            .zygisk_installation
+            .as_ref()?
+            .verified_recipient(&catalog)
+            .ok()?;
+        let expected = self
+            .bundle_identity
+            .as_ref()
+            .and_then(|b| b.zygisk_recipient.as_ref());
+        (installed.as_ref() == expected).then_some(SelectionMode::Authorized)
     }
 
     fn artifact(&self, backend: LoadableKernelBackend) -> Option<PathBuf> {
@@ -758,6 +784,7 @@ impl NativeBoot {
             KpmFact::NotManaged | KpmFact::NoRuntime | KpmFact::Absent
         ) || (!facts.kpm_may_be_live
             && matches!(facts.kpm, KpmFact::AuthFailed(_)));
+        let mut restored_mode = None;
         let valid = match selected {
             NativeBackend::Builtin => {
                 facts.kernel == KernelFact::Builtin
@@ -769,48 +796,17 @@ impl NativeBoot {
             NativeBackend::Kmod => facts.kernel == KernelFact::Kmod && kpm_clear,
             NativeBackend::Kpm => facts.kernel == KernelFact::Absent && facts.kpm == KpmFact::Live,
             NativeBackend::Zygisk => {
-                facts.kernel == KernelFact::Absent
-                    && kpm_clear
-                    && self.env.module_dir(selected).is_some_and(|dir| {
-                        let Ok(target) = self.env.live_zygisk(&dir) else {
-                            return false;
-                        };
-                        match target.bundled() {
-                            Ok(false) => true, // explicit separate-module compatibility
-                            Ok(true) => self
-                                .env
-                                .zygisk_catalog_root(&dir)
-                                .and_then(|root| crate::payloads::Catalog::open(root).ok())
-                                .is_some_and(|catalog| {
-                                    let abi = if cfg!(target_arch = "aarch64") {
-                                        crate::payloads::Abi::Arm64
-                                    } else {
-                                        crate::payloads::Abi::Arm32
-                                    };
-                                    let needs32 = crate::payloads::device::needs_arm32_zygisk(
-                                        Path::new("/proc"),
-                                        vpnhide_activator::sys::property("ro.zygote").as_deref(),
-                                    );
-                                    self.env.loader.as_ref().is_some_and(|loader| {
-                                        loader.available(&catalog, abi, needs32)
-                                    })
-                                }),
-                            Err(_) => false,
-                        }
-                    })
+                restored_mode = self.env.restored_zygisk_mode();
+                facts.kernel == KernelFact::Absent && kpm_clear && restored_mode.is_some()
             }
         };
         if valid {
-            if selected == NativeBackend::Zygisk
-                && self.env.module_dir(selected).is_some_and(|dir| {
-                    self.env.live_zygisk(&dir).and_then(|t| t.is_bundled()) == Ok(true)
-                })
-            {
+            if let Some(restored) = restored_mode {
                 if let Some(selection) = self.selection.as_mut() {
-                    selection.mode = SelectionMode::Authorized;
+                    selection.mode = restored;
                 }
                 if let NativeBootOutcome::Selected { mode, .. } = &mut self.status.outcome {
-                    *mode = SelectionMode::Authorized;
+                    *mode = restored;
                 }
             }
             self

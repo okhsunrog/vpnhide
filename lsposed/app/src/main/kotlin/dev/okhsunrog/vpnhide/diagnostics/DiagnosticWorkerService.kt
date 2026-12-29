@@ -27,10 +27,8 @@ import uniffi.vpnhide_core_ffi.CoreWorkerNativeReport
 import uniffi.vpnhide_core_ffi.observeDiagnosticFixture
 import java.util.concurrent.Executors
 
-/** A genuine Zygote app process. Core observes its specialization independently;
- * this service cannot manufacture loader or hook-health evidence.
- */
-class LoaderProbeService : Service() {
+/** Each self-test uses a fresh process with the policy available at launch. */
+class DiagnosticWorkerService : Service() {
     private val collector =
         Executors
             .newSingleThreadExecutor { task ->
@@ -57,21 +55,17 @@ class LoaderProbeService : Service() {
         handler.postDelayed(finish, SERVICE_WATCHDOG_MS)
         scope.launch {
             try {
-                workerStage("connect") { CoreSession(CorePaths.socket(this@LoaderProbeService)) }.use { core ->
+                workerStage("connect") { CoreSession(CorePaths.socket(this@DiagnosticWorkerService)) }.use { core ->
                     val task = workerStage("join") { core.joinDiagnosticWorker() }
-                    if (task != null) {
-                        runDiagnostic(core, task)
-                    } else {
-                        // Loader selection also starts this worker before any diagnostic run.
-                        // Keep it alive briefly for independent specialization observation.
-                        handler.postDelayed(finish, LOADER_LIFETIME_MS)
-                    }
+                    if (task != null) runDiagnostic(core, task)
                 }
             } catch (_: CoreException) {
                 // Invalid local task; Core owns timeout and cleanup.
             } catch (_: CoreDiagnosticException) {
                 // Core owns timeout, attribution and cleanup; a lost reply cannot
                 // manufacture a successful result or restart the run from this process.
+            } finally {
+                handler.post(finish)
             }
         }
     }
@@ -110,7 +104,7 @@ class LoaderProbeService : Service() {
                     val ports = async(Dispatchers.IO) { measurePortsFixture(core, task) }
                     val framework =
                         async {
-                            if (task.framework) measureFrameworkFixture(this@LoaderProbeService, core, task)
+                            if (task.framework) measureFrameworkFixture(this@DiagnosticWorkerService, core, task)
                         }
                     // A failure in one collector must still let the other submit its evidence.
                     joinAll(ports, framework)
@@ -122,7 +116,6 @@ class LoaderProbeService : Service() {
             }
         } finally {
             if (wakeLock.isHeld) wakeLock.release()
-            handler.post(finish)
         }
     }
 
@@ -148,7 +141,6 @@ class LoaderProbeService : Service() {
 
     private companion object {
         const val WORKER_PROCESS = "dev.okhsunrog.vpnhide:diagnostics"
-        const val LOADER_LIFETIME_MS = 6_000L
 
         // The Rust coordinator owns phase deadlines. These are Android-side
         // bounds on process lifetime and the wake lock if Core stops responding.

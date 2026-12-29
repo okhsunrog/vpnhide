@@ -21,7 +21,7 @@
         tools:ignore="GoogleAppIndexingWarning">
 
         <service
-            android:name=".diagnostics.LoaderProbeService"
+            android:name=".diagnostics.DiagnosticWorkerService"
             android:directBootAware="true"
             android:process=":diagnostics"
             android:exported="false"

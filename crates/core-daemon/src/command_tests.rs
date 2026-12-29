@@ -122,7 +122,7 @@ fn native_none(state: &CoreState, root: &std::path::Path) {
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
         previous_kernel: None,
         withdrawal: None,
-        loader: None,
+        zygisk_installation: None,
     };
     state.install_native_boot(crate::native_boot::NativeBoot {
         env,
@@ -1315,7 +1315,7 @@ fn explicit_repair_releases_only_covered_resources_and_preserves_old_unknown_rec
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
         previous_kernel: None,
         withdrawal: None,
-        loader: None,
+        zygisk_installation: None,
     };
     state.install_native_boot(crate::native_boot::NativeBoot {
         env,
@@ -1716,7 +1716,7 @@ fn startup_env(root: &std::path::Path) -> crate::native_boot::NativeEnv {
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
         previous_kernel: None,
         withdrawal: None,
-        loader: None,
+        zygisk_installation: None,
     }
 }
 

@@ -62,7 +62,7 @@ impl BundleIdentity {
     }
 }
 
-pub(super) fn manifest_digest(manifest: &Manifest) -> String {
+pub(crate) fn manifest_digest(manifest: &Manifest) -> String {
     format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(manifest).expect("manifest serialization"))
@@ -81,23 +81,27 @@ pub(super) fn active_root(env: &NativeEnv) -> Result<Option<PathBuf>, String> {
     }
 }
 
+/// The installed recipient can accept a policy without launching a test app.
+/// The ordinary Android self-test measures hook coverage after publication.
+fn zygisk_recipient(env: &NativeEnv, catalog: &Catalog) -> Runtime {
+    if env
+        .zygisk_installation
+        .as_ref()
+        .is_some_and(|installation| installation.verified_recipient(catalog).is_ok())
+    {
+        Runtime::Ready
+    } else {
+        Runtime::Unknown
+    }
+}
+
 fn observe_support(
     env: &NativeEnv,
     facts: &ScanFacts,
     client: Option<&CoreKpm>,
-    catalog: &Catalog,
+    zygisk: Runtime,
 ) -> (Capabilities, Vec<(NativeBackend, Support)>) {
-    let mut capabilities = crate::payloads::device::observe(env, facts);
-    // Availability comes from the public-API companion and actual mapped
-    // bytes, followed by real app specialization. Provider names cannot
-    // promote this evidence; hook health remains a separate measurement.
-    capabilities.zygisk = if env.loader.as_ref().is_some_and(|loader| {
-        loader.available(catalog, capabilities.abi, capabilities.needs_arm32_zygisk)
-    }) {
-        Runtime::Ready
-    } else {
-        Runtime::Unknown
-    };
+    let capabilities = crate::payloads::device::observe(env, facts, zygisk);
     let mut support = vec![
         (
             NativeBackend::Kmod,
@@ -222,7 +226,12 @@ fn preview_choice_kind(
         .map_err(|e| e.to_string())?;
     let probe = probe_kpm(env.kpm_lock.as_deref());
     let mut facts = gather(env, probe.fact);
-    let (mut capabilities, support) = observe_support(env, &facts, probe.client.as_ref(), &catalog);
+    let zygisk = if publication {
+        crate::payloads::device::zygisk_loader(Path::new("/proc"))
+    } else {
+        zygisk_recipient(env, &catalog)
+    };
+    let (mut capabilities, support) = observe_support(env, &facts, probe.client.as_ref(), zygisk);
     let ownership = if let Some((root, legacy)) = legacy {
         // Model the next boot only. The actual scan must still refuse to
         // load beside an old module until the manager has retired it.
@@ -241,9 +250,6 @@ fn preview_choice_kind(
     } else {
         capabilities.ownership
     };
-    if publication {
-        capabilities.zygisk = crate::payloads::device::zygisk_loader(std::path::Path::new("/proc"));
-    }
     // Only a read-only next-boot applicability preview. The caller retains and
     // checks actual ownership separately; this never enters a load executor.
     capabilities.ownership = selection::Ownership::Clear;
@@ -290,7 +296,12 @@ impl Prepared {
             .map_err(|e| e.to_string())?;
         let packages =
             PackageUidMap::from_pm().map_err(|e| format!("package inventory unavailable: {e}"))?;
-        let (capabilities, support) = observe_support(&env, &facts, client.as_ref(), &catalog);
+        let (capabilities, support) = observe_support(
+            &env,
+            &facts,
+            client.as_ref(),
+            zygisk_recipient(&env, &catalog),
+        );
         Self::bind_bundle(
             env,
             filesystem_hiding,
@@ -417,10 +428,10 @@ impl Prepared {
         };
         let zygisk_recipient = if backend == NativeBackend::Zygisk {
             let recipient = env
-                .loader
+                .zygisk_installation
                 .as_ref()
-                .ok_or("verified Zygisk loader context unavailable")?
-                .managed_recipient(catalog)
+                .ok_or("Zygisk installation unavailable")?
+                .verified_recipient(catalog)
                 .map_err(|e| e.to_string())?;
             env.zygisk_module = Some(
                 recipient
@@ -698,10 +709,10 @@ mod tests {
         assert!(validate_binding_owned(Some(binding), uid).is_err());
         assert!(restore_environment_owned(env.clone(), Some(&intent), uid).is_err());
         assert!(
-            env.loader
+            env.zygisk_installation
                 .as_ref()
                 .unwrap()
-                .managed_recipient(&Catalog::open(&binding.root).unwrap())
+                .verified_recipient(&Catalog::open(&binding.root).unwrap())
                 .is_err()
         );
     }
@@ -1216,7 +1227,7 @@ mod tests {
             backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
             previous_kernel: None,
             withdrawal: None,
-            loader: None,
+            zygisk_installation: None,
         };
         let mut config = CanonicalConfig::default();
         config.apps.insert(

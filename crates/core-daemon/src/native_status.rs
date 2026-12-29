@@ -494,10 +494,7 @@ mod tests {
                 assert_eq!(snapshot.native_view().filesystem, Paths::Unknown);
             }
         }
-        let measured = snapshot.runtime.native.zygisk_lifecycle.as_ref().unwrap();
-        assert!(!measured.hook_health_measured);
-        assert!(!measured.process_inventory_complete);
-        assert!(measured.processes.is_empty());
+        assert!(snapshot.autonomous_assessment.is_none());
         assert_eq!(snapshot.native_view().filesystem, Paths::Disabled);
         snapshot
             .config

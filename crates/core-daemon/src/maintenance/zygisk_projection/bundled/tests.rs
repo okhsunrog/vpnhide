@@ -396,19 +396,23 @@ fn update_uses_only_incoming_bytes_and_carries_no_old_grant() {
 }
 
 #[test]
-fn expired_exact_grant_allows_only_an_unconfigured_probe() {
+fn expired_exact_grant_is_recognized_without_authorizing_this_boot() {
     let (_root, paths, journal, _) = super::super::install::tests::fixture();
     let target = crate::zygisk::ZygiskTarget::open(&paths.source()).unwrap();
-    let old = journal.zygisk_authority.unwrap();
-    let boot = "22222222-2222-2222-2222-222222222222";
-    assert!(target.probe_authorization(boot, &[]).is_err());
-    assert_eq!(
+    assert!(
         target
-            .probe_authorization(boot, std::slice::from_ref(&old))
-            .unwrap(),
-        None
+            .prior_authority(&crate::journal::Journal::default())
+            .is_err()
     );
-    assert!(target.read_authorized(boot).is_err());
+    assert_eq!(
+        target.prior_authority(&journal).unwrap(),
+        journal.zygisk_authority
+    );
+    assert!(
+        target
+            .read_authorized("22222222-2222-2222-2222-222222222222")
+            .is_err()
+    );
     fs::write(
         paths
             .source()
@@ -416,14 +420,14 @@ fn expired_exact_grant_allows_only_an_unconfigured_probe() {
         "bad",
     )
     .unwrap();
-    assert!(target.probe_authorization(boot, &[old]).is_err());
+    assert!(target.prior_authority(&journal).is_err());
 }
 
 #[test]
 fn withdrawal_preserves_the_same_live_owner_only_until_reboot() {
     use crate::journal::{NativeStartup, NativeStartupResult};
     use crate::native_boot::{NativeBoot, NativeEnv, Selection, selected_outcome};
-    use crate::zygisk_loader::LoaderRegistry;
+    use crate::zygisk::installation::Installation;
     use vpnhide_core_rpc::SelectionMode;
     let (_root, paths, mut journal, _) = super::super::install::tests::fixture();
     let boot = paths.boot().unwrap();
@@ -449,8 +453,8 @@ fn withdrawal_preserves_the_same_live_owner_only_until_reboot() {
             rejection: None,
         }),
     });
-    let registry = LoaderRegistry::default();
-    registry.configure_test_context(module.clone(), boot.clone(), 1);
+    let registry = Installation::default();
+    registry.configure(module.clone(), boot.clone(), 1);
     fs::remove_dir_all(module.join(LIVE)).unwrap();
     registry.retain_withdrawing_owner(&journal);
     assert!(
@@ -472,10 +476,8 @@ fn withdrawal_preserves_the_same_live_owner_only_until_reboot() {
     let retained = registry.target(&module).unwrap();
     retained.require_authorization(&auth).unwrap();
     let catalog = Catalog::open(&module).unwrap();
-    assert!(
-        !registry.available(&catalog, Abi::Arm64, false),
-        "a grant cannot substitute for actual loaded code"
-    );
+    assert!(registry.verified_recipient(&catalog).unwrap().is_none());
+    assert!(!module.join(LIVE).exists());
     let other_boot = "22222222-2222-2222-2222-222222222222";
     let mut changed = retained.read_authorized(&boot).unwrap().unwrap();
     changed.boot_id = other_boot.into();
@@ -484,9 +486,68 @@ fn withdrawal_preserves_the_same_live_owner_only_until_reboot() {
     fs::write(module.join("disable"), "").unwrap();
     assert!(registry.target(&module).is_err());
     fs::remove_file(module.join("disable")).unwrap();
-    registry.configure_test_context(module.clone(), other_boot.into(), 2);
+    registry.configure(module.clone(), other_boot.into(), 2);
     registry.retain_withdrawing_owner(&journal);
     assert!(registry.target(&module).is_err());
+}
+
+#[test]
+fn direct_policy_requires_the_installed_pair_but_no_app_callback() {
+    use crate::zygisk::installation::Installation;
+    use vpnhide_protocol::zygisk_activation::Authorization;
+
+    let (_root, paths) = source();
+    let module = paths.source();
+    let boot = paths.boot().unwrap();
+    let catalog = Catalog::open(&module).unwrap();
+    let installation = Installation::default();
+    installation.configure(module.clone(), boot.clone(), 1);
+    assert!(installation.verified_recipient(&catalog).is_err());
+
+    let mut journal = Journal::default();
+    let enter = prepare(&paths, true).unwrap();
+    begin(&paths, &enter, &mut journal);
+    enter.apply(&mut journal).unwrap();
+    assert!(installation.verified_recipient(&catalog).unwrap().is_none());
+    let target = installation.target(&module).unwrap();
+    assert!(target.prior_authority(&journal).unwrap().is_none());
+    let auth = Authorization {
+        boot_id: boot.clone(),
+        generation: 7,
+        wire: vpnhide_protocol::format_config(false, 0, &[]),
+    };
+    target.publish_authorized(&auth).unwrap();
+    assert_eq!(target.read_authorized(&boot).unwrap().as_ref(), Some(&auth));
+    // A syntactically valid file alone never becomes a writer-owned grant.
+    assert!(target.prior_authority(&journal).is_err());
+    assert!(target.read_authorized("other-boot").is_err());
+
+    for name in names() {
+        let live = module.join(LIVE).join(&name);
+        let good = fs::read(&live).unwrap();
+        let mut bad = good.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        fs::write(&live, &bad).unwrap();
+        assert!(
+            installation.verified_recipient(&catalog).is_err(),
+            "{name} changed"
+        );
+        fs::remove_file(&live).unwrap();
+        assert!(
+            installation.verified_recipient(&catalog).is_err(),
+            "{name} missing"
+        );
+        symlink(module.join("payloads/zygisk").join(&name), &live).unwrap();
+        assert!(
+            installation.verified_recipient(&catalog).is_err(),
+            "{name} redirected"
+        );
+        fs::remove_file(&live).unwrap();
+        fs::write(&live, &good).unwrap();
+        assert!(installation.verified_recipient(&catalog).is_ok());
+    }
+    fs::write(module.join(LIVE).join("extra.so"), b"other").unwrap();
+    assert!(installation.verified_recipient(&catalog).is_err());
 }
 
 #[test]

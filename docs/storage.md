@@ -303,11 +303,12 @@ Runtime owns current policy delivery. `native_boot.json` records the startup
 decision for debugging. Ordinary delivery does not rewrite it. See [Core](core-architecture.md)
 and [module lifecycle](core-module-lifecycle.md).
 
-The main package carries one passive Zygisk pair. Explicit confirmed selection
-can stage a managed recipient. The existing writer handles publication,
-boot binding, withdrawal and combined update. Current boot authorization is
-distinct from delivery of user policy and observed behavior. Revocation does
-not prove running code has exited. Keep legacy readers scoped to migration.
+The main package carries one passive Zygisk pair. An explicit choice publishes
+the pair in the Core module. The writer checks the installed libraries and
+owns boot binding, publication, withdrawal and updates. New app processes read
+the authorization file locally. The self-test measures behavior separately.
+Revocation cannot unload running code. The separate managed recipient remains
+scoped to earlier installations.
 
 ### 4.1 Workspace layout
 

@@ -67,10 +67,6 @@ pub struct DiagnosticFingerprint {
     pub runtime_sha256: String,
     /// Build + Connectivity APEX identity. Missing evidence disables reuse.
     pub platform_sha256: Option<String>,
-    /// Live non-worker process identities and the generations actually read.
-    /// Unknown is distinct from an observed empty process set.
-    pub loaded_generations_sha256: Option<String>,
-    pub loaded_generations_complete: bool,
 }
 impl DiagnosticFingerprint {
     pub fn reusable(&self) -> bool {
@@ -78,12 +74,7 @@ impl DiagnosticFingerprint {
             && self.core_epoch != 0
             && digest(&self.policy_sha256)
             && digest(&self.runtime_sha256)
-            && self.loaded_generations_complete
             && self.platform_sha256.as_deref().is_some_and(digest)
-            && self
-                .loaded_generations_sha256
-                .as_deref()
-                .is_some_and(digest)
     }
 }
 fn digest(s: &str) -> bool {
@@ -384,8 +375,6 @@ mod tests {
                 policy_sha256: "a".repeat(64),
                 runtime_sha256: "b".repeat(64),
                 platform_sha256: None,
-                loaded_generations_sha256: None,
-                loaded_generations_complete: false,
             },
             plan: crate::assessment::tests::kernel_plan(true),
             outcome: DiagnosticOutcome::Running,

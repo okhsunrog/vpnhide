@@ -22,8 +22,10 @@ Versions here identify the baseline, not a compatibility rule for future release
 
 The current [Core state](docs/rfcs/0006-core-state.md) cutover is closed.
 Keep reading journal schemas 1–23. Reopen state work for concrete failures.
-RPC53 carries typed Android network and callback observations. Install APK and
-Core together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
+The [direct Zygisk policy experiment](docs/rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment)
+keeps the one-module layout. RPC54 removes per-process loader receipts and
+their diagnostic fingerprint fields. Install the experimental APK and Core
+together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
 Earlier experimental pairs with the same RPC number could still be incompatible. Follow the
 [development policy](docs/development.md#rpc-during-local-development)
 before separate distribution.

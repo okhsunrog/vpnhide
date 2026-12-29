@@ -15,5 +15,6 @@ mod framework_fixture;
 mod environment;
 mod framework_run;
 mod ports_fixture;
+mod process;
 
 use crate::boot_time;

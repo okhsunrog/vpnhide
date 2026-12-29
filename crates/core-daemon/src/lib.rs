@@ -37,7 +37,6 @@ mod runtime;
 pub mod server;
 pub mod service;
 pub mod zygisk;
-pub mod zygisk_loader;
 
 pub use listener::{ServerHandle, listen};
 pub use publisher::Publisher;

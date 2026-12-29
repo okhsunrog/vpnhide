@@ -49,16 +49,14 @@ Independent module inventory still checks the standalone `vpnhide_zygisk`
 directory, including the last scan before dispatch. A late independent
 installation must still prevent conflicting activation.
 
-After a worker restart in the same boot, a pending entry skips the loader
-probe while the current kernel still owns Native. For a pending exit, the
-provider can still hold the library. Core checks the recorded owner and
-current grant, then requires fresh process and image evidence. An expired
-grant cannot enable the new boot.
+After a Core restart in the same boot, a pending entry leaves the current
+kernel in charge of Native. During a pending exit, the provider can still
+hold the library. Core retains that boot's policy only for the recorded
+directory and grant. An expired grant cannot enable the new boot.
 
 For the earlier separate runtime, publishing the temporary empty Zygisk policy does not establish that an
 Android worker started. If startup failed at that point, an explicit Repair
-rechecks the current boot, source, recipient and authorization, then requests
-a fresh worker observation before selection. A newer user policy, a changed
+rechecks the current boot, source, recipient and authorization. A newer user policy, a changed
 backend choice or an existing selection excludes this retry. Only uncertain
 writes use the durable bootstrap settlement path.
 
@@ -141,8 +139,8 @@ filesystem evidence fixtures, not certification of a provider's scan/boot lifecy
 
 A journal17 work/dispatch component now enforces persistence before manager spawn,
 retains uncertain outcomes without redispatch and provides read-only boot/code
-observations. Production boot now binds the exact confirmed active generation
-to the loader before probing/selection, with source/recipient directory leases and
+observations. Boot binds the confirmed installation to the policy recipient
+before selection, with source/recipient directory leases and
 exact retained authority readback. Unknown residue records a possible-exposure
 fence, and new kernel loads recheck residue around durable admission. This is
 read-only code/namespace evidence, not authorization or backend readiness.
@@ -151,14 +149,13 @@ descriptor and both library identities separately from the Core catalog (journal
 A bounded opaque authorization file is not grant evidence during code validation;
 boot qualification still needs an exact retained grant.
 The informed public chooser now submits to the existing writer. It never
-performs publication itself. Boot now separately publishes a journal19 empty-worker
+performs publication itself. Boot separately publishes a journal19 empty
 authority for confirmed retained code, with no replay after uncertainty and no
-user-policy application claim. New managed recipients
-require current-boot journaled authority and exact consumed generation/policy proof;
-a qualified worker response to an empty bootstrap proves code consumption only,
-never hooks or behavioral coverage.
+user-policy application claim. The earlier managed recipient requires
+current-boot authority with exact readback. The ordinary self-test checks
+the behavior of a new process after the actual policy is published.
 The managed writer connects explicit publication, boot-bound withdrawal and
 authenticated Core/companion update. Current-boot code/grant stays in place;
 new kernel admission needs fresh new-boot tombstone/no-grant proof. Source-only
-updates after withdrawal preserve that inert tombstone. Explicit Repair can settle current-boot bootstrap Unknown from exact source/grant readback and an independent fresh worker; historical Unknown and exposure remain. Later non-Zygisk choices and warned reentry after withdrawal retain separate receipts and prior-cycle history. Explicit withdrawal may settle an absent or exact older bootstrap grant without reauthorization; other holds, Unknown and exposure remain. Explicit warned legacy adoption and bounded old-Core install continuity are connected; same-family reauthorization without an exact current grant remains held. The secondary32 launcher/system-server hook is deferred by the maintainer outside current delivery and is absent from this checkout; unproven legacy Zygisk replacement remains refused.
+updates after withdrawal preserve that inert tombstone. Explicit Repair can settle current-boot bootstrap Unknown from exact source and grant readback. Historical Unknown and exposure remain. Later non-Zygisk choices and warned reentry after withdrawal retain separate receipts and prior-cycle history. Explicit withdrawal may settle an absent or exact older bootstrap grant without reauthorization; other holds, Unknown and exposure remain. Explicit warned legacy adoption and bounded old-Core install continuity are connected; same-family reauthorization without an exact current grant remains held. The secondary32 launcher/system-server hook is deferred by the maintainer outside current delivery and is absent from this checkout; unproven legacy Zygisk replacement remains refused.
 See [the writer contract](core-architecture.md#managed-lifecycle-writer).

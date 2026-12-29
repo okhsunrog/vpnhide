@@ -98,7 +98,7 @@ impl LiveLease {
 /// The core's owned state: the published-state store plus the authoritative config.
 pub struct CoreState {
     pub publisher: Publisher,
-    loader: Arc<crate::zygisk_loader::LoaderRegistry>,
+    zygisk_installation: Arc<crate::zygisk::installation::Installation>,
     diagnostics: Arc<crate::autonomous::coordinator::Coordinator>,
     engine: crate::command_engine::CommandEngine,
     shutting_down: std::sync::atomic::AtomicBool,
@@ -614,7 +614,7 @@ impl CoreState {
         let Some(expected) = authority.reference() else {
             return;
         };
-        let Some(observed) = self.loader.lifecycle(&authority, self.publisher.epoch()) else {
+        let Some(observed) = crate::zygisk::publication(&authority, self.publisher.epoch()) else {
             return;
         };
         let source = self.engine.store.lock().expect("config mutex");
@@ -1186,7 +1186,7 @@ impl CoreState {
     pub fn new(publisher: Publisher) -> Arc<Self> {
         Arc::new(CoreState {
             publisher,
-            loader: Arc::new(crate::zygisk_loader::LoaderRegistry::default()),
+            zygisk_installation: Arc::new(crate::zygisk::installation::Installation::default()),
             diagnostics: Arc::new(crate::autonomous::coordinator::Coordinator::default()),
             engine: Default::default(),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
@@ -1346,7 +1346,7 @@ impl CoreState {
 
         let state = Arc::new(CoreState {
             publisher,
-            loader: Arc::new(crate::zygisk_loader::LoaderRegistry::default()),
+            zygisk_installation: Arc::new(crate::zygisk::installation::Installation::default()),
             diagnostics: Arc::new(crate::autonomous::coordinator::Coordinator::default()),
             engine: crate::command_engine::CommandEngine::with_store(ConfigStore {
                 config: config.clone(),
@@ -1386,38 +1386,6 @@ impl CoreState {
     }
 
     /// True when a control node is configured (native management enabled).
-    pub fn loader(&self) -> &Arc<crate::zygisk_loader::LoaderRegistry> {
-        &self.loader
-    }
-
-    pub(crate) fn probe_native_loader(
-        &self,
-        env: &crate::native_boot::NativeEnv,
-    ) -> Result<(), String> {
-        let boot = crate::native_boot::read_boot_id(&env.boot_id_path);
-        let grants = {
-            let store = self.engine.store.lock().expect("config mutex");
-            let journal = &store.journal;
-            // A worker restart is not a provider restart. Waiting for a library
-            // published for the next boot delays the current kernel by 30 s.
-            if crate::maintenance::zygisk_projection::bundled::pending_entry(journal, &boot) {
-                return Ok(());
-            }
-            self.loader.retain_withdrawing_owner(journal);
-            if journal.has_unknown() {
-                Vec::new()
-            } else {
-                journal
-                    .zygisk_authority
-                    .iter()
-                    .chain(journal.prior_zygisk_authority.iter())
-                    .cloned()
-                    .collect()
-            }
-        };
-        self.loader.probe_worker(true, &grants)
-    }
-
     pub fn native_enabled(&self) -> bool {
         self.kmod_ctl_path.is_some()
     }
@@ -1506,7 +1474,16 @@ impl CoreState {
     /// Publish a no-effect startup wait while PackageManager is unavailable.
     /// This is not an uncertain operation and consumes no load attempt budget.
     pub fn defer_native_boot(&self, mut env: crate::native_boot::NativeEnv, epoch: u64) {
-        env.loader = Some(self.loader.clone());
+        if let Some(modules) = env.modules.as_ref()
+            && env.has_bundled_payloads()
+        {
+            self.zygisk_installation.configure(
+                modules.join("vpnhide_core"),
+                crate::native_boot::read_boot_id(&env.boot_id_path),
+                epoch,
+            );
+        }
+        env.zygisk_installation = Some(self.zygisk_installation.clone());
         self.epoch.store(epoch, Ordering::SeqCst);
         self.install_native_boot(crate::native_boot::NativeBoot::blocked(
             env,
@@ -1518,7 +1495,7 @@ impl CoreState {
     /// Serialize initial activation on the command writer and journal intent before
     /// effects. Restore completed decisions; never replay interrupted startup.
     pub fn start_native_boot(&self, mut env: crate::native_boot::NativeEnv, epoch: u64) {
-        env.loader = Some(self.loader.clone());
+        env.zygisk_installation = Some(self.zygisk_installation.clone());
         let fallback_env = env.clone();
         if let Err(error) =
             self.call_writer(move |state| state.start_native_boot_direct(env, epoch))
@@ -1576,6 +1553,8 @@ impl CoreState {
             );
             return;
         }
+        self.zygisk_installation
+            .retain_withdrawing_owner(&store.journal);
         env.previous_kernel = store.journal.previous_kernel(&boot_id);
         if let Some(record) = &store.journal.backend_choice
             && record.requested_in_boot != boot_id

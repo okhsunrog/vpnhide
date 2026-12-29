@@ -1800,7 +1800,6 @@ dependencies = [
  "vpnhide_core_client",
  "vpnhide_core_rpc",
  "vpnhide_diagnostic_model",
- "vpnhide_loader_ipc",
  "vpnhide_maintenance_model",
  "vpnhide_migration_policy",
  "vpnhide_native_policy",
@@ -1848,17 +1847,6 @@ dependencies = [
  "serde",
  "serde_json",
  "vpnhide_native_policy",
-]
-
-[[package]]
-name = "vpnhide_loader_ipc"
-version = "0.1.0"
-dependencies = [
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
 ]
 
 [[package]]
@@ -1945,10 +1933,8 @@ dependencies = [
  "cmake",
  "libc",
  "log",
- "sha2",
  "tempfile",
  "vpnhide_build_contract",
- "vpnhide_loader_ipc",
  "vpnhide_protocol",
  "zygisk-api",
 ]

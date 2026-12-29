@@ -1,14 +1,13 @@
 //! Fixed Android service adapter. Only the dedicated worker is stopped; the UI
 //! package is never force-stopped and an arbitrary PID is never signalled.
 use super::boot_time::{BootDeadline, BootInstant};
+use super::process::{self, WORKER_PROCESS};
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Duration;
-use vpnhide_loader_ipc::{WORKER_PROCESS, image};
 
-static OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(crate) const START_BUDGET: Duration = Duration::from_secs(30);
 const STOP_BUDGET: Duration = Duration::from_secs(2);
 
@@ -17,47 +16,7 @@ pub(crate) fn boot_completed() -> bool {
         || vpnhide_activator::sys::property("sys.boot_completed").as_deref() == Some("1")
 }
 
-pub(crate) fn lease() -> io::Result<std::sync::MutexGuard<'static, ()>> {
-    OWNER.try_lock().map_err(|error| match error {
-        std::sync::TryLockError::WouldBlock => io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "dedicated Android worker is owned by another run",
-        ),
-        std::sync::TryLockError::Poisoned(_) => {
-            io::Error::other("dedicated Android worker owner poisoned")
-        }
-    })
-}
-
-/// Boot probing waits for an existing autonomous run rather than converting
-/// ordinary worker contention into unavailable backend evidence. Off-writer only.
-pub(crate) fn lease_before(
-    deadline: BootDeadline,
-) -> Result<std::sync::MutexGuard<'static, ()>, String> {
-    lease_from_before(&OWNER, deadline)
-}
-
-fn lease_from_before(
-    owner: &std::sync::Mutex<()>,
-    deadline: BootDeadline,
-) -> Result<std::sync::MutexGuard<'_, ()>, String> {
-    loop {
-        if deadline.expired(BootInstant::now().map_err(|e| e.to_string())?) {
-            return Err("dedicated Android worker lease deadline expired".into());
-        }
-        match owner.try_lock() {
-            Ok(guard) => return Ok(guard),
-            Err(std::sync::TryLockError::Poisoned(_)) => {
-                return Err("dedicated Android worker owner poisoned".into());
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
-                std::thread::sleep(Duration::from_millis(25))
-            }
-        }
-    }
-}
-
-const COMPONENT: &str = "dev.okhsunrog.vpnhide/.diagnostics.LoaderProbeService";
+const COMPONENT: &str = "dev.okhsunrog.vpnhide/.diagnostics.DiagnosticWorkerService";
 
 fn run(args: &[&str], budget: Duration) -> io::Result<()> {
     let mut command = std::process::Command::new("/system/bin/cmd");
@@ -108,7 +67,7 @@ fn existing(app_dir: &Path) -> io::Result<bool> {
         if metadata.uid() != uid {
             continue;
         }
-        let name = match image::bounded_text(&path.join("cmdline"), 512) {
+        let name = match process::bounded_text(&path.join("cmdline"), 512) {
             Ok(s) => s,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),
@@ -191,7 +150,6 @@ fn launch_when_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
     #[test]
     fn no_early_exemption_and_no_service_dispatch_when_the_exemption_fails() {
@@ -245,52 +203,5 @@ mod tests {
             }
             assert_eq!(calls.take(), expected);
         }
-    }
-
-    #[test]
-    fn waiting_worker_lease_observes_release_without_busy_and_never_grants_after_deadline() {
-        let owner = Mutex::new(());
-        let held = owner.lock().unwrap();
-        assert!(
-            lease_from_before(&owner, BootDeadline::from_now(Duration::ZERO).unwrap()).is_err()
-        );
-        std::thread::scope(|scope| {
-            let (ready, received) = std::sync::mpsc::channel();
-            let owner = &owner;
-            let waiter = scope.spawn(move || {
-                ready.send(()).unwrap();
-                lease_from_before(
-                    owner,
-                    BootDeadline::from_now(Duration::from_secs(2)).unwrap(),
-                )
-                .is_ok()
-            });
-            received.recv().unwrap();
-            drop(held);
-            assert!(waiter.join().unwrap());
-        });
-        assert!(
-            lease_from_before(&owner, BootDeadline::from_now(Duration::ZERO).unwrap()).is_err()
-        );
-    }
-    #[test]
-    fn poisoned_worker_owner_is_an_error_instead_of_waiting_or_stealing() {
-        let owner = Mutex::new(());
-        std::thread::scope(|scope| {
-            let _ = scope
-                .spawn(|| {
-                    let _held = owner.lock().unwrap();
-                    panic!("poison fixture");
-                })
-                .join();
-        });
-        assert!(
-            lease_from_before(
-                &owner,
-                BootDeadline::from_now(Duration::from_secs(1)).unwrap()
-            )
-            .unwrap_err()
-            .contains("poisoned")
-        );
     }
 }

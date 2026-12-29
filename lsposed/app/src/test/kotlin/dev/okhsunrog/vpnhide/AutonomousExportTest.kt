@@ -35,7 +35,7 @@ class AutonomousExportTest {
                 .getValue("phase")
                 .jsonPrimitive.content,
         )
-        assertFalse(state.autonomousDiagnostics!!.run!!.loadedGenerationsComplete)
+        assertFalse("loadedGenerationsComplete" in autonomous.getValue("run").jsonObject)
     }
 
     @Test

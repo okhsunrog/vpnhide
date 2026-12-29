@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use super::process::{self, ProcessIdentity};
 use sha2::{Digest, Sha256};
 #[cfg(test)]
 use vpnhide_core_rpc::ObservedOwner;
 use vpnhide_diagnostic_model::*;
-use vpnhide_loader_ipc::image::{self, ProcessIdentity};
 use vpnhide_migration_policy::{APP_PACKAGE, has_self_target};
 
 use super::framework_run::FrameworkRun;
@@ -25,7 +25,7 @@ use vpnhide_diagnostic_model::framework::{FrameworkWorkerRequest, FrameworkWorke
 
 mod native_worker;
 
-const WORKER: &str = vpnhide_loader_ipc::WORKER_PROCESS;
+const WORKER: &str = super::process::WORKER_PROCESS;
 const NATIVE_BUDGET: Duration = Duration::from_secs(10);
 const FRAMEWORK_BUDGET: Duration =
     Duration::from_millis(vpnhide_diagnostic_model::framework::FRAMEWORK_LEASE_MS);
@@ -66,6 +66,9 @@ struct Inner {
     next: u64,
     active: Option<Active>,
     last: Option<DiagnosticRun>,
+    // A provider restart can replace Zygote without rebooting Android. Track
+    // only the parent already authenticated at worker join, never other apps.
+    last_zygote: Option<ProcessIdentity>,
     cancelled: bool,
     last_completed: Option<DiagnosticRun>,
     attempts: u8,
@@ -77,6 +80,12 @@ struct Inner {
 }
 
 impl Inner {
+    fn zygote_changed(&self, proc_root: &Path) -> bool {
+        self.last_zygote.is_some_and(|parent| {
+            process::process_identity(proc_root, parent.pid).ok() != Some(parent)
+        })
+    }
+
     fn native_cleanup_can_be_rechecked(&self, confirmed: Option<bool>) -> bool {
         !self.unidentified_cleanup
             && match confirmed {
@@ -119,7 +128,7 @@ fn hash(bytes: impl AsRef<[u8]>) -> String {
 fn platform_identity() -> Option<String> {
     // APEX updates change the mounted manifest even if Android build fingerprint
     // is unchanged. Missing/unreadable platform evidence never supports proof reuse.
-    let mut material = image::bounded_text(Path::new("/system/build.prop"), 128 * 1024)
+    let mut material = process::bounded_text(Path::new("/system/build.prop"), 128 * 1024)
         .ok()?
         .into_bytes();
     let apex = fs::File::open("/apex/com.android.tethering/apex_manifest.pb").ok()?;
@@ -234,7 +243,7 @@ fn fingerprint(
     snapshot: &vpnhide_core_rpc::StateSnapshot,
 ) -> DiagnosticFingerprint {
     let (policy_sha256, runtime_sha256) = context_digests(snapshot);
-    let boot_id = image::bounded_text(Path::new(crate::native_boot::BOOT_ID_PATH), 128)
+    let boot_id = process::bounded_text(Path::new(crate::native_boot::BOOT_ID_PATH), 128)
         .unwrap_or_default()
         .trim()
         .to_owned();
@@ -244,10 +253,6 @@ fn fingerprint(
         policy_sha256,
         runtime_sha256,
         platform_sha256: platform_identity(),
-        // The registry is proof of generations actually consumed by live processes.
-        // Absence of the loader is not an observed complete process inventory.
-        loaded_generations_sha256: state.loader().generation_fingerprint(),
-        loaded_generations_complete: false,
     }
 }
 fn plan(snapshot: &vpnhide_core_rpc::StateSnapshot) -> DiagnosticPlan {
@@ -309,15 +314,15 @@ fn worker_identity(
     }
     let child = root.join(peer.pid.to_string());
     if fs::metadata(&child).map(|m| m.uid()).ok() != Some(peer.uid)
-        || !image::bounded_text(&child.join("cmdline"), 512)
+        || !process::bounded_text(&child.join("cmdline"), 512)
             .is_ok_and(|v| v.split('\0').next() == Some(WORKER))
     {
         return Err(DiagnosticError::WrongProcess);
     }
     let process =
-        image::process_identity(root, peer.pid).map_err(|_| DiagnosticError::WrongProcess)?;
-    let zygote = crate::zygisk_loader::parent_zygote(root, process)
-        .map_err(|_| DiagnosticError::WrongProcess)?;
+        process::process_identity(root, peer.pid).map_err(|_| DiagnosticError::WrongProcess)?;
+    let zygote =
+        process::parent_zygote(root, process).map_err(|_| DiagnosticError::WrongProcess)?;
     Ok(WorkerIdentity {
         process,
         uid: peer.uid,
@@ -484,6 +489,12 @@ impl Coordinator {
             .as_ref()
             .filter(|published| published.stale)
             .map(|published| published.session);
+        if inner.active.is_none()
+            && inner.zygote_changed(Path::new("/proc"))
+            && let Some(last) = inner.last.as_mut()
+        {
+            last.stale = true;
+        }
         if let Some(last) = inner.last.as_ref() {
             if inner.active.is_some() {
                 return if last.fingerprint == fingerprint {
@@ -500,7 +511,7 @@ impl Coordinator {
                 && inner.retry_at.is_none_or(|deadline| !deadline.expired(now))
             {
                 // Retain a bounded partial/infrastructure receipt even without
-                // complete generation evidence. Cache eligibility is distinct from
+                // a complete platform fingerprint. Cache eligibility differs from
                 // actual condition changes; neither turns a partial run into PASS.
                 return Ok(last.clone());
             }
@@ -556,6 +567,7 @@ impl Coordinator {
             framework: None,
             ports: None,
         });
+        inner.last_zygote = None;
         inner.last = Some(run.clone());
         state
             .publisher
@@ -587,17 +599,7 @@ impl Coordinator {
     fn execute(&self, state: Arc<CoreState>, session: u64) {
         let debug = state.snapshot().config.is_some_and(|config| config.debug);
         trace(debug, session, "run_start");
-        // Keep the physical worker lease through BOTH fixture cleanup paths.
-        let worker_lease = super::android_worker::lease();
-        let result = match &worker_lease {
-            Ok(_) => self.measure(&state, session),
-            Err(detail) => Err(Box::new(MeasurementFailure {
-                transient: transient_worker_error(detail),
-                evidence: NativeEvidence::default(),
-                failure: diagnostic_io_failure(DiagnosticStage::WorkerStart, detail),
-                cleanup_confirmed: Some(true),
-            })),
-        };
+        let result = self.measure(&state, session);
         let (framework, ports) = self
             .inner
             .lock()
@@ -621,7 +623,9 @@ impl Coordinator {
         if inner.active.as_ref().is_none_or(|a| a.session != session) {
             return;
         }
-        inner.active = None;
+        let active = inner.active.take().expect("checked session");
+        inner.last_zygote = active.worker.map(|worker| worker.zygote);
+        let zygote_changed = inner.zygote_changed(Path::new("/proc"));
         // Reserving a retry is not admission. request() still rechecks every
         // pending interface, route and receipt before it can spend the attempt.
         let cleanup_recoverable =
@@ -658,9 +662,9 @@ impl Coordinator {
         if let Some(ports) = ports {
             run.record_ports(ports);
         }
-        // Do not reattribute a run if policy, loaded images or platform changed.
+        // Do not reattribute a run if policy, runtime or platform changed.
         // Retain its evidence as stale rather than rewriting its fingerprint.
-        if run.fingerprint != current || run.plan != plan(&state.snapshot()) {
+        if zygote_changed || run.fingerprint != current || run.plan != plan(&state.snapshot()) {
             run.stale = true;
         }
         let run = publish_completion(&state, run.clone());
@@ -2276,7 +2280,24 @@ mod tests {
     }
 
     #[test]
-    fn live_process_consumption_churn_does_not_restart_the_heavy_suite() {
+    fn cached_worker_parent_rejects_exit_and_pid_reuse() {
+        let root = tempfile::tempdir().unwrap();
+        let mut inner = Inner::default();
+        assert!(!inner.zygote_changed(root.path()));
+        let dir = root.path().join("123");
+        fs::create_dir(&dir).unwrap();
+        let stat = |ticks| format!("123 (zygote64) S {}{ticks}", "0 ".repeat(18));
+        fs::write(dir.join("stat"), stat(10)).unwrap();
+        inner.last_zygote = Some(process::process_identity(root.path(), 123).unwrap());
+        assert!(!inner.zygote_changed(root.path()));
+        fs::write(dir.join("stat"), stat(11)).unwrap();
+        assert!(inner.zygote_changed(root.path()));
+        fs::remove_file(dir.join("stat")).unwrap();
+        assert!(inner.zygote_changed(root.path()));
+    }
+
+    #[test]
+    fn policy_readback_timestamp_does_not_restart_the_heavy_suite() {
         let state = state();
         let snapshot = state.snapshot();
         let before = context_digests(&snapshot);
@@ -2299,17 +2320,7 @@ mod tests {
                 .zygisk_lifecycle
                 .as_mut()
                 .unwrap()
-                .processes
-                .push(vpnhide_core_rpc::ZygiskProcessConsumption {
-                    pid: 5,
-                    start_ticks: 50,
-                    uid: 10123,
-                    process: "game".into(),
-                    abi: "arm64".into(),
-                    generation: Some(7),
-                    policy_sha256: Some("b".repeat(64)),
-                    consumption: vpnhide_core_rpc::ZygiskConsumption::Stale,
-                })
+                .observed_at_boot_ms = Some(400);
         });
         assert_eq!(context_digests(&state.snapshot()), before);
     }

@@ -56,9 +56,9 @@ again.
 ### Everything is set, but the VPN is still detected
 
 Open [Diagnostics](vpnhide://diagnostics) to read Core's retained evidence.
-Use **Retry** to request a new run. Check the measured scope, missing proof and
-loaded generations: a fresh worker does not prove that an already-running app
-has received new hooks. The app may also refuse because of server-side checks,
+Use **Retry** to request a new run. Check which tests ran and which were
+inconclusive. The self-test uses a new process. If you use Zygisk, force-stop
+and reopen the affected app to pick up new settings. It may also refuse because of server-side checks,
 an uncovered package scan or a cached result.
 
 If an app still won't cooperate, work through this in order:

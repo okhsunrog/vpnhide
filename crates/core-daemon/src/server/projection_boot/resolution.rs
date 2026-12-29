@@ -91,7 +91,7 @@ pub(crate) fn inspect_owned(
     Ok(work.clone())
 }
 
-pub(super) fn needs_worker(
+pub(super) fn needs_readback(
     journal: &Journal,
     selected: Option<vpnhide_core_rpc::NativeBackend>,
 ) -> bool {
@@ -101,8 +101,8 @@ pub(super) fn needs_worker(
     if work.outcome == PhaseOutcome::Unknown {
         return true;
     }
-    // A confirmed empty grant proves publication only. If the first worker
-    // never started, Repair needs a fresh observation before selecting Zygisk.
+    // A confirmed bootstrap can precede an interrupted selection. Recheck
+    // the original receipt before Repair adopts this recipient.
     work.outcome == PhaseOutcome::Confirmed
         && selected.is_none()
         && !journal.has_unknown()
@@ -131,7 +131,7 @@ impl crate::server::CoreState {
             let store = self.engine.store.lock().expect("config mutex");
             let snapshot = self.snapshot();
             if store.journal.get(op).is_some()
-                || !needs_worker(&store.journal, snapshot.runtime.native.selected())
+                || !needs_readback(&store.journal, snapshot.runtime.native.selected())
             {
                 return Ok(());
             }
@@ -177,11 +177,7 @@ impl crate::server::CoreState {
             std::fs::File::open("/proc/self/exe").map_err(|_| SubmitError::Unavailable)?;
         inspect_owned(&journal, &env, &running, 0)
             .map_err(|reason| SubmitError::Rejected { reason })?;
-        // A real fresh Android specialization is required by ordinary selection.
-        // The probe is off-writer and never publishes or revokes authorization.
-        self.loader
-            .probe_worker(false, &[])
-            .map_err(|reason| SubmitError::Rejected { reason })
+        Ok(())
     }
 }
 

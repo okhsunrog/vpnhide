@@ -24,12 +24,11 @@ before connecting it to ActivityManager and BatteryStats. Waiting only for the
 Binder service can therefore leave an incomplete temporary exemption when
 [the first battery event fails](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/DeviceIdleController.java#3293).
 The [launcher](../crates/core-daemon/src/autonomous/android_worker.rs)
-checks readiness before issuing any command. For an authorized Zygisk
-recipient the off-writer boot thread waits for the same system property
-before taking the worker lease. The temporary exemption request, service
+checks readiness before issuing any command. Only the self-test starts
+the Android worker. The temporary exemption request, service
 dispatch and worker readiness share the remaining 30-second startup budget.
 The temporary exemption itself stays at five seconds. Kernel backend startup
-needs no Android worker. Opening the APK and changing its split-tunnel
+and Zygisk policy delivery need no Android worker. Opening the APK and changing its split-tunnel
 membership do not trigger the run.
 
 [Coverage](../crates/diagnostic-model/src/coverage.rs) derives expected readers
@@ -125,7 +124,7 @@ See [kernel comparison](archive/2026-11-29-native-twin-qualification.md),
 
 ### Android network observations
 
-RPC53 carries typed event fields, the result of the by-type network lookup
+RPC54 retains the typed event fields, the result of the by-type network lookup
 and the presence of VPN transport information. Install the corresponding APK
 and Core together. Framework fixture version 7 requires the Java module to be
 reloaded at boot after changing the fixture source.
@@ -187,9 +186,9 @@ every rule for every installed app.
 
 The ordinary `:diagnostics` service uses the package ABI. A 64-bit run cannot
 confirm a 32-bit process. The [launcher study](archive/2026-11-03-diagnostic-worker-abi-launch.md)
-is historical. On mixed devices the current Zygisk loader may require both
-ABIs before selection. See [0007](rfcs/0007-native-lifecycle.md#abi-and-compatibility)
-for the proposed separation of admission and proof.
+is historical. On mixed devices Core checks both installed libraries. The
+ordinary run only measures its own ABI. See
+[0007](rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment).
 
 ## Read models and captures
 
@@ -200,6 +199,9 @@ evidence on epoch or context changes. The settings that affect the self-test
 are VPN Hide's own target and the optional interface path checks. Changing
 other apps, automatic package lists or logging alone retains the result.
 Delivery errors, backend changes and changes to the test plan still matter.
+The coordinator retains the verified parent of the last Android worker.
+A different Zygote process invalidates that sample even in the same boot.
+Starting unrelated apps does not change the result.
 The monitor rechecks eligibility
 about every five seconds, **not** a full suite every five seconds. There are up
 to two delayed retries for eligible transient failures. A late cleanup

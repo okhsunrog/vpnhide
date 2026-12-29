@@ -335,7 +335,7 @@ fn env(root: &Path) -> NativeEnv {
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
         previous_kernel: None,
         withdrawal: None,
-        loader: None,
+        zygisk_installation: None,
     }
 }
 
@@ -766,7 +766,7 @@ fn restored_kpm_auth_loss_preserves_credential_recovery_without_selection() {
         backend_choice: vpnhide_core_rpc::BackendChoice::Auto,
         previous_kernel: None,
         withdrawal: None,
-        loader: None,
+        zygisk_installation: None,
     };
     let boot = NativeBoot::blocked(env, 1, "fixture".into()).reconcile_restored_facts(
         2,

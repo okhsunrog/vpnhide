@@ -450,9 +450,7 @@ enum_map!(
     CoreReuseBlocker,
     ReuseBlocker,
     ConditionsChanged,
-    LoadedGenerationsIncomplete,
     PlatformUnknown,
-    LoadedGenerationsUnknown,
     InvalidFingerprint,
     UnsupportedPlan
 );
@@ -672,8 +670,6 @@ pub struct CoreDiagnosticRun {
     pub policy_sha256: String,
     pub runtime_sha256: String,
     pub platform_sha256: Option<String>,
-    pub loaded_generations_sha256: Option<String>,
-    pub loaded_generations_complete: bool,
     pub contract: u32,
     pub required: Vec<CoreRequiredCheck>,
     pub outcome: CoreDiagnosticOutcome,
@@ -712,8 +708,6 @@ impl From<model::DiagnosticRun> for CoreDiagnosticRun {
             policy_sha256: v.fingerprint.policy_sha256,
             runtime_sha256: v.fingerprint.runtime_sha256,
             platform_sha256: v.fingerprint.platform_sha256,
-            loaded_generations_sha256: v.fingerprint.loaded_generations_sha256,
-            loaded_generations_complete: v.fingerprint.loaded_generations_complete,
             contract: v.plan.contract,
             required: v.plan.required.into_iter().map(Into::into).collect(),
             outcome,

@@ -1,3 +1,5 @@
+> **29 December 2026 · experiment.** [0007](0007-native-lifecycle.md#direct-zygisk-policy-experiment) separates installed Zygisk verification from the post-publication self-test on the experimental branch.
+>
 > **15 December 2026 · scope amendment.** Use [0007](0007-native-lifecycle.md) for Builtin precedence, KPM in Auto, bounded fallback, Zygisk consent and migration. [0006](0006-core-state.md) revises ordinary operation history and [0009](0009-release-and-compatibility.md) covers releases. Retain the technical safeguards until replacements are verified.
 > See the [decision index](README.md) for current scope. Historical authorizations below do not grant new permissions.
 

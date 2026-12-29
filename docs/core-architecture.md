@@ -195,8 +195,9 @@ For Zygisk, a successful current delivery and a matching readback of its
 authorization establish setup for new processes. The filesystem setting then
 reflects the published policy. A missing, stale or different publication
 cannot establish readiness. App restart advice survives independently of
-setup. A sample of running processes can help diagnose an individual issue,
-without blocking setup or overriding a self-test result.
+setup. In the [direct policy experiment](rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment),
+Core keeps no inventory of other app processes. The Android worker reports
+its own measurements over the existing self-test RPC after publication.
 
 The read model distinguishes unconfirmed explicit Zygisk startup from an
 unreadable KPM inventory blocking selection. It uses the current boot's

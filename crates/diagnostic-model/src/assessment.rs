@@ -26,9 +26,7 @@ pub enum AssessmentPhase {
 #[serde(rename_all = "snake_case")]
 pub enum ReuseBlocker {
     ConditionsChanged,
-    LoadedGenerationsIncomplete,
     PlatformUnknown,
-    LoadedGenerationsUnknown,
     InvalidFingerprint,
     UnsupportedPlan,
 }
@@ -231,14 +229,8 @@ impl DiagnosticRun {
         if self.stale {
             reuse_blockers.push(ReuseBlocker::ConditionsChanged);
         }
-        if !self.fingerprint.loaded_generations_complete {
-            reuse_blockers.push(ReuseBlocker::LoadedGenerationsIncomplete);
-        }
         if self.fingerprint.platform_sha256.is_none() {
             reuse_blockers.push(ReuseBlocker::PlatformUnknown);
-        }
-        if self.fingerprint.loaded_generations_sha256.is_none() {
-            reuse_blockers.push(ReuseBlocker::LoadedGenerationsUnknown);
         }
         // Fill only missing applicability reasons; this never turns incomplete
         // execution into success even when a fingerprint becomes reusable.
@@ -998,8 +990,6 @@ pub(crate) mod tests {
                 policy_sha256: "a".repeat(64),
                 runtime_sha256: "b".repeat(64),
                 platform_sha256: None,
-                loaded_generations_sha256: None,
-                loaded_generations_complete: false,
             },
             plan: kernel_plan(false),
             stale: false,
@@ -1353,10 +1343,7 @@ pub(crate) mod tests {
                     ))
         );
         assert!(a.unverified_ids().contains(&RequiredCheck::Getifaddrs));
-        assert!(
-            a.reuse_blockers
-                .contains(&ReuseBlocker::LoadedGenerationsIncomplete)
-        );
+        assert!(a.reuse_blockers.contains(&ReuseBlocker::PlatformUnknown));
         assert!(!a.reuse_blockers.contains(&ReuseBlocker::ConditionsChanged));
         run.plan.required.clear();
         let a = run.assessment();

@@ -335,8 +335,8 @@ pub enum SelectionMode {
     Adopted,
     /// Core loaded it during this boot's scan.
     Loaded,
-    /// Core selected the bundled loader; authorization/publication and live
-    /// consumption are reported separately, never called pre-existing adoption.
+    /// Core selected the bundled Zygisk recipient. Publication and the
+    /// Android worker's measured coverage are separate observations.
     Authorized,
 }
 
@@ -909,8 +909,6 @@ mod tests {
                         policy_sha256: "a".repeat(64),
                         runtime_sha256: "b".repeat(64),
                         platform_sha256: Some("c".repeat(64)),
-                        loaded_generations_sha256: None,
-                        loaded_generations_complete: false,
                     },
                     plan: DiagnosticPlan::supported(true),
                     outcome,

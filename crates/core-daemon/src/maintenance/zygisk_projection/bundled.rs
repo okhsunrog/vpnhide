@@ -56,6 +56,33 @@ fn check_directory(dir: &File, uid: u32) -> io::Result<()> {
     require_layout(dir, &files, &files, uid, Instant::now() + BUDGET)
 }
 
+/// The installer publishes ordinary copies. Compare both with the same
+/// verified catalog used for selection, independently of the provider's
+/// choice of backing file in a future app process.
+pub(crate) fn verify_discovery(root: &File, catalog: &Catalog, uid: u32) -> io::Result<()> {
+    require_recipient(root, uid)?;
+    if identity(root)? != catalog.root_identity {
+        return Err(invalid());
+    }
+    let live = directory(&pinned(root).join(LIVE))?;
+    check_directory(&live, uid)?;
+    let deadline = Instant::now() + BUDGET;
+    for abi in [Abi::Arm64, Abi::Arm32] {
+        let expected = catalog
+            .manifest
+            .payloads
+            .iter()
+            .find(|p| p.implementation == PayloadKind::Zygisk { abi })
+            .ok_or_else(invalid)?;
+        let file = open_beneath(&live, abi.zygisk_library_name())?;
+        let actual = read_file(&file, uid, expected.bytes, deadline)?.identity;
+        if actual.sha256 != expected.sha256 || actual.bytes != expected.bytes {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 fn cleanup(root: &File, uid: u32) -> io::Result<()> {
     let path = pinned(root).join(TEMP);
     let temp = match directory(&path) {

@@ -66,8 +66,6 @@ class AutonomousDiagnosticSnapshotTest {
             policySha256 = "a".repeat(64),
             runtimeSha256 = "b".repeat(64),
             platformSha256 = null,
-            loadedGenerationsSha256 = null,
-            loadedGenerationsComplete = false,
             contract = 3u,
             required = emptyList(),
             outcome = CoreDiagnosticOutcome.Running,
@@ -135,7 +133,7 @@ class AutonomousDiagnosticSnapshotTest {
         assertEquals(AutonomousAvailability.ConfigUnjoined, autonomousDiagnosticSnapshot(sources, 0, 0).availability)
         val accepted = autonomousDiagnosticSnapshot(sources.copy(config = config(core)), 1, 0)
         assertTrue(accepted.current)
-        assertFalse(requireNotNull(accepted.run).loadedGenerationsComplete)
+        assertFalse(requireNotNull(accepted.run).stale)
         val unpaired = core.copy(state = core.state?.copy(autonomousAssessment = null))
         val unavailable = autonomousDiagnosticSnapshot(sources.copy(core = unpaired, config = config(core)), 2, 0)
         assertEquals(AutonomousAvailability.IncompletePublication, unavailable.availability)

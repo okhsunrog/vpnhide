@@ -288,7 +288,7 @@ impl CoreState {
                                 .expect("effect paths")
                                 .as_ref()
                                 .is_some_and(|paths| {
-                                    self.loader
+                                    self.zygisk_installation
                                         .owns_projection(&paths.root.join("data/adb/modules"))
                                 }))
                         || request.choice
@@ -612,7 +612,8 @@ impl CoreState {
             return Ok(Accepted { op });
         }
         crate::recovery::maybe_crash_for_test("backend-choice-commit");
-        self.loader.retain_withdrawing_owner(&store.journal);
+        self.zygisk_installation
+            .retain_withdrawing_owner(&store.journal);
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store(&store);
         Ok(Accepted { op })

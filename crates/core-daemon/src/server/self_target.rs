@@ -206,7 +206,7 @@ impl CoreState {
             }
             apply(&current, candidate, ImportMode::Merge, APP_PACKAGE)
         };
-        // The APK may open while boot waits for PM/loader readiness. Preparing
+        // The APK may open while boot waits for package inventory. Preparing
         // its managed role must not start an independent activation path.
         let persist_only = persist_only
             || self

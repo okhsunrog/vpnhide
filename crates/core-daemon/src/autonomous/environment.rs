@@ -1,7 +1,7 @@
 //! Read applicability inputs, never installed-hook success. No APK/UI dependency.
+use super::process;
 use std::{fs, io, path::Path};
 use vpnhide_diagnostic_model::FrameworkCoverage;
-use vpnhide_loader_ipc::image;
 
 #[cfg(target_os = "android")]
 pub(super) fn sdk() -> Option<u32> {
@@ -29,7 +29,7 @@ fn present(path: &Path) -> io::Result<bool> {
     }
 }
 pub(super) fn framework_reported(state: &Path, boot: &str) -> io::Result<bool> {
-    let raw = image::bounded_text(
+    let raw = process::bounded_text(
         state,
         vpnhide_protocol::telemetry::MAX_TELEMETRY_BYTES as u64,
     )?;
@@ -40,7 +40,7 @@ pub(super) fn framework_reported(state: &Path, boot: &str) -> io::Result<bool> {
 }
 
 pub(super) fn framework_at(modules: &Path, state: &Path, boot: &Path) -> FrameworkCoverage {
-    let current = image::bounded_text(boot, 128).unwrap_or_default();
+    let current = process::bounded_text(boot, 128).unwrap_or_default();
     let telemetry = framework_reported(state, current.trim());
     if matches!(telemetry, Ok(true)) {
         // This can only add expected checks. It never authorizes a fixture or

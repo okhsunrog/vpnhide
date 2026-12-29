@@ -30,24 +30,6 @@ fn require_clear_ownership(env: &crate::native_boot::NativeEnv, stage: &str) -> 
     ))
 }
 
-fn previous_authority(
-    journal: &Journal,
-    target: &ZygiskTarget,
-    path: &Path,
-) -> Result<Option<ZygiskAuthorityRecord>, String> {
-    if target.authorization_absent()? {
-        return Ok(None);
-    }
-    journal
-        .retained_zygisk_authorities()
-        .find(|record| {
-            record.intent.zygisk_module.as_deref() == Some(path)
-                && target.require_authorization(record).is_ok()
-        })
-        .cloned()
-        .map(Some)
-        .ok_or_else(|| "managed authorization has no retained exact owner".into())
-}
 fn same_intent(before: &Journal, current: &Journal) -> bool {
     before.projection_history == current.projection_history
         && before.withdrawal_followup == current.withdrawal_followup
@@ -70,7 +52,7 @@ impl CoreState {
         let result = self.prepare_projection_bootstrap_owned(env, epoch, 0);
         if let Err(reason) = &result {
             let mut env = env.clone();
-            env.loader = Some(self.loader.clone());
+            env.zygisk_installation = Some(self.zygisk_installation.clone());
             let reason = reason.clone();
             self.call_writer(move |state| {
                 if state.epoch.load(Ordering::SeqCst) == epoch {
@@ -146,8 +128,8 @@ impl CoreState {
         let source = modules.join("vpnhide_core");
         let catalog = Catalog::open(&source).map_err(|e| e.to_string())?;
         let recipient = self
-            .loader
-            .managed_recipient(&catalog)
+            .zygisk_installation
+            .verified_recipient(&catalog)
             .map_err(|e| e.to_string())?
             .ok_or("managed bootstrap has no bound recipient")?;
         let wire = vpnhide_protocol::format_config(false, 0, &[]);
@@ -162,7 +144,7 @@ impl CoreState {
         };
         validate_bundle_binding_owned(Some(&binding), uid)?;
         let target = ZygiskTarget::open(&recipient.path)?;
-        let previous = previous_authority(&before, &target, &recipient.path)?;
+        let previous = target.prior_authority(&before)?;
         if previous.as_ref().is_some_and(|record| {
             record
                 .intent
@@ -171,7 +153,7 @@ impl CoreState {
                 .is_some_and(|grant| grant.boot_id == boot)
         }) {
             // Preserve an actual current user-policy grant or a previously
-            // confirmed bootstrap. Never clear it just to run the worker again.
+            // confirmed bootstrap. Do not issue a second bootstrap grant.
             if before.zygisk_bootstrap.as_ref().is_some_and(|work| {
                 work.authority == *previous.as_ref().expect("matched authority")
                     && ((work.outcome != PhaseOutcome::Confirmed
@@ -195,7 +177,7 @@ impl CoreState {
             return Err("this boot's managed bootstrap cannot be replayed".into());
         }
         let mut env = env.clone();
-        env.loader = Some(self.loader.clone());
+        env.zygisk_installation = Some(self.zygisk_installation.clone());
         require_clear_ownership(&env, "preparation")?;
         self.call_writer(move |state| -> Result<(), String> {
             if state.snapshot().startup_error.is_some() || state.snapshot().storage_fault.is_some()
@@ -218,7 +200,7 @@ impl CoreState {
             }
             validate_bundle_binding_owned(Some(&binding), uid)?;
             require_clear_ownership(&env, "admission")?;
-            if previous_authority(&journal, &target, &recipient.path)? != previous {
+            if target.prior_authority(&journal)? != previous {
                 return Err("managed bootstrap previous grant changed before admission".into());
             }
             let op = OperationId(

@@ -266,7 +266,8 @@ in `zygisk/unloaded`. Allow this empty, root-owned regular marker in a
 published installation so a failed load cannot prevent an update or exit.
 Reject links, multiple hard links, writes by other users, nonempty markers
 and unknown entries. The marker is never distributed or copied into a new
-installation. Only the loader and diagnostic evidence establish readiness.
+installation. The self-test measures the behavior of a new process after
+policy publication.
 
 ## Managed Zygisk companion
 
@@ -358,9 +359,9 @@ that metadata cannot make a passive Core an eligible recipient.
 On a genuinely new boot, exact active pair, absent staged copy/grant and actual
 running passive Core inode are checked before the existing command writer records
 inherited intent. This is a separate private receipt, not a manufactured injection
-warning. The original Native receipt and old grant remain historical; current-boot
-bootstrap and independent fresh-worker proof are still required before ordinary
-policy authorization. Compatible-kernel offers additionally need confirmed current
+warning. The original Native receipt and old grant remain historical. The
+managed recipient still requires current-boot bootstrap and exact readback
+before ordinary policy authorization. Compatible-kernel offers additionally need confirmed current
 Zygisk policy and real kernel eligibility. No automatic family switch occurs.
 
 Interrupted intent/publication is never dispatched again. Retry reads back the

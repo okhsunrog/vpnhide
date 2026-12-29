@@ -17,7 +17,7 @@ pub(super) fn thread_identity(
         return Err(DiagnosticError::WrongProcess);
     }
     let birth =
-        image::process_identity(&threads, tid).map_err(|_| DiagnosticError::WrongProcess)?;
+        process::process_identity(&threads, tid).map_err(|_| DiagnosticError::WrongProcess)?;
     if birth.start_ticks < worker.process.start_ticks || birth.start_ticks == 0 {
         return Err(DiagnosticError::WrongProcess);
     }
@@ -41,10 +41,10 @@ pub(super) fn thread_identity(
         }
     }
     // Re-read both birth identities after observing namespaces.
-    if image::process_identity(root, worker.process.pid)
+    if process::process_identity(root, worker.process.pid)
         .map_err(|_| DiagnosticError::WrongProcess)?
         != worker.process
-        || image::process_identity(&threads, tid).map_err(|_| DiagnosticError::WrongProcess)?
+        || process::process_identity(&threads, tid).map_err(|_| DiagnosticError::WrongProcess)?
             != birth
     {
         return Err(DiagnosticError::WrongProcess);

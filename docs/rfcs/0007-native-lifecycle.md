@@ -103,6 +103,43 @@ A fixed history of successful transitions must not create a lifetime switch or
 update limit. Represent installation, pending maintenance and measured health
 separately. Do not assume deleting an installed file unloads running code.
 
+## Direct Zygisk policy experiment
+
+**29 December 2026 · branch experiment only.** The maintainer approved testing
+direct policy publication (D) on a separate branch. Adoption for release is
+open. Packaging stays [B](#zygisk-packaging-experiment), with one Core entry.
+The earlier experiment that used a separate runtime also called that layout D.
+This experiment changes when Core authorizes the library, independently of
+where it is installed.
+
+With Magisk 31.1 on Pixel 7 Pro the module received the app callback. Its
+loaded library was a memory copy and its descriptor was already closed.
+The [provider loads the library before the callback](https://github.com/topjohnwu/Magisk/blob/v31.1/native/src/core/zygisk/module.cpp#L323-L359).
+Requiring that descriptor prevented activation on an otherwise working provider.
+The released [1.3.1 module](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/zygisk/src/lib.rs)
+read its settings locally at process startup.
+
+On this branch the following replaces the mapped-image and pre-activation
+worker requirements in [0003](0003-conditional-zygisk-publication.md#state-and-durable-boundaries)
+and [0005](0005-unified-backend-lifecycle-policy.md#zygisk-continuity-and-explicit-selection).
+
+- Preserve explicit consent, reboot boundaries, kernel exclusion, recovery
+  and ownership checks. Validate the installed ABI pair against Core's
+  catalog. A missing or changed recipient cannot receive the policy.
+- Publish the existing boot-scoped authorization. Each process validates the
+  envelope, boot and policy format locally. No process needs a companion
+  connection or a reply from Core to start.
+- Run the ordinary self-test after publication. Successful delivery establishes
+  what a new process can read. Only a test result describes measured behavior.
+  It covers the worker's ABI and cannot establish which payload or settings
+  an already-running app consumed.
+
+A lighter mandatory handshake (C) could identify a cooperating library build
+before publication. It still makes startup depend on an extra exchange. D
+accepts that an older compatible library cached by a provider can remain in
+use until reboot. No live refresh, automatic fallback or proof of the bytes
+mapped in every app is promised.
+
 ## Zygisk packaging experiment
 
 **Decision · 28 December 2026.** Use B, one installed `vpnhide_core`
@@ -116,8 +153,10 @@ ZIP install or a second entry in the root manager.
 Changing families takes a reboot. Show the choice prepared for the next
 boot separately from the running backend. A provider can keep using
 libraries after their directory disappears. Preserve the current owner's
-policy until the boot boundary. Activation on the next boot still needs
-fresh evidence. A directory or a previous boot's grant cannot supply it.
+policy until the boot boundary. Each boot requires a fresh authorization.
+A directory or a previous boot's grant cannot supply it. The
+[direct policy experiment](#direct-zygisk-policy-experiment) changes the
+evidence used before publication.
 
 **Exit choice · 28 December 2026.** Offer Auto, kmod and KPM when leaving
 authorized Zygisk. Check an explicit destination before withdrawing the

@@ -1,4 +1,4 @@
-//! Boot-thread readback/binding, before any loader worker or native selection.
+//! Boot-thread readback and recipient binding before Native selection.
 //! Source hashing stays outside the command writer and main IPC startup path.
 use super::*;
 use crate::maintenance::zygisk_projection::withdrawal::observation::{
@@ -22,7 +22,7 @@ impl CoreState {
         if let Err(reason) = &result {
             let reason = reason.clone();
             let mut env = env.clone();
-            env.loader = Some(self.loader.clone());
+            env.zygisk_installation = Some(self.zygisk_installation.clone());
             let boot = crate::native_boot::read_boot_id(&env.boot_id_path);
             self.call_writer(move |state| -> Result<(), String> {
                 if state.epoch.load(Ordering::SeqCst) != epoch {
@@ -350,7 +350,7 @@ impl CoreState {
             }
         };
         if let Some(readback) = readback {
-            self.loader
+            self.zygisk_installation
                 .bind_projection_owned(
                     &paths.source(),
                     &paths.active(),

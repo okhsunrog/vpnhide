@@ -1,6 +1,7 @@
 //! A private Core child for kernel diagnostics. No APK/RPC caller can launch it
 //! with Core credentials or use its inherited SELinux context.
 use super::boot_time::{BootDeadline, BootInstant};
+use super::process;
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::{fs::MetadataExt, net::UnixStream, process::CommandExt};
@@ -8,7 +9,6 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use vpnhide_diagnostic_model::{DiagnosticThreadIdentity, NativeMeasurement, RouteFixtureSpec};
-use vpnhide_loader_ipc::image;
 
 const INET_GID: libc::gid_t = 3003;
 const FRAME_LIMIT: usize = 512 * 1024;
@@ -57,9 +57,9 @@ fn identity(
     context: Option<&str>,
 ) -> io::Result<DiagnosticThreadIdentity> {
     let proc = Path::new("/proc");
-    let birth = image::process_identity(proc, pid)?;
+    let birth = process::process_identity(proc, pid)?;
     let process = proc.join(pid.to_string());
-    let status = image::bounded_text(&process.join("status"), 16 * 1024)?;
+    let status = process::bounded_text(&process.join("status"), 16 * 1024)?;
     let field = |key: &str| {
         status
             .lines()
@@ -89,11 +89,11 @@ fn identity(
         ));
     }
     if (if let Some(context) = context {
-        image::bounded_text(&process.join("attr/current"), 256)?.trim_end_matches(['\0', '\n'])
+        process::bounded_text(&process.join("attr/current"), 256)?.trim_end_matches(['\0', '\n'])
             != context
     } else {
         false
-    }) || image::process_identity(proc, pid)? != birth
+    }) || process::process_identity(proc, pid)? != birth
     {
         return Err(io::Error::other(
             "kernel diagnostic child SELinux context mismatch",
@@ -178,7 +178,7 @@ fn spawn_collector(uid: u32, gid: u32) -> io::Result<(ChildGuard, UnixStream)> {
 }
 
 fn selinux_context() -> io::Result<String> {
-    let context = image::bounded_text(Path::new("/proc/self/attr/current"), 256)?
+    let context = process::bounded_text(Path::new("/proc/self/attr/current"), 256)?
         .trim_end_matches(['\0', '\n'])
         .to_owned();
     if !context.starts_with("u:r:") {

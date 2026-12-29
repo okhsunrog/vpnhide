@@ -318,8 +318,8 @@ pub(crate) fn active_binding_fixture() -> (tempfile::TempDir, crate::native_boot
     env.apatch_kpms = root.path().join("apatch");
     env.state_file = root.path().join("native.json");
     let boot = crate::native_boot::read_boot_id(&env.boot_id_path);
-    let registry = std::sync::Arc::new(crate::zygisk_loader::LoaderRegistry::default());
-    registry.configure_test_context(paths.source(), boot.clone(), 7);
+    let registry = std::sync::Arc::new(crate::zygisk::installation::Installation::default());
+    registry.configure(paths.source(), boot.clone(), 7);
     let readback = super::work::ActiveProjectionReadback {
         source: prepared.source.clone(),
         image,
@@ -329,7 +329,7 @@ pub(crate) fn active_binding_fixture() -> (tempfile::TempDir, crate::native_boot
     registry
         .bind_projection_owned(&paths.source(), &paths.active(), &readback, uid, &boot, 7)
         .unwrap();
-    let recipient = registry.managed_recipient(&catalog).unwrap().unwrap();
+    let recipient = registry.verified_recipient(&catalog).unwrap().unwrap();
     env.bundle_identity = Some(crate::native_boot::prepared::BundleIdentity {
         root: paths.source(),
         root_identity: Some(catalog.root_identity),
@@ -339,7 +339,7 @@ pub(crate) fn active_binding_fixture() -> (tempfile::TempDir, crate::native_boot
         wire: "vpnhide 2 config\ndebug 0\nend 0\n".into(),
         zygisk_recipient: Some(recipient),
     });
-    env.loader = Some(registry);
+    env.zygisk_installation = Some(registry);
     (root, env)
 }
 

@@ -63,8 +63,8 @@ fn setup(
     env.state_file = root.path().join("native.json");
     state.defer_native_boot(env.clone(), 7);
     state
-        .loader
-        .configure_test_context(paths.source(), BOOT_A.into(), 7);
+        .zygisk_installation
+        .configure(paths.source(), BOOT_A.into(), 7);
     let running = File::open(paths.source().join("vpnhide-core")).unwrap();
     (root, state, env, paths, running)
 }
@@ -138,8 +138,8 @@ fn new_boot_routes_only_exact_active_code_then_remains_unavailable_without_consu
     let (root, state, env, paths, running) = setup(true);
     fs::write(&env.boot_id_path, BOOT_B).unwrap();
     state
-        .loader
-        .configure_test_context(paths.source(), BOOT_B.into(), 7);
+        .zygisk_installation
+        .configure(paths.source(), BOOT_B.into(), 7);
     assert!(
         state
             .inspect_projection_for_boot_owned(&env, Some(&running), unsafe { libc::geteuid() })
@@ -149,12 +149,22 @@ fn new_boot_routes_only_exact_active_code_then_remains_unavailable_without_consu
     state
         .inspect_projection_for_boot_owned(&env, Some(&running), unsafe { libc::geteuid() })
         .unwrap();
-    assert!(state.loader.owns_projection(env.modules.as_ref().unwrap()));
-    let catalog = crate::payloads::Catalog::open(&paths.source()).unwrap();
     assert!(
-        !state
-            .loader
-            .available(&catalog, crate::payloads::Abi::Arm64, true)
+        state
+            .zygisk_installation
+            .owns_projection(env.modules.as_ref().unwrap())
+    );
+    let catalog = crate::payloads::Catalog::open(&paths.source()).unwrap();
+    let prepared = state
+        .zygisk_installation
+        .verified_recipient(&catalog)
+        .unwrap()
+        .unwrap();
+    assert_eq!(prepared.path, paths.active());
+    assert!(
+        state
+            .native_context()
+            .is_none_or(|boot| boot.selected().is_none())
     );
     let j = journal::read(&paths.persistent.join("journal.json")).unwrap();
     assert_eq!(j.issued_through, 8);
@@ -183,8 +193,8 @@ fn ready_bootstrap() -> (
     let (root, state, env, paths, running) = setup(true);
     fs::write(&env.boot_id_path, BOOT_B).unwrap();
     state
-        .loader
-        .configure_test_context(paths.source(), BOOT_B.into(), 7);
+        .zygisk_installation
+        .configure(paths.source(), BOOT_B.into(), 7);
     fs::rename(paths.staged(), paths.active()).unwrap();
     state
         .inspect_projection_for_boot_owned(&env, Some(&running), unsafe { libc::geteuid() })
@@ -232,11 +242,13 @@ fn empty_bootstrap_has_its_own_identity_and_never_confirms_policy_or_loader_avai
         .unwrap(),
         bytes
     );
-    assert!(!state.loader.available(
-        &crate::payloads::Catalog::open(&paths.source()).unwrap(),
-        crate::payloads::Abi::Arm64,
-        false
-    ));
+    let installation = state
+        .zygisk_installation
+        .verified_recipient(&crate::payloads::Catalog::open(&paths.source()).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(installation.path, paths.active());
+    assert!(journal.zygisk_authority.is_none());
     assert!(state.native_context().unwrap().selected().is_none());
     state.shutdown();
 }
@@ -393,8 +405,8 @@ fn bootstrap_restart_and_next_boot_qualify_exact_grants_without_policy_confirmat
         }));
         resumed.defer_native_boot(env.clone(), 7);
         resumed
-            .loader
-            .configure_test_context(paths.source(), boot.into(), 7);
+            .zygisk_installation
+            .configure(paths.source(), boot.into(), 7);
         let running = File::open(paths.source().join("vpnhide-core")).unwrap();
         resumed
             .inspect_projection_for_boot_owned(&env, Some(&running), unsafe { libc::geteuid() })
@@ -416,7 +428,7 @@ fn bootstrap_restart_and_next_boot_qualify_exact_grants_without_policy_confirmat
             assert!(saved.zygisk_exposed_in(BOOT_B));
             assert!(saved.zygisk_exposed_in(boot));
         }
-        env.loader = None;
+        env.zygisk_installation = None;
         resumed.shutdown();
     }
 }
@@ -718,29 +730,29 @@ fn explicit_bootstrap_readback_keeps_unknown_and_exposure_and_requires_exact_cur
 
 #[test]
 fn confirmed_empty_grant_can_reprobe_without_settling_a_write_or_replacing_a_policy() {
-    use super::resolution::{inspect, inspect_owned, needs_worker};
+    use super::resolution::{inspect, inspect_owned, needs_readback};
     let (_root, state, env, paths) = ready_bootstrap();
     bootstrap(&state, &env).unwrap();
     let mut journal = journal::read(&paths.persistent.join("journal.json")).unwrap();
     let running = File::open(paths.source().join("vpnhide-core")).unwrap();
     let uid = unsafe { libc::geteuid() };
-    assert!(needs_worker(&journal, None));
-    assert!(!needs_worker(&journal, Some(NativeBackend::Zygisk)));
-    assert!(!needs_worker(&journal, Some(NativeBackend::Kpm)));
+    assert!(needs_readback(&journal, None));
+    assert!(!needs_readback(&journal, Some(NativeBackend::Zygisk)));
+    assert!(!needs_readback(&journal, Some(NativeBackend::Kpm)));
     assert!(inspect_owned(&journal, &env, &running, uid).is_ok());
     assert!(inspect(&journal, &env, uid).is_err());
     assert!(!journal.bootstrap_uncertain());
     let mut superseded = journal.clone();
     superseded.zygisk_authority =
         Some(journal.zygisk_bootstrap.as_ref().unwrap().authority.clone());
-    assert!(!needs_worker(&superseded, None));
+    assert!(!needs_readback(&superseded, None));
     journal.backend_choice = None;
-    assert!(!needs_worker(&journal, None));
+    assert!(!needs_readback(&journal, None));
     state.shutdown();
 }
 
 #[test]
-fn malformed_or_expired_repair_never_launches_a_bootstrap_worker() {
+fn malformed_or_expired_repair_cannot_adopt_a_bootstrap() {
     use vpnhide_core_rpc::CoreCommand;
     let (root, state, _env, _paths) = ready_bootstrap();
     bootstrap(&state, &_env).unwrap();
@@ -894,7 +906,7 @@ fn explicit_withdrawal_settles_missing_or_old_bootstrap_grant_without_erasing_un
         // separate bootstrap recovery token still checks the exact recipient.
         binding.zygisk_recipient = None;
         let boot_id = crate::native_boot::read_boot_id(&env.boot_id_path);
-        env.loader = Some(state.loader.clone());
+        env.zygisk_installation = Some(state.zygisk_installation.clone());
         state.install_native_boot(crate::native_boot::NativeBoot::blocked(
             env,
             7,

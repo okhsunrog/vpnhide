@@ -279,7 +279,7 @@ internal fun sampleAutonomousDiagnosticInfo(): dev.okhsunrog.vpnhide.diagnostics
                     },
                 nativeControls = emptyList(),
                 frameworkControls = listOf("probe_unavailable"),
-                reuseBlockers = listOf("loaded_generations_incomplete"),
+                reuseBlockers = emptyList(),
                 failure = null,
                 cleanupConfirmed = null,
             ),
@@ -331,8 +331,6 @@ private fun sampleAutonomousRun() =
         policySha256 = "a".repeat(64),
         runtimeSha256 = "b".repeat(64),
         platformSha256 = "e".repeat(64),
-        loadedGenerationsSha256 = "f".repeat(64),
-        loadedGenerationsComplete = false,
         contract = 3,
         stale = false,
         frameworkAttribution =

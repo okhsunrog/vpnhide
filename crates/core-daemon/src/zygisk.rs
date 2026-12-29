@@ -1,5 +1,7 @@
 //! Publish the existing Zygisk control-v2 file through a verified module directory.
 //! Injection and per-process hook measurements remain in their existing contexts.
+pub(crate) mod installation;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
@@ -28,7 +30,7 @@ pub struct ZygiskTarget {
 enum Access {
     Published,
     /// Discovery was withdrawn in this boot. The existing provider must
-    /// still prove a mapped image and an exact current grant to the loader.
+    /// retain the same directory and this boot's previously confirmed policy.
     Withdrawing {
         owner: (u64, u64),
         boot: String,
@@ -232,27 +234,24 @@ impl ZygiskTarget {
             .ok_or_else(|| "invalid or stale authorization".into())
     }
 
-    /// A known grant from an earlier boot is inert. A combined module may
-    /// probe a fresh worker without a policy before the writer grants one.
-    /// Unknown bytes, changed owners and separate runtimes still fail closed.
-    pub(crate) fn probe_authorization(
+    /// Current or expired policy can be replaced only in the same directory
+    /// and only if the durable writer owns its exact generation and bytes.
+    pub(crate) fn prior_authority(
         &self,
-        boot: &str,
-        previous: &[crate::journal::ZygiskAuthorityRecord],
-    ) -> Result<Option<vpnhide_protocol::zygisk_activation::Authorization>, String> {
-        match self.read_authorized(boot) {
-            Err(_)
-                if self.verify()? == Recipient::Authorized
-                    && previous.iter().any(|r| {
-                        r.intent.zygisk_module.as_ref() == Some(&self.path)
-                            && r.reference().is_some_and(|v| v.boot_id != boot)
-                            && self.require_authorization(r).is_ok()
-                    }) =>
-            {
-                Ok(None)
-            }
-            other => other,
+        journal: &crate::journal::Journal,
+    ) -> Result<Option<crate::journal::ZygiskAuthorityRecord>, String> {
+        if self.authorization_absent()? {
+            return Ok(None);
         }
+        journal
+            .retained_zygisk_authorities()
+            .find(|record| {
+                record.intent.zygisk_module.as_deref() == Some(self.path.as_path())
+                    && self.require_authorization(record).is_ok()
+            })
+            .cloned()
+            .map(Some)
+            .ok_or_else(|| "Zygisk authorization has no retained exact owner".into())
     }
 
     pub(crate) fn authorization_absent(&self) -> Result<bool, String> {
@@ -444,6 +443,40 @@ impl ZygiskTarget {
 pub(crate) use tests::fixture as test_fixture;
 #[cfg(test)]
 pub(crate) use tests::library as test_library;
+
+/// Read back publication for future processes. This cannot establish hook health.
+pub(crate) fn publication(
+    record: &crate::journal::ZygiskAuthorityRecord,
+    epoch: u64,
+) -> Option<vpnhide_core_rpc::ZygiskLifecycle> {
+    use vpnhide_core_rpc::ZygiskPublication as P;
+    let expected = record.reference()?;
+    let mut result = vpnhide_core_rpc::ZygiskLifecycle::pending(expected.clone(), epoch);
+    let mut time: libc::timespec = unsafe { std::mem::zeroed() };
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } == 0 && time.tv_sec >= 0 {
+        result.observed_at_boot_ms =
+            Some((time.tv_sec as u64).saturating_mul(1000) + (time.tv_nsec as u64) / 1_000_000);
+    }
+    let boot = crate::native_boot::read_boot_id(Path::new(crate::native_boot::BOOT_ID_PATH));
+    if boot != expected.boot_id {
+        result.publication = P::PriorBoot;
+        return Some(result);
+    }
+    let module = record.intent.zygisk_module.as_ref()?;
+    result.publication = (|| {
+        let target = crate::zygisk::ZygiskTarget::for_revocation(module).ok()?;
+        if target.identity().ok()? != (expected.directory_device, expected.directory_inode) {
+            return None;
+        }
+        match target.read_authorized(&boot).ok()? {
+            None => Some(P::Absent),
+            Some(a) if a.matches(expected.generation, &record.intent.wire) => Some(P::Matching),
+            Some(_) => Some(P::Different),
+        }
+    })()
+    .unwrap_or(P::Unknown);
+    Some(result)
+}
 
 #[cfg(test)]
 mod tests {

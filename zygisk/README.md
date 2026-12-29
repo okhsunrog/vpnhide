@@ -64,11 +64,10 @@ We carry a small fork at [okhsunrog/android-inline-hook](https://github.com/okhs
 ## Compatibility
 
 The provider must deliver the app specialization callbacks and support the
-module directory and companion APIs. Core checks the actual mapped library.
-It first looks for an open descriptor retained by the provider. When a provider
-closes a regular file after mapping it, the module can use the same device and
-inode in the provider's module directory. A replacement with identical bytes
-does not qualify. The same image and authorization checks apply to both cases.
+module directory API. In the [direct policy experiment](../docs/rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment)
+Core verifies the installed libraries. It makes no assumptions about retained
+descriptors or memory copies. The library reads the current boot's policy
+locally during specialization without calling a companion or waiting for Core.
 
 The APK and Zygisk payloads support ARM64 and ARMv7. A 64-bit-only Zygote uses
 the ARM64 payload. Test a real 32-bit app separately on mixed-ABI installations.
@@ -126,8 +125,8 @@ cargo ndk -t arm64-v8a build --release \
 ## Delivery inside Core
 
 Install the unified Core package and provide a compatible Zygisk loader when
-needed. Core verifies loader evidence, selects this backend and publishes its
-current-boot authorization before launching the controlled worker. Bundled loader
+needed. Core verifies the installation and active owner, selects this backend
+and publishes its current-boot authorization before the self-test. Bundled loader
 libraries alone are not authorization to install hooks. Existing target processes
 retain their consumed generation until they restart.
 
@@ -181,9 +180,8 @@ adb shell am force-stop <pkg>
 
 The Core ZIP carries the libraries in `payloads/zygisk/`. Only an explicit
 choice of Zygisk publishes the top-level `zygisk/` directory for discovery.
-Core owns the selected full policy, durable grant/revoke
-lifecycle and exact process-generation observations. A published authorization
-or fresh worker heartbeat does not prove every existing game has consumed it.
+Core owns policy publication and revocation. The self-test checks a new
+process. It cannot prove that an already-running game read the new settings.
 Revocation does not unload hooks already resident in those processes, so safe
 transitions account for possible exposure and may require reboot.
 

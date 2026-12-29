@@ -29,7 +29,7 @@
 //! 4. **`on_load`** — first callback we get. Runs in the freshly-forked,
 //!    not-yet-specialised child. We have root privileges here (zygote
 //!    privileges, not yet dropped). Only process-local logging is initialized
-//!    here; module-directory and companion APIs belong to pre-specialization.
+//!    here. The child reads the policy through the module directory in pre-specialization.
 //! 5. **`pre_app_specialize`** — last call before the kernel transitions
 //!    the process to the app's UID and SELinux context. `args.uid` holds the
 //!    UID this fork will become; we match it against the config's target UIDs
@@ -73,7 +73,6 @@
 //! injects it into every forked app process; the `pre_app_specialize`
 //! filter ensures we only actually do work for targeted apps.
 
-mod companion;
 mod filesystem;
 mod filter;
 mod generated;
@@ -98,7 +97,7 @@ use vpnhide_protocol::hook_ids::{Hook, ZYGISK_HOOK_MASK};
 use zygisk_api::api::ZygiskApi;
 use zygisk_api::api::v2::{AppSpecializeArgs, ServerSpecializeArgs, V2, ZygiskOption};
 use zygisk_api::jni::{JNIEnv, objects::JString};
-use zygisk_api::{ZygiskModule, register_companion, register_module};
+use zygisk_api::{ZygiskModule, register_module};
 
 use crate::filesystem::{
     hooked_access, hooked_faccessat, hooked_fstat, hooked_fstat64, hooked_fstatat,
@@ -189,7 +188,6 @@ struct ZygiskConfig {
     targets: Vec<protocol::Target>,
     debug: bool,
     authorization_generation: Option<u64>,
-    policy_sha256: Option<[u8; 32]>,
 }
 
 static CACHED_CONFIG: OnceLock<ZygiskConfig> = OnceLock::new();
@@ -204,15 +202,10 @@ fn load_config_from_dir_fd(dir_fd: RawFd) -> ZygiskConfig {
         targets: Vec::new(),
         debug: false,
         authorization_generation: None,
-        policy_sha256: None,
     };
     match policy_file::read_snapshot(dir_fd) {
         Some(snapshot) => ZygiskConfig {
             authorization_generation: snapshot.authorization.as_ref().map(|a| a.generation),
-            policy_sha256: snapshot.authorization.as_ref().map(|a| {
-                use sha2::{Digest, Sha256};
-                Sha256::digest(a.wire.as_bytes()).into()
-            }),
             targets: snapshot
                 .config
                 .targets
@@ -295,26 +288,13 @@ impl ZygiskModule for VpnHide {
             self.retire_specialization(|| mark_cleanup(&mut api));
             return;
         };
-        // nice_name is still read, but only to recognise the VPN Hide app
-        // itself for the status heartbeat — an identity check, not targeting.
-        let package = read_jstring(&env, args.nice_name);
-        let hookmask = target_hookmask(uid);
-        if let Some(directory) = &dir_fd
-            && (package.as_deref() == Some(vpnhide_loader_ipc::WORKER_PROCESS)
-                || (cfg.authorization_generation.is_some() && hookmask != 0))
-        {
-            let _ = companion::report(
-                &mut api,
-                directory,
-                uid,
-                package.clone().unwrap_or_default(),
-                cfg.authorization_generation,
-                cfg.policy_sha256,
-            );
-        }
-        // No privileged directory, image or companion descriptor survives.
+        // The snapshot is the entire startup contract. No child waits for
+        // Core or for a provider-specific report about the loaded library.
         drop(dir_fd);
+        let hookmask = target_hookmask(uid);
         if hookmask != 0 {
+            // Only VPN Hide's own process writes the private status file.
+            let package = read_jstring(&env, args.nice_name);
             info!("pre_app_specialize: targeting uid {uid} hooks=0x{hookmask:x}");
             self.target_hookmask.store(hookmask, Ordering::Relaxed);
             self.report_status
@@ -1007,10 +987,6 @@ fn read_jstring<'a>(env: &JNIEnv<'a>, jstr: &JString<'a>) -> Option<String> {
 }
 
 register_module!(VpnHide);
-
-// Empty companion — declared so we don't have to recompile the .so if we
-// ever want to add a root-privileged helper later.
-register_companion!(companion::entry);
 
 #[cfg(test)]
 mod retirement_tests {

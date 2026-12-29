@@ -1,4 +1,5 @@
 //! Core owns source authorization, phase ordering, attribution, evidence and cleanup.
+use super::process;
 use super::{
     boot_time::{BootDeadline, BootInstant},
     framework_fixture::FrameworkStore,
@@ -11,7 +12,6 @@ use std::{
     time::Duration,
 };
 use vpnhide_diagnostic_model::{DiagnosticError, DiagnosticWorkerTask, framework::*};
-use vpnhide_loader_ipc::image;
 
 const ACK_WAIT: Duration = Duration::from_millis(800);
 
@@ -35,15 +35,15 @@ fn system_server(ack: &FrameworkAcknowledgement) -> bool {
     let root = Path::new("/proc");
     let dir = root.join(ack.system_server_pid.to_string());
     fs::metadata(&dir).is_ok_and(|m| m.uid() == 1000)
-        && image::bounded_text(&dir.join("cmdline"), 512)
+        && process::bounded_text(&dir.join("cmdline"), 512)
             .is_ok_and(|v| v.split('\0').next() == Some("system_server"))
-        && image::process_identity(root, ack.system_server_pid)
+        && process::process_identity(root, ack.system_server_pid)
             .is_ok_and(|p| p.start_ticks == ack.system_server_start_ticks)
 }
 impl FrameworkRun {
     #[cfg(target_os = "android")]
     pub fn recover_orphan(epoch: u64) -> Result<(), DiagnosticError> {
-        let boot = image::bounded_text(Path::new(crate::native_boot::BOOT_ID_PATH), 128)
+        let boot = process::bounded_text(Path::new(crate::native_boot::BOOT_ID_PATH), 128)
             .map_err(failed)?;
         FrameworkStore::production()
             .map_err(failed)?
@@ -70,7 +70,7 @@ impl FrameworkRun {
             version: FRAMEWORK_PROTOCOL,
             session: task.session,
             core_epoch: task.core_epoch,
-            boot_id: image::bounded_text(Path::new(crate::native_boot::BOOT_ID_PATH), 128)
+            boot_id: process::bounded_text(Path::new(crate::native_boot::BOOT_ID_PATH), 128)
                 .map_err(failed)?
                 .trim()
                 .into(),

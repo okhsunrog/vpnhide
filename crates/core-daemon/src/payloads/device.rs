@@ -202,7 +202,7 @@ fn zygisk_loader_owned_by(proc_root: &Path, owner: u32) -> Runtime {
     Runtime::Unknown
 }
 
-pub fn observe(env: &NativeEnv, facts: &ScanFacts) -> Capabilities {
+pub(crate) fn observe(env: &NativeEnv, facts: &ScanFacts, zygisk: Runtime) -> Capabilities {
     let uname = vpnhide_activator::sys::uname().unwrap_or_default();
     let config = kernel_config(Path::new(crate::native_boot::CONFIG_GZ));
     let disabled = bounded_text(Path::new("/proc/sys/kernel/modules_disabled"), 16);
@@ -237,7 +237,7 @@ pub fn observe(env: &NativeEnv, facts: &ScanFacts) -> Capabilities {
             Runtime::Absent
         },
         kpm,
-        zygisk: zygisk_loader(Path::new("/proc")),
+        zygisk,
         needs_arm32_zygisk: needs_arm32_zygisk(
             Path::new("/proc"),
             vpnhide_activator::sys::property("ro.zygote").as_deref(),
@@ -251,7 +251,7 @@ pub fn observe(env: &NativeEnv, facts: &ScanFacts) -> Capabilities {
 pub(crate) fn ownership(env: &NativeEnv, facts: &ScanFacts) -> Ownership {
     if crate::native_boot::managed_projection_may_exist(env)
         && !env.modules.as_deref().is_some_and(|modules| {
-            env.loader
+            env.zygisk_installation
                 .as_ref()
                 .is_some_and(|loader| loader.owns_projection(modules))
         })

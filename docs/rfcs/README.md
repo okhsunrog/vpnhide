@@ -10,7 +10,7 @@ device, authorize a release or make every proposed implementation detail binding
 | Topic | Read first | What remains open |
 |---|---|---|
 | Save, recovery, conflicts, automatic rules | [0006 · Core state](0006-core-state.md) | Concrete types and reconciliation boundaries, timing of rule UI |
-| Selection, KPM, switching, Zygisk, ABI | [0007 · Native lifecycle](0007-native-lifecycle.md) | Conditional directory in Core, manager/provider trials, update and ABI evidence |
+| Selection, KPM, switching, Zygisk, ABI | [0007 · Native lifecycle](0007-native-lifecycle.md) | [Direct policy experiment](0007-native-lifecycle.md#direct-zygisk-policy-experiment), manager/provider trials, update and ABI evidence |
 | Self-test and protection summary | [0008 · Diagnostics](0008-self-test-and-dashboard.md) | UI copy, parity gaps and qualification of replacement controls |
 | Distribution, migration, compatibility, notifications | [0009 · Releases](0009-release-and-compatibility.md) | Exact handshake and metadata, manager recovery, future support and telemetry |
 

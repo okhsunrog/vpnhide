@@ -415,10 +415,10 @@ system_server:
   self-read canonical JSON + packages.list without PackageManager re-entry
 
 Zygisk (when a supported discovery/authorization path exists):
-  authenticate mapped payload + recipient through public loader API
+  Core validates the installed libraries and recipient before publishing
   verify exact current boot/operation/policy authorization before target hooks
   non-target and server callbacks retire the library
-  report actual consumed generation; old hooks may outlive revoked authority
+  self-test a fresh process after publication; old hooks may outlive revoked authority
 
 ```
 
