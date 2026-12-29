@@ -1231,6 +1231,18 @@ fn auth_label(key: &str) -> &'static str {
 }
 
 #[cfg(test)]
+fn write_test_kpatch(path: &Path, script: &str) {
+    use std::io::Write;
+    let mut file = fs::File::create(path).unwrap();
+    file.write_all(script.as_bytes()).unwrap();
+    file.set_permissions(fs::Permissions::from_mode(0o700))
+        .unwrap();
+    // A concurrent fork can retain this writer until exec, causing ETXTBSY
+    // when another test tries to execute its freshly written fixture.
+    vpnhide_bounded_process::close_exclusive(file);
+}
+
+#[cfg(test)]
 mod identity_tests {
     use super::{KpmInfo, kpm_version_compatible};
 
@@ -1372,7 +1384,6 @@ mod identity_tests {
     #[test]
     fn runtime_observation_admission_and_delivery_wait_for_local_stats() {
         use super::{CoreKpm, KpmClient};
-        use std::os::unix::fs::PermissionsExt;
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -1383,7 +1394,7 @@ mod identity_tests {
         ));
         std::fs::create_dir(&root).unwrap();
         let program = root.join("kpatch");
-        std::fs::write(
+        super::write_test_kpatch(
             &program,
             r#"#!/bin/sh
 case "$1 $2" in
@@ -1399,9 +1410,7 @@ case "$1 $2" in
   esac ;;
 esac
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
         let client = || CoreKpm {
             client: KpmClient::KpatchCli {
                 path: program.clone(),
@@ -1458,7 +1467,6 @@ esac
     #[test]
     fn selected_load_refuses_a_backend_that_became_live_before_dispatch() {
         use super::{CoreKpm, KpmClient};
-        use std::os::unix::fs::PermissionsExt;
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -1469,7 +1477,7 @@ esac
         ));
         std::fs::create_dir(&root).unwrap();
         let program = root.join("kpatch");
-        std::fs::write(
+        super::write_test_kpatch(
             &program,
             r#"#!/bin/sh
 case "$1 $2" in
@@ -1479,9 +1487,7 @@ case "$1 $2" in
   "kpm load") printf 'load\n' > "${0%/*}/dispatched" ;;
 esac
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
         let client = CoreKpm {
             client: KpmClient::KpatchCli { path: program },
             lock_path: root.join("control.lock"),
@@ -1497,7 +1503,6 @@ esac
     #[test]
     fn state_snapshot_deadline_stops_multi_page_reads_without_leaving_a_worker() {
         use super::{CoreKpm, KpmClient};
-        use std::os::unix::fs::PermissionsExt;
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -1508,7 +1513,9 @@ esac
         ));
         std::fs::create_dir(&root).unwrap();
         let program = root.join("kpatch");
-        std::fs::write(&program, r#"#!/bin/sh
+        super::write_test_kpatch(
+            &program,
+            r#"#!/bin/sh
 case "$1 $2" in
   "kpm num") printf '1\n' ;;
   "kpm list") printf 'vpnhide\n' ;;
@@ -1520,8 +1527,8 @@ case "$1 $2" in
       printf 'vpnhide 1 stats\n0x2800 0x0:0x1\npage 0x0 0x2800 0x1' ;;
   esac ;;
 esac
-"#).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+"#,
+        );
         let client = CoreKpm {
             client: KpmClient::KpatchCli { path: program },
             lock_path: root.join("control.lock"),
@@ -1555,8 +1562,7 @@ mod inventory_contract_tests {
         ));
         fs::create_dir(&root).unwrap();
         let path = root.join("kpatch");
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        write_test_kpatch(&path, &format!("#!/bin/sh\n{body}\n"));
         path
     }
     #[test]
