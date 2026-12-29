@@ -216,6 +216,20 @@ is historical. On mixed devices Core checks both installed libraries. The
 ordinary run only measures its own ABI. See
 [0007](rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment).
 
+## Releasing test interfaces
+
+The last open descriptor owns a temporary TUN. A child created by another
+Core thread can inherit that descriptor between fork and exec even with
+`FD_CLOEXEC`. Reading paths or routes during that window can catch the
+interface partway through removal.
+
+Worker commands use [the shared spawn function](../crates/bounded-process/src/lib.rs).
+Concurrent starts can overlap. [TUN owners](../crates/core-daemon/src/autonomous/native_fixture.rs)
+close exclusively with respect to those starts, including setup rollback
+and the pair used for route checks. The guard ends before waiting for a
+child's output or exit. Keep the independent interface, path, route and rule
+checks after close. A real remaining reference still prevents confirmation.
+
 ## Read models and captures
 
 Core publishes the source run and assessment atomically. Use current evidence

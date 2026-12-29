@@ -172,7 +172,7 @@ fn spawn_collector(uid: u32, gid: u32) -> io::Result<(ChildGuard, UnixStream)> {
     unsafe {
         command.pre_exec(move || drop_privileges(uid, gid, parent));
     }
-    let child = ChildGuard(command.spawn()?);
+    let child = ChildGuard(vpnhide_bounded_process::spawn(&mut command)?);
     drop(command);
     Ok((child, socket))
 }

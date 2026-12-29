@@ -99,9 +99,34 @@ pub struct FixtureCreateFailure {
     pub cleanup: Option<(NativeFixtureSpec, bool)>,
 }
 
+/// The nonpersistent interface disappears on the last close. A simultaneous
+/// Core probe can otherwise inherit the descriptor until exec and keep paths
+/// or routes visible during cleanup. Cover early setup errors as well.
+struct TunOwner(Option<File>);
+
+impl TunOwner {
+    fn file(&self) -> io::Result<&File> {
+        self.0
+            .as_ref()
+            .ok_or_else(|| invalid("fixture already closed"))
+    }
+
+    fn close(&mut self) {
+        if let Some(file) = self.0.take() {
+            vpnhide_bounded_process::close_exclusive(file);
+        }
+    }
+}
+
+impl Drop for TunOwner {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 pub struct TunFixture {
     pub address_setup: Result<(), ProbeError>,
-    tun: Option<File>,
+    tun: TunOwner,
     pub spec: NativeFixtureSpec,
     pub negative: NativeMeasurement,
     pub root_start: NativeMeasurement,
@@ -110,13 +135,13 @@ pub struct TunFixture {
 /// A DOWN fixture cannot be assessed
 /// through TunFixture after its descriptor moves into this distinct UP owner.
 pub(super) struct UpTun {
-    _file: File,
+    _file: TunOwner,
     pub interface: InterfaceId,
 }
 #[cfg(feature = "fixture-oracle")]
 impl UpTun {
     pub fn duplicate_for_oracle(&self) -> io::Result<File> {
-        self._file.try_clone()
+        self._file.file()?.try_clone()
     }
 }
 
@@ -216,13 +241,14 @@ impl TunFixture {
             flags: value(&negative.ordinary_flags)?,
             mtu: value(&negative.ordinary_mtu)?,
         };
-        let tun = tun_device()?;
-        if unsafe { libc::fcntl(tun.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC == 0 {
+        let tun = TunOwner(Some(tun_device()?));
+        let fd = tun.file()?.as_raw_fd();
+        if unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC == 0 {
             return Err(invalid("TUN descriptor is not close-on-exec"));
         }
         let mut allocation = request(&name);
         allocation.ifr_ifru.ifru_flags = i16::from_ne_bytes(TUN_FLAGS.to_ne_bytes());
-        if unsafe { libc::ioctl(tun.as_raw_fd(), TUNSETIFF as _, &mut allocation) } != 0 {
+        if unsafe { libc::ioctl(fd, TUNSETIFF as _, &mut allocation) } != 0 {
             return Err(io::Error::last_os_error());
         }
         ownership.created = true;
@@ -300,7 +326,7 @@ impl TunFixture {
         }
         Ok(Self {
             address_setup,
-            tun: Some(tun),
+            tun,
             spec,
             negative,
             root_start,
@@ -373,7 +399,7 @@ impl TunFixture {
     }
     pub fn measure_cleanup(&mut self) -> (NativeMeasurement, NativeMeasurement) {
         let root_end = fixture::observe(&self.spec.interface.name);
-        drop(self.tun.take());
+        self.tun.close();
         let cleanup = fixture::observe(&self.spec.interface.name);
         (root_end, cleanup)
     }
@@ -440,11 +466,8 @@ impl TunFixture {
         }
     }
 
-    pub(super) fn into_up(mut self, ordinary: bool) -> io::Result<UpTun> {
-        let file = self
-            .tun
-            .take()
-            .ok_or_else(|| invalid("fixture already closed"))?;
+    pub(super) fn into_up(self, ordinary: bool) -> io::Result<UpTun> {
+        self.tun.file()?;
         let mut interface = self.spec.interface.clone();
         if fixture::index(&interface.name).ok() != Some(interface.index) {
             return Err(invalid("fixture identity changed before UP transition"));
@@ -487,17 +510,14 @@ impl TunFixture {
             return Err(invalid("UP fixture readback failed"));
         }
         Ok(UpTun {
-            _file: file,
+            _file: self.tun,
             interface,
         })
     }
 
     #[cfg(feature = "fixture-oracle")]
     pub fn duplicate_for_oracle(&self) -> io::Result<File> {
-        self.tun
-            .as_ref()
-            .ok_or_else(|| invalid("fixture already closed"))?
-            .try_clone()
+        self.tun.file()?.try_clone()
     }
 }
 

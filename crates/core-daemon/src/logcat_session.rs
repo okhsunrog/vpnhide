@@ -793,7 +793,7 @@ fn supervise(
             Ok(())
         });
     }
-    let mut child = match cmd.spawn() {
+    let mut child = match vpnhide_bounded_process::spawn(&mut cmd) {
         Ok(child) => child,
         Err(e) => {
             let _ = ready.send(Err(format!("spawn {}: {e}", config.program.display())));

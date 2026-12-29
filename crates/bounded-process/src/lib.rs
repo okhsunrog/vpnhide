@@ -10,7 +10,26 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
+
+// A fork copies even CLOEXEC descriptors until the child executes its
+// program. Let commands start in parallel, but keep a last-close observer
+// out of that window. Neither child execution nor output collection holds
+// the lock. There is no protected data to recover after a panic.
+static SPAWN_WINDOW: RwLock<()> = RwLock::new(());
+
+pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    let _starting = SPAWN_WINDOW.read().unwrap_or_else(PoisonError::into_inner);
+    command.spawn()
+}
+
+/// Close a CLOEXEC file whose last reference owns an observable resource.
+/// The caller must still check for other owners after this returns.
+pub fn close_exclusive(file: std::fs::File) {
+    let _closing = SPAWN_WINDOW.write().unwrap_or_else(PoisonError::into_inner);
+    drop(file);
+}
 
 pub struct CapturedCommand {
     pub output: Output,
@@ -130,7 +149,7 @@ pub fn capture_command(
         });
     }
     let mut group = ChildGroup {
-        child: command.spawn()?,
+        child: spawn(command)?,
         reaped: false,
     };
     let mut stdin = group.child.stdin.take();
@@ -249,6 +268,54 @@ mod tests {
             .args(["--exact", "tests::child_fixture", "--nocapture"])
             .env("VPNHIDE_PROCESS_FIXTURE", mode);
         command
+    }
+
+    #[test]
+    fn last_close_waits_for_exec_but_not_for_child_exit() {
+        use std::os::unix::net::UnixStream;
+        use std::sync::mpsc;
+        use std::thread;
+
+        let (mut parent, child) = UnixStream::pair().unwrap();
+        let limit = Duration::from_secs(5);
+        parent.set_read_timeout(Some(limit)).unwrap();
+        child.set_read_timeout(Some(limit)).unwrap();
+        let file = tempfile::tempfile().unwrap();
+        let fd = file.as_raw_fd();
+        let mut command = fixture("sleep");
+        // SAFETY: between fork and exec the child only checks the inherited
+        // FD and performs async-signal-safe I/O on the test socket.
+        unsafe {
+            command.pre_exec(move || {
+                let mut byte = 1u8;
+                let flags = libc::fcntl(fd, libc::F_GETFD);
+                if flags < 0
+                    || flags & libc::FD_CLOEXEC == 0
+                    || libc::write(child.as_raw_fd(), (&raw const byte).cast(), 1) != 1
+                    || libc::read(child.as_raw_fd(), (&raw mut byte).cast(), 1) != 1
+                {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+        let starting = thread::spawn(move || spawn(&mut command).unwrap());
+        parent.read_exact(&mut [0]).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let closing = thread::spawn(move || {
+            close_exclusive(file);
+            tx.send(()).unwrap();
+        });
+        let early = rx.recv_timeout(Duration::from_millis(100));
+        parent.write_all(&[1]).unwrap();
+        let mut running = starting.join().unwrap();
+        let closed = rx.recv_timeout(limit);
+        let alive = running.try_wait().unwrap().is_none();
+        let _ = running.kill();
+        running.wait().unwrap();
+        closing.join().unwrap();
+        assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
+        assert!(closed.is_ok() && alive);
     }
 
     #[test]
