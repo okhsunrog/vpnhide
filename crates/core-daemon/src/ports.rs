@@ -539,6 +539,28 @@ cp {family}.in {family}
         state.shutdown();
     }
 
+    pub(crate) fn stub_package_manager(root: &Path) {
+        let reads = root.join("reads");
+        let dump = root.join("uids");
+        write_stub_bin(
+            root,
+            "cmd",
+            &format!(
+                r#"#!/bin/sh
+[ "$1 $2" = "package list" ] || exit 64
+if [ "$3" = users ]; then
+    echo 'UserInfo{{0:Owner:13}} running'
+else
+    echo read >> '{}'
+    cat '{}'
+fi
+"#,
+                reads.display(),
+                dump.display()
+            ),
+        );
+    }
+
     #[test]
     fn package_change_survives_pm_outage_without_a_second_file_event() {
         use crate::{
@@ -570,23 +592,7 @@ cp {family}.in {family}
         let ctl = root.join("ctl");
         let file = root.join("config.json");
         let journal = root.join("operations.json");
-        write_stub_bin(
-            root,
-            "cmd",
-            &format!(
-                r#"#!/bin/sh
-[ "$1 $2" = "package list" ] || exit 64
-if [ "$3" = users ]; then
-    echo 'UserInfo{{0:Owner:13}} running'
-else
-    echo read >> '{}'
-    cat '{}'
-fi
-"#,
-                reads.display(),
-                dump.display()
-            ),
-        );
+        stub_package_manager(root);
         let mut cfg = CanonicalConfig::default();
         cfg.apps.insert(
             "org.example.one".into(),

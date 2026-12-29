@@ -1947,7 +1947,7 @@ impl CoreState {
         let intent = action.intent();
         let lease = matches!(action, DurableAction::Capture { .. });
         let reset = matches!(action, DurableAction::FullReset);
-        let automatic = matches!(action, DurableAction::AuthorizeNative);
+        let automatic = matches!(action, DurableAction::AuthorizeNative { .. });
         if self.storage_unavailable() {
             return Err(SubmitError::Unavailable);
         }
@@ -1986,7 +1986,7 @@ impl CoreState {
             DurableAction::ClearSuperkey => Some(RecoveryAction::ClearSuperkey),
             DurableAction::FullReset => Some(RecoveryAction::FullReset),
             DurableAction::CleanupLegacy => Some(RecoveryAction::Cleanup),
-            DurableAction::RecoverActivation | DurableAction::AuthorizeNative => {
+            DurableAction::RecoverActivation | DurableAction::AuthorizeNative { .. } => {
                 Some(RecoveryAction::Repair)
             }
             DurableAction::Capture { .. }
@@ -2085,7 +2085,11 @@ impl CoreState {
             changed,
             persist_readback,
         );
-        let native_wire = if changed
+        let native_wire = if let DurableAction::AuthorizeNative { zygisk_wire } = &mut action {
+            zygisk_wire
+                .take()
+                .map(|wire| (vpnhide_core_rpc::NativeBackend::Zygisk, wire))
+        } else if changed
             && !keeps_settings
             && !matches!(effect, Some((ConfigPhase::Secret, _)))
             && plan.contains(&ConfigPhase::Native)

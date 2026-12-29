@@ -7,7 +7,10 @@ use vpnhide_core_rpc::{ConfigToggle, LegacyImportMode};
 
 pub(super) enum DurableAction {
     RecoverActivation,
-    AuthorizeNative,
+    AuthorizeNative {
+        /// Reconciliation has already resolved the UIDs. Boot projects its own policy.
+        zygisk_wire: Option<String>,
+    },
     ImportLegacyTargets {
         config: CanonicalConfig,
         persist_only: bool,
@@ -39,7 +42,7 @@ impl DurableAction {
     pub(super) fn intent(&self) -> CommandIntent {
         match self {
             Self::RecoverActivation => CommandIntent::RecoverActivation,
-            Self::AuthorizeNative => CommandIntent::AuthorizeNative,
+            Self::AuthorizeNative { .. } => CommandIntent::AuthorizeNative,
             Self::Capture { enabled, change } => CommandIntent::Capture {
                 enabled: *enabled,
                 change: *change,
@@ -72,7 +75,7 @@ impl DurableAction {
     pub(super) fn keeps_settings(&self) -> bool {
         matches!(
             self,
-            Self::RecoverActivation | Self::AuthorizeNative | Self::CleanupLegacy
+            Self::RecoverActivation | Self::AuthorizeNative { .. } | Self::CleanupLegacy
         )
     }
 
@@ -93,7 +96,7 @@ impl DurableAction {
         use config_edit::{replacement_paths, toggle_path};
         let existing = || current.cloned().ok_or(SubmitError::Unavailable);
         Ok(match self {
-            Self::RecoverActivation | Self::AuthorizeNative => (existing()?, vec![]),
+            Self::RecoverActivation | Self::AuthorizeNative { .. } => (existing()?, vec![]),
             Self::CleanupLegacy => (current.cloned().unwrap_or_default(), vec![]),
             Self::Capture { enabled, .. } => {
                 let mut next = existing()?;
@@ -144,7 +147,7 @@ impl DurableAction {
             | Self::CleanupLegacy => Some((ConfigPhase::Cleanup, RootEffect::DeleteLegacyConfig)),
             Self::FullReset => Some((ConfigPhase::Cleanup, RootEffect::FullReset)),
             Self::RecoverActivation
-            | Self::AuthorizeNative
+            | Self::AuthorizeNative { .. }
             | Self::ImportLegacyTargets { .. }
             | Self::Capture { .. }
             | Self::Import {
@@ -170,7 +173,7 @@ impl DurableAction {
         };
         match self {
             Self::CleanupLegacy => vec![Cleanup],
-            Self::AuthorizeNative => vec![Native],
+            Self::AuthorizeNative { .. } => vec![Native],
             Self::RecoverActivation => (readback || (!native && !ports))
                 .then_some(Persist)
                 .into_iter()
@@ -265,7 +268,7 @@ mod tests {
             [Persist, Native, Ports]
         );
         assert_eq!(
-            DurableAction::AuthorizeNative.phases(true, true, false, false),
+            DurableAction::AuthorizeNative { zygisk_wire: None }.phases(true, true, false, false),
             [Native]
         );
     }

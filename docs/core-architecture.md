@@ -234,12 +234,20 @@ availability and, for applied families with requested Ports targets, samples
 the OUTPUT attachment and the owned rules. A missing attachment or a change
 from an earlier sample can invalidate delivery. A failed observation cannot
 authorize an empty replacement. A single reconciliation shares a bounded
-PackageManager read across the current kernel recipient, any staged capacity
+PackageManager read across the current Native recipient, any staged capacity
 check and both Ports families. A failed or incomplete read leaves existing
 rules untouched. The affected component reports `PackageInventory`. The
 next observer pass retries that component even if `packages.list` never
 changes again. A repeated outage does not publish an applying/success cycle.
 Successful resolution ends the retry. See [observation inputs](../crates/core-daemon/src/runtime.rs).
+
+An installed app can return with a new UID while its saved role stays the
+same. For Zygisk the observer refreshes only a running recipient with a
+matching current policy. If the resolved targets change, the existing writer
+publishes the resolved bytes as the next generation. An unchanged confirmed
+policy needs no write. A package event cannot select Zygisk, authorize its
+first use or recreate a missing or revoked grant. New app processes pick up
+the change at startup.
 
 ### Remaining limits
 
@@ -249,8 +257,8 @@ Successful resolution ends the retry. See [observation inputs](../crates/core-da
   a baseline. It cannot verify every rule retroactively. The worker does not
   assert kernel instance identity from a backend name alone.
 - KPM lacks an independent generation token. Absence and return must be
-  observed. Automatic environment reconciliation does not issue Zygisk
-  authorizations. Zygisk grant recovery and provider trials are separate work.
+  observed. Refreshing a published Zygisk policy cannot establish whether
+  the provider loaded the library in a particular app.
 - Native statistics compare the worker epoch and delivery identity. A direct
   attempt reuses the writer's dispatch sequence. A retained command uses its
   own ID. They are distinct types even at the same numeric value. Reapplying

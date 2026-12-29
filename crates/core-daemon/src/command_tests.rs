@@ -2585,6 +2585,114 @@ fn save_reads_the_new_zygisk_policy_before_reply_without_a_worker_or_poll() {
 }
 
 #[test]
+fn package_changes_refresh_only_an_existing_zygisk_policy() {
+    use vpnhide_core_rpc::{AppConfig, ApplyError, ApplyState, ConfigAppField, SaveRequest};
+    let Some(bin) = crate::ports::isolated_fixture(false) else {
+        return;
+    };
+    crate::ports::tests::stub_package_manager(&bin);
+    let dump = bin.join("uids");
+    let reads = || {
+        fs::read_to_string(bin.join("reads"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let owner = "package:dev.okhsunrog.vpnhide uid:10123\n";
+    let install = |uid| {
+        fs::write(
+            &dump,
+            format!("{owner}package:org.example.target uid:{uid}\n"),
+        )
+        .unwrap()
+    };
+    install(10101);
+    let root = tempfile::tempdir_in(&bin).unwrap();
+    let (state, target) = active_zygisk_grant(&root);
+    let mut value = AppConfig::default();
+    value.native.enabled = true;
+    let revision = state
+        .save(SaveRequest {
+            epoch: 1,
+            base: BaseRef {
+                revision: state.config_revision(),
+            },
+            edit: ConfigEdit::App {
+                pkg: "org.example.target".into(),
+                field: ConfigAppField::Native,
+                value,
+            },
+        })
+        .unwrap()
+        .revision;
+    let tick = |packages| {
+        state
+            .reconcile_observation(
+                state.watch_input().unwrap(),
+                crate::runtime::Changes {
+                    packages,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    let boot = fs::read_to_string(root.path().join("boot-id")).unwrap();
+    let policy = || target.read_authorized(&boot).unwrap().unwrap();
+    let contains = |uid| {
+        policy()
+            .policy(vpnhide_protocol::hook_ids::ZYGISK_HOOK_MASK)
+            .unwrap()
+            .targets
+            .iter()
+            .any(|t| t.uid == uid)
+    };
+    let prior = policy();
+    assert!(contains(10101));
+    tick(true);
+    assert_eq!(
+        policy(),
+        prior,
+        "an unrelated installation cannot renew the grant"
+    );
+    fs::write(&dump, owner).unwrap();
+    let before = reads();
+    tick(true);
+    assert_eq!(
+        reads(),
+        before + 1,
+        "dispatch must reuse the projected UIDs"
+    );
+    assert!(!contains(10101), "removed UID still receives the policy");
+    let absent = policy();
+    assert!(absent.generation > prior.generation);
+    fs::remove_file(&dump).unwrap();
+    tick(true);
+    assert_eq!(
+        state.snapshot().runtime.native.policy(),
+        ApplyState::Unavailable(ApplyError::PackageInventory)
+    );
+    assert_eq!(policy(), absent);
+    install(10222);
+    tick(false);
+    assert!(contains(10222) && !contains(10101));
+    assert_eq!(state.config_revision(), revision);
+    fs::remove_file(
+        root.path()
+            .join("module")
+            .join(vpnhide_protocol::zygisk_activation::FILE_NAME),
+    )
+    .unwrap();
+    state.refresh_zygisk_lifecycle();
+    install(10333);
+    tick(true);
+    assert!(
+        target.authorization_absent().unwrap(),
+        "a package event cannot activate Zygisk"
+    );
+    state.shutdown();
+}
+
+#[test]
 fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_state() {
     use vpnhide_core_rpc::{ZygiskPublication, ZygiskTargets};
     let root = tempfile::tempdir().unwrap();

@@ -8,7 +8,7 @@ use vpnhide_core_rpc::{
 };
 
 /// Limit each request to its own recipients. Boot must not touch the firewall
-/// before netd is ready, and observation never creates a Zygisk grant.
+/// before netd is ready. Observation can refresh an existing Zygisk policy.
 pub(super) enum Reconcile<'a> {
     Save {
         writes: &'a [config_edit::FieldPath],
@@ -134,23 +134,14 @@ impl CoreState {
         before: crate::runtime::WatchInput,
         changes: crate::runtime::Changes,
     ) -> Result<(), SaveError> {
-        let observed = &before.runtime.native.observation;
-        let active = before
-            .runtime
-            .native
-            .selected()
-            .filter(|b| *b != NativeBackend::Zygisk);
-        let live = matches!(
-            before.runtime.native.state(),
-            vpnhide_core_rpc::NativeState::Running(_)
-        ) && active.is_some()
-            && observed.current() == active;
-        let policy = before.runtime.native.policy();
-        let lost = before
-            .runtime
-            .native
+        let recipient = &before.runtime.native;
+        let running = matches!(recipient.state(), vpnhide_core_rpc::NativeState::Running(_));
+        let kernel = recipient.selected().filter(|b| *b != NativeBackend::Zygisk);
+        let live = running && kernel.is_some() && recipient.observation.current() == kernel;
+        let policy = recipient.policy();
+        let lost = recipient
             .watched_request()
-            .filter(|id| Some(id.backend) == active)
+            .filter(|id| Some(id.backend) == kernel)
             .and_then(|id| {
                 let current = crate::runtime::receiver(id.backend, self.kmod_ctl_path.as_deref());
                 if current != id.receiver {
@@ -163,8 +154,17 @@ impl CoreState {
                     None
                 }
             });
-        let native = live
-            && (changes.packages
+        // A package event cannot opt into injection or replace a missing
+        // authorization. Reproject only for the current, published recipient.
+        let native = if recipient.selected() == Some(NativeBackend::Zygisk) {
+            running
+                && recipient.zygisk_lifecycle.as_ref().is_some_and(|state| {
+                    state.publication == vpnhide_core_rpc::ZygiskPublication::Matching
+                })
+                && ((changes.packages && recipient.watched_request().is_some())
+                    || policy == ApplyState::Unavailable(ApplyError::PackageInventory))
+        } else {
+            live && (changes.packages
                 || lost.is_some()
                 || matches!(
                     policy,
@@ -174,7 +174,8 @@ impl CoreState {
                             | ApplyError::NativeUnavailable
                             | ApplyError::NativeConflict
                     )
-                ));
+                ))
+        };
         let ports = changes.packages
             || changes.ipv4
             || changes.ipv6
@@ -289,7 +290,7 @@ impl CoreState {
                 state.execute_durable(
                     op,
                     BaseRef { revision },
-                    DurableAction::AuthorizeNative,
+                    DurableAction::AuthorizeNative { zygisk_wire: None },
                     None,
                     None,
                 )?;
@@ -652,7 +653,9 @@ impl CoreState {
                 .execute_durable(
                     op,
                     BaseRef { revision },
-                    DurableAction::AuthorizeNative,
+                    DurableAction::AuthorizeNative {
+                        zygisk_wire: Some(wire),
+                    },
                     None,
                     None,
                 )
