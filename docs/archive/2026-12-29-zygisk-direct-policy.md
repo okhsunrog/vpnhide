@@ -7,15 +7,18 @@ conditional `zygisk/` directory in Core. No companion reply is required.
 
 The control was `4cc52541` (same product code as `cc923da5`, RPC 53).
 `d57c4de7` fixes reinstall independently. `c7c10db6` removes the handshake,
-`303791ec` updates the policy readback at Save and `b5266ff2` adds restoration
-coverage. The three direct builds share RPC 54 and journal 23. On both
-phones the old and new clients reported version skew in both directions.
-Comparisons used ARM64 app processes, Vector 2.2 and enforcing SELinux.
+`303791ec` updates the policy readback at Save, `b5266ff2` adds restoration
+coverage and `95e0048c` refreshes UIDs. The four direct builds share RPC 54
+and journal 23. On both phones the old and new clients reported version
+skew in both directions. Comparisons used ARM64 app processes, Vector
+2.2 and enforcing SELinux.
 
 ## Pixel 7 Pro
 
-Paths were enabled. Each result below refers to a completed run, with
-a separate session ID per repeat. The phones ran in airplane mode with Wi-Fi off.
+Paths were enabled. Repeats used distinct diagnostic sessions. The provider
+comparisons used airplane mode with Wi-Fi off. On NeoZygisk the last build
+also passed twice with Wi-Fi connected and twice upon returning to airplane
+mode. These tests did not require an external VPN.
 
 | Root and provider | Trial | Outcome |
 |---|---|---|
@@ -73,9 +76,35 @@ every provider cost or predict a device's time to first frame. The
 earlier implementation also skipped its companion call for ordinary
 non-target apps. Both versions read the local policy during specialization.
 
+A second comparison switched the same app's Native role between on and
+off. The other app remained unselected. Each build ran eight blocks of
+16 measured pairs, four with the role enabled and four without, with
+balanced order. Subtracting the median app-to-control gap with the role
+off from the gap with it on gave 23.4 ms on `4cc52541` and 7.3 ms on
+`b5266ff2`. In all four comparisons of adjacent on/off blocks, the
+increment was smaller on the direct build. The APK builds differed,
+but the two timed apps were the same throughout.
+
 With the first direct build two Saves left setup pending for another
 29 seconds after the write. Six consecutive Saves on `303791ec` returned
 a matching readback with the result, without a new diagnostic session.
+
+## Reinstalling a selected app
+
+In `b5266ff2` the self-test still passed 22/22 after the test app was
+reinstalled with a new UID. The published policy retained the old UID
+for over 70 seconds. Three new processes lost the module after specialization.
+Manual Repair updated the policy and the next three retained the module.
+
+On `95e0048c` the same package kept its saved role. The existing observer
+removed the old UID and published the new UID in the same Core epoch and
+configuration revision. Two observations of the replacement took 8.5 and
+21.3 seconds from installation, including the sampling interval. Each time
+the next three processes retained the module, while the control app did
+not. An update keeping the UID preserved the generation. Enabling and
+disabling the role left the running app's PID unchanged. The next cold
+start picked up the new setting. The [self-test](../diagnostics.md) and
+delivery to a specific package answer different questions.
 
 ## Android ARM64 QEMU
 
@@ -90,7 +119,12 @@ the installation screens.
 - APatch 11307 with Zygisk Next 880 initially reported an unavailable KPM
   inventory. Configuring the test guest's SuperKey through Core allowed
   Auto to select kmod. Zygisk then passed four consecutive 22/22 runs
-  and three more after removal and reinstall.
+  and three more after removal and reinstall. Direct exit to KPM passed
+  three times. Auto retained KPM across reboot. Returning to Zygisk
+  required no ZIP. With the APK still on `b5266ff2`, updating only Core
+  to `95e0048c` preserved the selection. Uninstalling and reinstalling the
+  test app in this guest replaced its UID in the policy without another
+  Save. Three more runs passed 22/22.
 - In each guest the old selection and test rule survived removal. The
   installer staged both libraries without an activation file. Core issued
   a fresh grant on the new boot.
@@ -110,8 +144,8 @@ observation does not establish the cause of every timeout.
 ## Linux QEMU
 
 The full kernel suite passed 43 checks on 6.1.166, plus the two checks
-in twin mode, with the matching test kernel and kmod pair. The KPM from
-the `b5266ff2` ZIP passed 40 vectors in twin mode on each of 6.1.176,
+in twin mode, with the matching test kernel and kmod pair. The KPMs from
+the `b5266ff2` and `95e0048c` ZIPs each passed 40 vectors in twin mode on 6.1.176,
 6.6.139, 6.12.74 and 6.12.89. The stand used the existing GKI guest
 bootstrap for device nodes and a dummy link on images without devtmpfs
 or a default network device. The ordinary Alpine bootstrap failed before
