@@ -139,7 +139,47 @@ request rechecks the held resources before admission.
 After switching to KPM and restoring Auto on NeoZygisk, all twelve
 counter-load runs returned 22/22. Core marked the last result stale and
 automatically replaced it with a current 22/22. The reason for that
-invalidation was not isolated. No incomplete cleanup was reported.
+invalidation was not isolated in that run. No incomplete cleanup was reported.
+The [follow-up](#kpm-freshness-under-counter-load) reproduced the stale result.
+
+## KPM freshness under counter load
+
+Pixel 7 Pro with the same KPM selected in Auto, NeoZygisk 2.4, Vector 2.2
+and KernelSU Next 3.4.2. We traced the existing state subscription while
+a second client read counters. The original observation had no transition
+trace. With the same code from `da9fca68` we saw both directions of the race.
+
+At 101.29 seconds after boot a local counter reader held the KPM gate.
+The runtime observer received `WouldBlock` before reaching the module.
+It published `KpmUnavailable`, which invalidated run 14 while the checks
+were still running. All 22 passed. At 161.43 seconds the same live KPM
+status replaced the unavailable observation, invalidating run 34. After
+the load stopped, run 49 changed from current to stale with 22/22 already
+published. The policy, plan, platform and Core epoch did not change.
+
+[`observe_managed`](../../crates/activator/src/kpm.rs) in `926c5810` now
+uses the same bounded wait for local work as activation. It then checks
+the real owner and status. Fingerprint comparison and the external lock
+remain unchanged.
+
+| Pixel 7 Pro workload | Before | After |
+| --- | --- | --- |
+| 36 explicit runs under counter load | All 22/22, four marked stale during or after the run | All 22/22, none stale |
+| Only counters, 95 seconds then 43 seconds idle | 601 reads, two automatic reruns | 610 reads, no rerun |
+| Root snapshots without packages, 96 seconds then 37 seconds idle | 355 reads, two automatic reruns | 357 reads, no rerun |
+
+With Wi-Fi connected and no user VPN, the APK also refreshed Statistics
+and the Dashboard 61 times each using the agent bridge. All 61 pairs
+reported the same session 37, all 22 checks passed and both backend cards
+reported available data. The subscription confirmed that no other session
+ran between refreshes.
+
+As a negative control, a separate process held the external file lock
+for 33 seconds. Both builds reported `KpmUnavailable` with OS error 11
+and marked the earlier result stale. The checks could still pass while
+control was unavailable. Once the lock was released, Core observed the
+live owner again and automatically published a fresh 22/22 with
+`SetupReady`. No settings were changed.
 
 ## Provider advice after the cleanup fix
 
