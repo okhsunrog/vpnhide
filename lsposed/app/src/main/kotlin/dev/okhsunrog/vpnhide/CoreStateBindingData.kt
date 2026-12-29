@@ -8,6 +8,7 @@ import uniffi.vpnhide_core_ffi.CoreOperationRecord as NativeOperationRecord
 
 internal fun CorePublication.toState(): CoreStateView =
     CoreStateView(
+        coreBuild = coreBuild,
         attachmentEvidence = attachmentEvidence.copy(),
         maintenance = maintenance?.copy(),
         backendChoice = backendChoice?.copy(),

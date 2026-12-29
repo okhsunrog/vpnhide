@@ -186,6 +186,7 @@ private fun sampleDashboard(
         kpm = ModuleState.NotInstalled,
         zygisk = backends.zygisk,
         lsposed = LsposedState.Active(version = "1.2.5", targetCount = 3),
+        core = CoreDashboardData(health = CoreHealth.Ready, installedVersion = "2.0.2", runningVersion = "2.0.0"),
         ports = ModuleState.NotInstalled,
         nativeTargetCount = 3,
         portsTargetCount = 0,
@@ -204,14 +205,8 @@ private fun sampleBeforeCapture(): BeforeCaptureInfo =
             listOf(
                 DashboardMessage(
                     DashboardMessageSeverity.WARNING,
-                    "Update module",
-                    reason =
-                        DashboardIssue
-                            .CoreVersionMismatch(
-                                "1.2.0",
-                                "1.3.0",
-                                null,
-                            ).toReason(),
+                    "Restart to load the updated hooks",
+                    reason = DashboardIssue.LsposedVersionMismatch("1.2.0", "1.3.0", degraded = false).toReason(),
                     presentationLanguage = "en",
                 ),
             ),

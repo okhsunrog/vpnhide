@@ -93,6 +93,7 @@ mod tests {
         };
         let mut message = vpnhide_core_client::ClientReply {
             generation: 4,
+            core_build: Some("2.0.2".into()),
             value: rpc::Published {
                 epoch: 7,
                 revision: 8,
@@ -169,6 +170,7 @@ mod tests {
             ));
         let full = crate::StateReply::from(vpnhide_core_client::ClientReply {
             generation: message.generation,
+            core_build: message.core_build.clone(),
             value: full,
         });
         let advice =
@@ -177,6 +179,7 @@ mod tests {
         assert_eq!(advice.kernel_reason, CoreAttachmentReason::Configuration);
         let reply = crate::StateReply::from(message);
         assert_eq!((reply.connection_generation, reply.state.epoch), (4, 7));
+        assert_eq!(reply.state.core_build.as_deref(), Some("2.0.2"));
         let evidence = reply.state.attachment_evidence;
         let advice = recommend_diagnostic_attachments(Some(evidence.clone()), true, true);
         assert!(advice.kernel && advice.java);

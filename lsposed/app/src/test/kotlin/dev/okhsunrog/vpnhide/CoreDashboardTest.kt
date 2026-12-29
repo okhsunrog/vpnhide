@@ -26,6 +26,20 @@ class CoreDashboardTest {
         assertEquals(CoreHealth.Ready, coreDashboardData(observed(state(true)), "old installed version").health)
     }
 
+    @Test fun `a running build belongs to its connection independently of the module on disk`() {
+        val before = acceptCorePublication(CorePublicationData(), 1, 1, state().copy(coreBuild = "2.0.0"))
+        val prepared = coreDashboardData(before.update, "2.0.2")
+        assertEquals(CoreHealth.Ready, prepared.health)
+        assertEquals("2.0.0", prepared.runningVersion)
+        assertEquals("2.0.2", prepared.installedVersion)
+        val lost = failCorePublication(before, 1, 2)
+        assertNull(coreDashboardData(lost.update, "2.0.2").runningVersion)
+        val next = acceptCorePublication(lost, 2, 3, state().copy(epoch = 2, coreBuild = "2.0.2"))
+        val late = acceptCorePublication(next, 1, 4, state().copy(coreBuild = "2.0.0"))
+        assertEquals("2.0.2", coreDashboardData(late.update, "2.0.0").runningVersion)
+        assertNull(coreDashboardData(observed(), "2.0.2").runningVersion)
+    }
+
     @Test fun `unavailable stale mismatch and permission failures are never healthy`() {
         assertEquals(CoreHealth.Connecting, coreDashboardData(CoreSessionUpdate()).health)
         assertEquals(CoreHealth.Unavailable, coreDashboardData(CoreSessionUpdate(sequence = 1)).health)

@@ -64,13 +64,24 @@ fn connect_error(generation: u64, error: std::io::Error) -> ClientError {
 #[derive(Debug)]
 pub struct ClientReply<T> {
     pub generation: u64,
+    /// Build reported by the very connection that produced this reply.
+    pub core_build: Option<Arc<str>>,
     pub value: T,
+}
+
+fn reported_build(build: &str) -> Option<Arc<str>> {
+    match build.trim() {
+        // Older development workers reported the placeholder crate version.
+        "" | "0.0.0" => None,
+        version => Some(version.into()),
+    }
 }
 
 #[derive(Clone)]
 struct Connection {
     generation: u64,
     epoch: u64,
+    core_build: Option<Arc<str>>,
     rpc: VpnhideCoreClient,
 }
 #[derive(Default)]
@@ -147,6 +158,7 @@ impl CoreClient {
         {
             Ok(value) => Ok(ClientReply {
                 generation: channel.generation,
+                core_build: channel.core_build,
                 value,
             }),
             Err(error) => Err(self.rpc_failed(channel.generation, error).await),
@@ -279,8 +291,10 @@ impl CoreClient {
             protocol: PROTOCOL_VERSION,
             build: env!("CARGO_PKG_VERSION").to_owned(),
         };
-        let epoch = match rpc.hello(deadline(CALL_DEADLINE), hello).await {
-            Ok(Handshake::Compatible { epoch, .. }) => epoch,
+        let (epoch, core_build) = match rpc.hello(deadline(CALL_DEADLINE), hello).await {
+            Ok(Handshake::Compatible {
+                epoch, core_build, ..
+            }) => (epoch, reported_build(&core_build)),
             Ok(Handshake::Incompatible { core_protocol }) => {
                 return Err(ClientError::ProtocolSkew {
                     generation,
@@ -293,6 +307,7 @@ impl CoreClient {
         let channel = Connection {
             generation,
             epoch,
+            core_build,
             rpc,
         };
         state.connected = Some(channel.clone());
@@ -390,6 +405,17 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn an_unstamped_or_legacy_build_is_unknown() {
+        assert_eq!(reported_build(""), None);
+        assert_eq!(reported_build("0.0.0"), None);
+        assert_eq!(reported_build("2.0.2").as_deref(), Some("2.0.2"));
+        assert_eq!(
+            reported_build("2.0.2-3-gabc").as_deref(),
+            Some("2.0.2-3-gabc")
+        );
+    }
+
     #[tokio::test]
     async fn a_late_old_channel_failure_does_not_disconnect_its_replacement() {
         // The older long poll may fail after another request has already reconnected.
@@ -404,6 +430,7 @@ mod tests {
             connected: Some(Connection {
                 generation: 2,
                 epoch: 300,
+                core_build: reported_build("2.0.2"),
                 rpc,
             }),
         };

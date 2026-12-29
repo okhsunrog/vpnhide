@@ -330,9 +330,6 @@
     <string name="dashboard_issue_ports_rules_inactive">Ports включён для приложений, но правила iptables не активны. Перезагрузитесь или нажмите «Сохранить» на вкладке «Скрытие»; если проблема останется, соберите отладочный лог — в него попадут статус и лог Ports из core.</string>
     <string name="dashboard_issue_ports_apply_failed">Ports включён для приложений, но правила iptables не активны. Последнее применение завершилось ошибкой: %1$s. Соберите отладочный лог — в него попадут статус и лог Ports из core.</string>
     <string name="dashboard_issue_version_mismatch">Несоответствие версий LSPosed модуля: запущена %1$s, установлена %2$s. Перезагрузите устройство для обновления.</string>
-    <string name="dashboard_issue_update_core">Версия модуля core %1$s старее версии приложения %2$s. Откройте KernelSU/Magisk → Модули для обновления.</string>
-    <string name="dashboard_issue_update_app_for_core">Версия модуля core %1$s новее версии приложения %2$s. Обновите приложение VPN Hide.</string>
-    <string name="dashboard_issue_core_version_mismatch">Несоответствие версий модуля core: модуль %1$s, приложение %2$s. Откройте KernelSU/Magisk → Модули для обновления.</string>
     <string name="dashboard_running_version">Версия запущенного модуля: %s</string>
 
     <!-- kmod variant / load diagnostics -->
@@ -456,8 +453,8 @@
     <string name="settings_developer_sub">История изменений, проверки версий, мост для агента и отладочные логи</string>
     <string name="settings_suppress_changelog">Не показывать историю изменений</string>
     <string name="settings_suppress_changelog_sub">Не открывать список изменений при первом запуске после смены версии. Пригодится, когда пересобираешь приложение по несколько раз в день.</string>
-    <string name="settings_ignore_version_mismatch">Игнорировать несовпадение версий</string>
-    <string name="settings_ignore_version_mismatch_sub">Убрать с главного экрана все предупреждения о том, что версии модулей, хука LSPosed и приложения разошлись. Сами версии останутся на карточках.</string>
+    <string name="settings_ignore_version_mismatch">Скрыть предупреждения о версии LSPosed-хуков</string>
+    <string name="settings_ignore_version_mismatch_sub">Не предупреждать на главном экране, если версии загруженных хуков и установленного APK различаются. Ошибки подключения к Core останутся видны.</string>
     <string name="settings_config_section">Конфигурация</string>
     <string name="settings_config_backup_title">Резервная копия конфига</string>
     <string name="settings_config_backup_sub">Сохранить или восстановить канонический JSON-конфиг</string>

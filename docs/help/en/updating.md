@@ -38,15 +38,17 @@ until you have checked your saved apps.
 
 ## Version-mismatch warnings
 
+The APK and Core can have different version numbers. If they connect, that
+difference alone requires no action. Tap Core on the Dashboard to see the
+running version. The installed version can differ while an update is pending.
+
 If the app cannot connect because the protocols differ, open the latest
 release and install the APK and full Core ZIP together. If you are testing a
 development build, use the ZIP supplied with that APK. The public release
 may use a different protocol.
 
-Follow the warning for the specific running component. Check the APK/Core
-protocol compatibility and actual loaded generation, rather than assuming that
-similar version numbers are sufficient. A Core RPC or journal version change
-does not by itself require rebuilding a user-integrated Built-in kernel.
+A change to Core's RPC or journal version alone does not require rebuilding
+a kernel with Built-in.
 
 ## It stopped working right after a system update
 

@@ -53,11 +53,14 @@ async fn handshake_submit_get_and_state_since() {
     assert_eq!(record.settled, Some(PhaseOutcome::Confirmed));
 
     // The same state_since call used by the app observes the committed config.
-    let published = tokio::time::timeout(Duration::from_secs(3), client.state_since(4242, 0))
+    let reply = tokio::time::timeout(Duration::from_secs(3), client.state_since_tagged(4242, 0))
         .await
         .unwrap()
         .unwrap();
-    assert!(published.snapshot.config.is_some());
+    let build = option_env!("VPNHIDE_BUILD_VERSION").filter(|v| !matches!(*v, "" | "0.0.0"));
+    assert_eq!(reply.core_build.as_deref(), build);
+    assert_eq!(reply.value.epoch, 4242);
+    assert!(reply.value.snapshot.config.is_some());
 }
 
 #[tokio::test]

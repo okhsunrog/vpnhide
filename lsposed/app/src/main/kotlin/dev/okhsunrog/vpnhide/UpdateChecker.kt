@@ -59,24 +59,8 @@ private val GIT_DESCRIBE_DEV_SUFFIX = Regex("""(?:-\d+-g[0-9a-f]+)?(?:-dirty)?$"
 
 internal fun baseVersion(version: String): String = normalizeVersion(version).replace(GIT_DESCRIBE_DEV_SUFFIX, "")
 
-// True when a module's version is meaningfully different from the app's,
-// i.e. both have real base versions and the bases disagree. Dev APKs on
-// top of the same release do not count as mismatch.
-internal fun versionsMismatch(
-    moduleVersion: String?,
-    appVersion: String,
-): Boolean {
-    if (moduleVersion == null) return false
-    return baseVersion(moduleVersion) != baseVersion(appVersion)
-}
-
-// Like [versionsMismatch] but compares the FULL version string (git-describe
-// dev suffix included). Used for the running-LSPosed-vs-installed-APK check:
-// the hook code lives in system_server and is only swapped on reboot, so a dev
-// who rebuilds + reinstalls the APK on the same base keeps running the old hook
-// until they reboot — base-compare hides that, full-compare surfaces it.
-// Release versions are clean (no suffix) so this is identical to
-// [versionsMismatch] for end users.
+// Hooks live in system_server until reboot. Include development suffixes when
+// a current measurement of the loaded hook code is unavailable.
 internal fun versionsMismatchFull(
     moduleVersion: String?,
     appVersion: String,

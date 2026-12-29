@@ -35,6 +35,7 @@ pub struct StateReply {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CorePublication {
+    pub core_build: Option<String>,
     pub backend_choice: Option<crate::CoreBackendChoiceStatus>,
     pub maintenance: Option<crate::CoreMaintenanceStatus>,
     pub attachment_evidence: crate::CoreAttachmentEvidence,
@@ -92,6 +93,7 @@ impl From<ClientReply<rpc::Published>> for StateReply {
         Self {
             connection_generation: reply.generation,
             state: CorePublication {
+                core_build: reply.core_build.as_deref().map(str::to_owned),
                 backend_choice: backend_choice.map(|choice| {
                     crate::CoreBackendChoiceStatus::from_intent(choice, &runtime.native)
                 }),

@@ -20,7 +20,6 @@ internal abstract class DashboardIssuesFixture {
         builtin: ModuleState = ModuleState.NotInstalled,
         kmodProblem: ModuleProblem? = null,
         pendingReboot: Set<FlashableModuleKind> = emptySet(),
-        mismatches: List<ModuleMismatch> = emptyList(),
         nativeBoot: NativeBootStatus? = null,
     ): ModuleFacts {
         val backends = NativeBackendStates(kmod = kmod, kpm = kpm, zygisk = zygisk, builtin = builtin)
@@ -33,7 +32,6 @@ internal abstract class DashboardIssuesFixture {
             backends = backends,
             nativeBackend = DisplayNativeBackend(null, ModuleState.NotInstalled),
             currentBootId = bootId,
-            mismatches = mismatches,
             nativeBoot = nativeBoot,
         )
     }

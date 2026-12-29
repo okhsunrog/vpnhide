@@ -66,6 +66,7 @@ class CoreStateBindingContractTest {
         )
     private val publication =
         CorePublication(
+            coreBuild = "2.0.2",
             backendChoice =
                 uniffi.vpnhide_core_ffi.CoreBackendChoiceStatus(
                     migrationOffer = null,
@@ -116,6 +117,7 @@ class CoreStateBindingContractTest {
     @Test
     fun `publication binding preserves native evidence holds and recovery together`() {
         val bound = publication.toState()
+        assertEquals("2.0.2", bound.coreBuild)
         assertEquals(listOf(8L), bound.operationsInFlight)
         assertTrue(bound.mutationHeld)
         assertEquals(setOf(ConfigPhase.Native), bound.heldResources)

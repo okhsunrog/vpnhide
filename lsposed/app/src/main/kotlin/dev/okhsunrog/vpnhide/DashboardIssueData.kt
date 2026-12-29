@@ -46,17 +46,6 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
             DashboardIssueReason("lsposed_install_failures", mapOf("detail" to detail))
         }
 
-        is DashboardIssue.CoreVersionMismatch -> {
-            DashboardIssueReason(
-                "module_version_mismatch",
-                mapOf(
-                    "component" to "core",
-                    "moduleVersion" to moduleVersion,
-                    "appVersion" to appVersion,
-                ),
-            )
-        }
-
         is DashboardIssue.ModuleBroken -> {
             DashboardIssueReason("module_broken", mapOf("artifact" to problem.downloadArtifact.orEmpty()))
         }

@@ -20,14 +20,19 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC53 and journal schema 23. Core reads schemas 1 through 23. New releases follow
+  RPC55 and journal schema 23. Core reads schemas 1 through 23. New releases follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica
 
 A process-owned session multiplexes tarpc requests. [Hello](../crates/core-daemon/src/server.rs)
-requires equal RPC versions. A channel failure cannot invalidate a newer
-connection. [Publisher](../crates/core-daemon/src/publisher.rs) exposes a watch
+requires equal RPC versions. Each channel carries the running worker's build
+from that handshake. The APK shows it only while its publication is current.
+Unstamped builds and the old `0.0.0` placeholder are unknown. A root manager's
+`module.prop` can describe a different installation during an update. Neither
+build label determines RPC compatibility or authorizes code. A channel failure
+cannot invalidate a newer connection.
+[Publisher](../crates/core-daemon/src/publisher.rs) exposes a watch
 snapshot, long-polled with `state_since(epoch, revision)`. Publication progress
 and config revision are distinct. A new epoch invalidates stale joins even if
 the config revision matches. Reconnecting retries reads. Never replay a mutation

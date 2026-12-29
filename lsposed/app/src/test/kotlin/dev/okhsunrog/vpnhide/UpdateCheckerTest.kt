@@ -134,56 +134,6 @@ class BaseVersionTest {
     }
 }
 
-class VersionsMismatchTest {
-    @Test
-    fun `identical versions do not mismatch`() {
-        assertFalse(versionsMismatch("0.6.2", "0.6.2"))
-    }
-
-    @Test
-    fun `v-prefix difference does not mismatch`() {
-        assertFalse(versionsMismatch("v0.6.2", "0.6.2"))
-    }
-
-    @Test
-    fun `dev-build app on top of release module does not mismatch`() {
-        // The false-warning bug: app is built from 14 commits past tag
-        // 0.6.2; module is the released 0.6.2. Base versions are equal,
-        // so no warning.
-        assertFalse(versionsMismatch("0.6.2", "0.6.2-14-g1f2205e"))
-        assertFalse(versionsMismatch("0.6.2-14-g1f2205e", "0.6.2"))
-    }
-
-    @Test
-    fun `two dev builds on same base do not mismatch`() {
-        assertFalse(versionsMismatch("0.6.2-3-gabc1234", "0.6.2-14-g1f2205e"))
-    }
-
-    @Test
-    fun `dirty dev build on same release does not mismatch`() {
-        assertFalse(versionsMismatch("0.6.2", "0.6.2-14-g1f2205e-dirty"))
-        assertFalse(versionsMismatch("0.6.2", "0.6.2-dirty"))
-    }
-
-    @Test
-    fun `different release versions do mismatch`() {
-        assertTrue(versionsMismatch("0.6.1", "0.6.2"))
-        assertTrue(versionsMismatch("0.5.0", "0.6.2"))
-    }
-
-    @Test
-    fun `dev build on different base does mismatch`() {
-        assertTrue(versionsMismatch("0.6.1", "0.6.2-14-g1f2205e"))
-    }
-
-    @Test
-    fun `null module version never mismatches`() {
-        // Unknown/missing module version is handled upstream; don't emit
-        // a false mismatch when we simply don't have a module version.
-        assertFalse(versionsMismatch(null, "0.6.2"))
-    }
-}
-
 class VersionsMismatchFullTest {
     @Test
     fun `identical full versions do not mismatch`() {

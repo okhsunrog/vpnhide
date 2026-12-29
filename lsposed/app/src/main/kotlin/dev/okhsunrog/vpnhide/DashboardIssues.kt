@@ -71,13 +71,6 @@ internal sealed interface DashboardIssue {
 
     // ── Module ──
 
-    data class CoreVersionMismatch(
-        val moduleVersion: String,
-        val appVersion: String,
-        /** Offered only when the installed Core package is the older side. */
-        val downloadArtifact: String?,
-    ) : Module
-
     /**
      * Integrity or load diagnosis shared with the module card via
      * `ModuleState.withBrokenReason`. Keep facts here; render the banner with
@@ -180,7 +173,6 @@ internal data class ModuleFacts(
     val nativeBackend: DisplayNativeBackend,
     /** Bind the Java measurement to the same boot as the current module status. */
     val currentBootId: String,
-    val mismatches: List<ModuleMismatch>,
     val builtinKernelPresent: Boolean = false,
     /** Core's once-per-boot native decision; null when core did not report one. */
     val nativeBoot: NativeBootStatus? = null,
@@ -256,14 +248,10 @@ internal data class DashboardFacts(
  *
  * Order is load-bearing: the screen groups by severity but keeps emission
  * order inside each group, so the first error a user reads is decided here.
- * The eight calls below ARE that order — previously it was implied by the
- * physical layout of a 290-line block, where inserting a guard in the wrong
- * place silently reordered the banners.
  */
 internal fun dashboardIssues(facts: DashboardFacts): List<DashboardIssue> =
     buildList {
         addAll(lsposedIssues(facts))
-        addAll(moduleVersionIssues(facts))
         addAll(targetIssues(facts))
         addAll(environmentIssues(facts))
         addAll(moduleProblemIssues(facts))
@@ -320,27 +308,6 @@ private fun lsposedConfigIssues(lsposed: LsposedFacts): List<DashboardIssue> =
                 }
             }
         }
-    }
-
-private fun moduleVersionIssues(facts: DashboardFacts): List<DashboardIssue> =
-    if (facts.developer.ignoreVersionMismatch) {
-        emptyList()
-    } else {
-        moduleVersionIssuesFor(facts)
-    }
-
-private fun moduleVersionIssuesFor(facts: DashboardFacts): List<DashboardIssue> =
-    facts.modules.mismatches.filter { it.kind == FlashableModuleKind.Core }.map { mismatch ->
-        // Offer the newer module for download only when the installed module is the
-        // older side — a module newer than the app means the app is what's behind,
-        // and re-flashing the module would not fix that.
-        val moduleOlder =
-            (compareSemver(baseVersion(mismatch.moduleVersion), baseVersion(mismatch.appVersion)) ?: 0) < 0
-        DashboardIssue.CoreVersionMismatch(
-            moduleVersion = mismatch.moduleVersion,
-            appVersion = mismatch.appVersion,
-            downloadArtifact = if (moduleOlder) CORE_PACKAGE_ARTIFACT else null,
-        )
     }
 
 private fun targetIssues(facts: DashboardFacts): List<DashboardIssue> =

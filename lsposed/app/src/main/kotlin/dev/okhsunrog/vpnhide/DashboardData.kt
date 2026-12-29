@@ -155,30 +155,6 @@ private fun CoreApplyState.label(): String =
         is CoreApplyState.Uncertain -> reason.name
     }
 
-internal data class ModuleMismatch(
-    val kind: FlashableModuleKind,
-    val moduleVersion: String,
-    val appVersion: String,
-)
-
-// Pure: given a list of (state, kind) pairs and the app version, returns
-// the subset whose base version disagrees with the app. Extracted so the
-// three kmod / zygisk / ports callsites in loadDashboardState share one
-// code path instead of three near-identical if-blocks.
-internal fun detectModuleMismatches(
-    modules: List<Pair<ModuleState, FlashableModuleKind>>,
-    appVersion: String,
-): List<ModuleMismatch> =
-    modules.mapNotNull { (state, kind) ->
-        val installed = state as? ModuleState.Installed ?: return@mapNotNull null
-        val moduleVersion = installed.version ?: return@mapNotNull null
-        if (versionsMismatch(moduleVersion, appVersion)) {
-            ModuleMismatch(kind, moduleVersion, appVersion)
-        } else {
-            null
-        }
-    }
-
 internal sealed interface LsposedFramework {
     data object NotInstalled : LsposedFramework
 
@@ -500,7 +476,6 @@ private fun deriveModuleFact(
 /** Every module's state, as the cards show it and the banners read it. */
 private fun deriveModuleFacts(
     sections: Map<String, String>,
-    appVersion: String,
     nativeBoot: NativeBootStatus?,
     nativeStatus: NativeStatusSnapshot,
 ): ModuleFacts {
@@ -520,7 +495,6 @@ private fun deriveModuleFacts(
         reZygisk515Android17 = sections["rezygisk_515_android17"]?.trim() == "1",
         nativeBoot = nativeBoot,
         builtinKernelPresent = nativeStatus.current && nativeStatus.model?.observed == NativeBackendId.Builtin,
-        mismatches = detectModuleMismatches(listOf(ports.state to FlashableModuleKind.Core), appVersion),
     )
 }
 
@@ -722,7 +696,7 @@ internal suspend fun deriveDashboardRootFacts(
 
     val appVersion = BuildConfig.VERSION_NAME
     val nativeStatus = rootSnapshot.core.nativeStatusSnapshot()
-    val modules = deriveModuleFacts(sections, appVersion, rootSnapshot.nativeBoot, nativeStatus)
+    val modules = deriveModuleFacts(sections, rootSnapshot.nativeBoot, nativeStatus)
     StartupTrace.mark("dashboard_modules_done")
     StartupTrace.mark("dashboard_kernel_done")
 

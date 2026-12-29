@@ -28,6 +28,7 @@ internal data class CoreDashboardData(
     val detail: String? = null,
     val ports: CorePortsHealth = CorePortsHealth.Unknown,
     val portsTargets: Int? = null,
+    val runningVersion: String? = null,
 )
 
 internal fun coreDashboardData(
@@ -53,6 +54,7 @@ internal fun coreDashboardData(
         (state?.storageFault ?: state?.startupError ?: update.failureDetail)?.take(512),
         ports,
         targets,
+        state?.coreBuild,
     )
 }
 

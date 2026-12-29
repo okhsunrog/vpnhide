@@ -63,6 +63,8 @@ Every packaging step runs `./scripts/build-version.py` to compute the version st
 This string goes into:
 
 - `module.prop` `version=...` (visible in the Magisk/KSU manager app)
+- The Core worker's `hello` reply, stamped from the same value before compilation.
+  The APK can distinguish the running build from the installed module during an update.
 - APK `versionName` (visible in Android Settings → Apps, diagnostic debug zip, `BuildConfig.VERSION_NAME`)
 - Inside the zip filenames (only for release tags; dev artifacts in CI keep a stable name)
 

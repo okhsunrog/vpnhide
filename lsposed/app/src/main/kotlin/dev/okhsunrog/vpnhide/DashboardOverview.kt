@@ -154,7 +154,10 @@ internal fun DashboardOverview(
                     } else {
                         Text(stringResource(coreHealthResource(core.health)))
                         core.detail?.let { Text(it) }
-                        core.installedVersion?.let { Text(stringResource(R.string.dashboard_core_installed, it)) }
+                        core.runningVersion?.let { Text(stringResource(R.string.dashboard_running_version, it)) }
+                        core.installedVersion?.takeUnless { it == core.runningVersion }?.let {
+                            Text(stringResource(R.string.dashboard_core_installed, it))
+                        }
                         if (native.current) NativeCoreStatusCard(native)
                         heartbeat?.let {
                             Text(stringResource(workerHookLabel(it.status)))

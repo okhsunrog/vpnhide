@@ -369,9 +369,6 @@
     <string name="dashboard_issue_ports_rules_inactive">Ports is enabled for apps, but iptables rules are not active. Reboot or tap Save in Hiding; if it stays this way, collect a debug log so the core\'s Ports status and log are included.</string>
     <string name="dashboard_issue_ports_apply_failed">Ports is enabled for apps, but iptables rules are not active. Last apply failed: %1$s. Collect a debug log so the core\'s Ports status and log are included.</string>
     <string name="dashboard_issue_version_mismatch">LSPosed module version mismatch: running %1$s, installed %2$s. Reboot the device to apply the update.</string>
-    <string name="dashboard_issue_update_core">Core module version %1$s is older than app version %2$s. Open KernelSU/Magisk → Modules to update.</string>
-    <string name="dashboard_issue_update_app_for_core">Core module version %1$s is newer than app version %2$s. Update the VPN Hide app.</string>
-    <string name="dashboard_issue_core_version_mismatch">Core module version mismatch: module %1$s, app %2$s. Open KernelSU/Magisk → Modules to update the module.</string>
     <string name="dashboard_running_version">Running module version: %s</string>
 
     <!-- kmod variant / load diagnostics -->
@@ -472,8 +469,8 @@
     <string name="settings_developer_sub">Changelog, version checks, the agent bridge and debug logging</string>
     <string name="settings_suppress_changelog">Skip the changelog</string>
     <string name="settings_suppress_changelog_sub">Don\'t open the list of changes on the first launch after the version changes. Useful when rebuilding the app several times a day.</string>
-    <string name="settings_ignore_version_mismatch">Ignore version mismatches</string>
-    <string name="settings_ignore_version_mismatch_sub">Drop every Dashboard notice about module, LSPosed hook and app versions drifting apart. The versions themselves stay on the cards.</string>
+    <string name="settings_ignore_version_mismatch">Ignore LSPosed version warnings</string>
+    <string name="settings_ignore_version_mismatch_sub">Hide the Dashboard warning when the loaded hooks and the installed APK have different versions. Core connection errors remain visible.</string>
     <string name="settings_config_section">Configuration</string>
     <string name="settings_config_backup_title">Config backup</string>
     <string name="settings_config_backup_sub">Save or restore the canonical JSON config</string>

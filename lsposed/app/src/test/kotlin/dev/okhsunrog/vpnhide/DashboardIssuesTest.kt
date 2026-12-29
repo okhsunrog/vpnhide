@@ -213,47 +213,19 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
         assertTrue(failuresOnly.has<DashboardIssue.LsposedInstallFailures>())
     }
 
-    // ── Module versions ──
-
     @Test
-    fun `an older module is offered for download, a newer one is not`() {
-        val older =
-            dashboardIssues(
-                facts(
-                    modules =
-                        moduleFacts(
-                            mismatches = listOf(ModuleMismatch(FlashableModuleKind.Core, "1.2.0", "1.2.5")),
-                        ),
-                ),
-            ).filterIsInstance<DashboardIssue.CoreVersionMismatch>().single()
-        val newer =
-            dashboardIssues(
-                facts(
-                    modules =
-                        moduleFacts(
-                            mismatches = listOf(ModuleMismatch(FlashableModuleKind.Core, "1.3.0", "1.2.5")),
-                        ),
-                ),
-            ).filterIsInstance<DashboardIssue.CoreVersionMismatch>().single()
-
-        assertEquals("vpnhide-core.zip", older.downloadArtifact)
-        // The app is the lagging side here — re-flashing the module fixes nothing.
-        assertEquals(null, newer.downloadArtifact)
-    }
-
-    @Test
-    fun `legacy backend version metadata cannot offer a separate installation`() {
-        val backends = listOf(FlashableModuleKind.Kmod, FlashableModuleKind.Builtin, FlashableModuleKind.Kpm, FlashableModuleKind.Zygisk)
-        val issues =
-            dashboardIssues(
-                facts(
-                    modules =
-                        moduleFacts(
-                            mismatches = backends.map { ModuleMismatch(it, "1.0.0", "2.0.0") },
-                        ),
-                ),
-            )
-        assertFalse(issues.has<DashboardIssue.CoreVersionMismatch>())
+    fun `different APK and Core builds and legacy versions never suggest an upgrade`() {
+        listOf("2.0.0", "2.0.2", null).forEach { version ->
+            val issues =
+                dashboardIssues(
+                    facts(
+                        modules = moduleFacts(ports = installed(version), kmod = installed("1.0.0")),
+                        lsposed = LsposedState.Active(version = "2.0.1", targetCount = 3),
+                        appVersion = "2.0.1",
+                    ),
+                )
+            assertTrue(issues.isEmpty())
+        }
     }
 
     @Test
@@ -397,29 +369,17 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
     }
 
     @Test
-    fun `ignoreVersionMismatch drops every version notice, module and hook alike`() {
+    fun `ignoreVersionMismatch drops the hook version notice`() {
         fun issuesWith(ignore: Boolean) =
             dashboardIssues(
                 facts(
-                    modules =
-                        moduleFacts(
-                            mismatches =
-                                listOf(
-                                    ModuleMismatch(FlashableModuleKind.Zygisk, "1.2.5", "1.3.0"),
-                                    ModuleMismatch(FlashableModuleKind.Core, "1.2.5", "1.3.0"),
-                                ),
-                        ),
                     lsposed = LsposedState.Active(version = "1.2.5-268-g96631d53", targetCount = 3),
                     appVersion = "1.3.0",
                     developer = DeveloperFlags(ignoreVersionMismatch = ignore),
                 ),
             )
 
-        // The base versions genuinely differ here (1.2.5 vs 1.3.0), which is why
-        // comparing base versions only was never enough to quiet this down.
-        assertTrue(issuesWith(ignore = false).has<DashboardIssue.CoreVersionMismatch>())
         assertTrue(issuesWith(ignore = false).has<DashboardIssue.LsposedVersionMismatch>())
-        assertFalse(issuesWith(ignore = true).has<DashboardIssue.CoreVersionMismatch>())
         assertFalse(issuesWith(ignore = true).has<DashboardIssue.LsposedVersionMismatch>())
     }
 
@@ -430,7 +390,6 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
                 facts(
                     modules =
                         moduleFacts(
-                            mismatches = listOf(ModuleMismatch(FlashableModuleKind.Zygisk, "1.2.5", "1.3.0")),
                             pendingReboot = setOf(FlashableModuleKind.Core),
                         ),
                     environment = environment(selinuxPermissive = true),

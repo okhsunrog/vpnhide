@@ -9,14 +9,17 @@ import org.junit.Test
 class DashboardIssueReasonTest {
     @Test
     fun `version reason and parameters survive localized wording changes`() {
-        val issue = DashboardIssue.CoreVersionMismatch("1.2.0", "1.3.0", null)
+        val issue = DashboardIssue.LsposedVersionMismatch("1.2.0", "1.3.0", degraded = false)
         val reason = issue.toReason()
-        assertEquals("module_version_mismatch", reason.kind)
-        assertEquals(mapOf("component" to "core", "moduleVersion" to "1.2.0", "appVersion" to "1.3.0"), reason.parameters)
+        assertEquals("lsposed_version_mismatch", reason.kind)
+        assertEquals(
+            mapOf("component" to "lsposed", "runningVersion" to "1.2.0", "appVersion" to "1.3.0", "degraded" to "false"),
+            reason.parameters,
+        )
         val english = DashboardMessage(DashboardMessageSeverity.WARNING, "Update module", reason = reason, presentationLanguage = "en")
         val russian = english.copy(text = "Обновите модуль", presentationLanguage = "ru")
         assertEquals(english.reason, russian.reason)
-        assertTrue(Json.encodeToString(russian).contains("module_version_mismatch"))
+        assertTrue(Json.encodeToString(russian).contains("lsposed_version_mismatch"))
     }
 
     @Test

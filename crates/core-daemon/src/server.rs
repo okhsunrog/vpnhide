@@ -49,8 +49,12 @@ mod command_tests;
 #[path = "rpc_bounds_tests.rs"]
 mod rpc_bounds_tests;
 
-/// This core build, reported in the handshake for diagnostics only.
-pub const CORE_BUILD: &str = env!("CARGO_PKG_VERSION");
+/// Identity of this executable, independent of the manager's active/staged
+/// module directory. A direct cargo build may have no distribution version.
+pub const CORE_BUILD: &str = match option_env!("VPNHIDE_BUILD_VERSION") {
+    Some(version) => version,
+    None => "",
+};
 
 // Keep the driver bound above tracked requests: it must continue polling the
 // channel to flush responses/cancellations, including for a slow reader.

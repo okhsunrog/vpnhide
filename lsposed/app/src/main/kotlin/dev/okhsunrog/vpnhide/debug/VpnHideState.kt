@@ -53,7 +53,7 @@ import kotlinx.serialization.json.JsonElement
  *    names, which also made them unmovable between packages.
  * 1: initial.
  */
-internal const val VPNHIDE_STATE_SCHEMA: Int = 24
+internal const val VPNHIDE_STATE_SCHEMA: Int = 25
 
 /**
  * What to include in a captured [VpnHideState]. The ONE source of truth for the

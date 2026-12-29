@@ -32,9 +32,8 @@ private fun err(
 
 private fun warn(
     text: String,
-    downloadArtifact: String? = null,
     helpArticle: String? = null,
-) = DashboardMessage(DashboardMessageSeverity.WARNING, text, downloadArtifact = downloadArtifact, helpArticle = helpArticle)
+) = DashboardMessage(DashboardMessageSeverity.WARNING, text, helpArticle = helpArticle)
 
 private fun info(
     text: String,
@@ -106,20 +105,6 @@ private fun DashboardIssue.Lsposed.lsposedMessage(
 
 private fun DashboardIssue.Module.moduleMessage(res: Resources): DashboardMessage =
     when (this) {
-        is DashboardIssue.CoreVersionMismatch -> {
-            // A version gap is a warning: the modules keep working, the user just
-            // needs to update the lagging side.
-            warn(
-                buildCoreVersionIssue(
-                    res = res,
-                    moduleVersion = moduleVersion,
-                    appVersion = appVersion,
-                ),
-                downloadArtifact = downloadArtifact,
-                helpArticle = HelpArticle.UPDATING,
-            )
-        }
-
         // Share the card diagnosis, but render its text with the current locale.
         is DashboardIssue.ModuleBroken -> {
             err(
@@ -252,26 +237,6 @@ private val FlashableModuleKind.displayName: String
             FlashableModuleKind.Zygisk -> "Zygisk"
             FlashableModuleKind.Core -> "Core"
         }
-
-// Complexity is inherent: three per-kind string tables (older / newer / equal),
-// one arm per flashable module in each. Adding the built-in backend nudged the
-// branch count past the threshold, but the shape is flat dispatch, not tangled
-// control flow.
-@Suppress("CyclomaticComplexMethod")
-private fun buildCoreVersionIssue(
-    res: Resources,
-    moduleVersion: String,
-    appVersion: String,
-): String =
-    res.getString(
-        when (compareSemver(normalizeVersion(moduleVersion), normalizeVersion(appVersion))) {
-            null, 0 -> R.string.dashboard_issue_core_version_mismatch
-            in Int.MIN_VALUE..-1 -> R.string.dashboard_issue_update_core
-            else -> R.string.dashboard_issue_update_app_for_core
-        },
-        moduleVersion,
-        appVersion,
-    )
 
 /**
  * An LSPosed scope entry (`pkg` or `pkg/user`) as the user would recognise it.

@@ -55,7 +55,11 @@ def main() -> int:
         return 1
     print(f"Using NDK: {android_ndk_home}")
 
+    # The running worker and the ZIP must describe the same build even when
+    # the manager has another version staged on disk.
+    build_version = get_build_version(repo_root)
     env = os.environ.copy()
+    env["VPNHIDE_BUILD_VERSION"] = build_version
     env["ANDROID_NDK_HOME"] = android_ndk_home
     target_dir = Path(env.get("CARGO_TARGET_DIR", repo_root / "target"))
 
@@ -91,7 +95,6 @@ def main() -> int:
         shutil.copy(built, dest)
         dest.chmod(0o755)
 
-    build_version = get_build_version(repo_root)
     module_prop = staging / "module.prop"
     content = module_prop.read_text(encoding="utf-8")
     content = re.sub(r"^version=.*", f"version=v{build_version}", content, flags=re.MULTILINE)

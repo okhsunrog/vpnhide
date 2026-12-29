@@ -1,7 +1,7 @@
 # Reading a VPN Hide debug bundle
 
 Start with `state.json` inside the exported ZIP. This guide describes the current
-schema 24, paired APK/Core RPC55 and diagnostic contract 16. Historical captures use
+schema 25, paired APK/Core RPC55 and diagnostic contract 16. Historical captures use
 [the versioned reference](archive/2026-11-03-debug-bundle-legacy-reference.md).
 Current exports do not require a foreign VPN or split-tunnel membership, and
 collecting a file does not admit a diagnostic run.
@@ -51,6 +51,7 @@ wire versions are separate boundaries.
 
 | Schema | Shipped in | What changed |
 |---|---|---|
+| 25 | main (unreleased) | When the Dashboard is included, `dashboard.core.runningVersion` is the build reported on the current connection. It can differ from `installedVersion` during replacement. A missing build or disconnected client yields null. Version labels alone no longer generate a Core incompatibility warning. |
 | 24 | main (unreleased) | `assessment.nativeVerdict` and `assessment.frameworkVerdict` summarize their own rows. `run.zygisk` carries the [worker's optional hook report](diagnostics.md#dashboard). The older `zygisk_status` file in the debug snapshot describes the main app process. |
 | 23 | main (unreleased) | `device.pageSizeBytes` records the system page size in bytes when available. |
 | 22 | main (unreleased) | A matching Zygisk publication can complete setup. Removed the always-false `nativeStatus.model.processCoverageComplete` field and the `awaiting_process_evidence` status. The pending filesystem reboot reason keeps `enabling` and drops the redundant `zygisk` parameter. Process observations remain separate. |

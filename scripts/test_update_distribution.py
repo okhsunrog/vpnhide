@@ -21,6 +21,48 @@ def load(relative: str):
 
 
 class UpdateDistributionTests(unittest.TestCase):
+    def test_core_passes_one_stamp_to_cargo_module_and_provenance(self):
+        module = load("core/build.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "core/build.py"
+            source = script.parent / "module"
+            source.mkdir(parents=True)
+            (source / "module.prop").write_text("id=vpnhide_core\nversion=v1.0.0\n")
+            for triple, _ in module.ABIS.values():
+                binary = root / "target" / triple / "release/vpnhide-core"
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"fixture")
+            with (
+                patch.object(module, "__file__", str(script)),
+                patch.object(module, "detect_android_ndk", return_value=directory),
+                patch.dict(
+                    os.environ,
+                    {
+                        "VPNHIDE_BUILD_VERSION": "v2.0.2",
+                        "CARGO_TARGET_DIR": str(root / "target"),
+                        "UPDATE_JSON_URL": "",
+                    },
+                ),
+                patch.object(module.subprocess, "run") as run,
+                patch.object(module, "stamp") as stamp,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                for feed in ("", "https://example.invalid/update-core.json"):
+                    os.environ["UPDATE_JSON_URL"] = feed
+                    self.assertEqual(module.main(), 0)
+                    self.assertEqual(run.call_args.kwargs["env"]["VPNHIDE_BUILD_VERSION"], "2.0.2")
+                    stamp.assert_called_with(
+                        root / "core/target/module-staging", root, "core", "2.0.2"
+                    )
+                    with zipfile.ZipFile(root / "core/target/vpnhide-core.zip") as archive:
+                        props = archive.read("module.prop").decode().splitlines()
+                        self.assertIn("version=v2.0.2", props)
+                        self.assertEqual(
+                            [line for line in props if line.startswith("updateJson=")],
+                            [f"updateJson={feed}"] if feed else [],
+                        )
+
     def test_dwarf_profiles_use_separate_derived_images_locally_and_in_ci(self):
         module = load("kmod/build.py")
         with (
