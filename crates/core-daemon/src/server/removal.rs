@@ -9,8 +9,19 @@ use vpnhide_core_rpc::{
 };
 
 impl CoreState {
+    fn removal_result(&self) -> Option<Outcome> {
+        *self.removal.try_read().ok()?
+    }
+
     pub(crate) fn retired(&self) -> bool {
-        self.removal.get().is_some()
+        self.removal_result().is_some()
+    }
+
+    // Both the dashboard and the observer can create a KPM control lock.
+    // A read started by the reset publication must not recreate erased data.
+    pub(crate) fn while_installed<T>(&self, read: impl FnOnce() -> T) -> Option<T> {
+        let status = self.removal.try_read().ok()?;
+        status.is_none().then(read)
     }
 
     pub(super) fn remove_vpn_hide(
@@ -20,8 +31,8 @@ impl CoreState {
         deadline: Instant,
         token: CancellationToken,
     ) -> Outcome {
-        if let Some(result) = self.removal.get() {
-            return *result;
+        if let Some(result) = self.removal_result() {
+            return result;
         }
         self.call_writer(move |state| {
             if token.is_cancelled() || Instant::now() >= deadline {
@@ -32,7 +43,7 @@ impl CoreState {
             };
             state.remove_on_writer(epoch, base, &exe, 0)
         })
-        .unwrap_or_else(|_| self.removal.get().copied().unwrap_or(Outcome::Busy))
+        .unwrap_or_else(|_| self.removal_result().unwrap_or(Outcome::Busy))
     }
 
     fn remove_on_writer(&self, epoch: u64, base: BaseRef, running: &File, uid: u32) -> Outcome {
@@ -82,6 +93,9 @@ impl CoreState {
         let result = self
             .diagnostics
             .while_idle(|| {
+                let Ok(mut status) = self.removal.try_write() else {
+                    return Outcome::Busy;
+                };
                 if !self.clear_for_removal(base) {
                     return Outcome::CleanupFailed;
                 }
@@ -90,13 +104,13 @@ impl CoreState {
                 }
                 // Once marked, even a failed final erase must not admit more
                 // mutations. A new worker is possible only after manager recovery.
-                *self.removal.get_or_init(|| {
-                    if crate::effects::erase_private_state(&paths.root).is_ok() {
-                        Outcome::PendingReboot
-                    } else {
-                        Outcome::Incomplete
-                    }
-                })
+                let outcome = if crate::effects::erase_private_state(&paths.root).is_ok() {
+                    Outcome::PendingReboot
+                } else {
+                    Outcome::Incomplete
+                };
+                *status = Some(outcome);
+                outcome
             })
             .unwrap_or(Outcome::Busy);
         if self.retired() {

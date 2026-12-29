@@ -114,6 +114,10 @@ An unavailable Core never authorizes an offline wipe.
 Core first runs its existing durable reset, including Native policy, Ports,
 Zygisk revocation and saved key cleanup. A known delivery failure can leave
 a live effect until reboot. Unconfirmed cleanup preserves recovery data.
+Counter snapshots and backend observations share read access. The final
+wipe needs exclusive access because even a status read can recreate
+`vpnhide_kpm/ctl.lock`. If a read is in progress the request can report
+busy before touching data. A later queued write cannot recreate the journal.
 Only after cleanup does the writer mark the verified Core directory for
 manager removal. It then erases private Core data and retires the writer.
 The old reset receipt alone cannot confirm that the module is marked.

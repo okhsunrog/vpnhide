@@ -37,17 +37,20 @@ async fn refresh_backend(state: &Arc<CoreState>) -> Refresh {
         .unwrap_or_else(|| Path::new("/proc/vpnhide_ctl").to_path_buf());
     let modules = backend::kernel_modules_from_env();
     let kpm = backend::kpm_lock_from_env();
+    let owner = state.clone();
     let observed = tokio::task::spawn_blocking(move || {
-        backend::detect_managed(
-            &ctl,
-            modules
-                .as_deref()
-                .unwrap_or_else(|| Path::new(backend::MODULES_ROOT)),
-            kpm.as_deref(),
-        )
+        owner.while_installed(|| {
+            backend::detect_managed(
+                &ctl,
+                modules
+                    .as_deref()
+                    .unwrap_or_else(|| Path::new(backend::MODULES_ROOT)),
+                kpm.as_deref(),
+            )
+        })
     })
     .await;
-    let Ok(observed) = observed else {
+    let Ok(Some(observed)) = observed else {
         return refresh;
     };
     state.publisher.update_if_changed(|snapshot| {

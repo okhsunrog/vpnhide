@@ -103,7 +103,7 @@ pub struct CoreState {
     diagnostics: Arc<crate::autonomous::coordinator::Coordinator>,
     engine: crate::command_engine::CommandEngine,
     // Volatile only. Never turn an ordinary manager uninstall into a data wipe.
-    removal: std::sync::OnceLock<vpnhide_core_rpc::RemovalResult>,
+    removal: std::sync::RwLock<Option<vpnhide_core_rpc::RemovalResult>>,
     shutting_down: std::sync::atomic::AtomicBool,
     shutdown_gate: Mutex<()>,
     logcat_gate: Mutex<()>,
@@ -1900,8 +1900,11 @@ impl CoreState {
 
     /// Run a batch of fixed probes (blocking).
     pub fn collect_diagnostics(&self, request: &DiagnosticsRequest) -> DiagnosticsReport {
-        let env = self.probe_env.read().expect("probe env").clone();
-        crate::diagnostics::collect(&env, request)
+        self.while_installed(|| {
+            let env = self.probe_env.read().expect("probe env").clone();
+            crate::diagnostics::collect(&env, request)
+        })
+        .unwrap_or_default()
     }
 
     /// Query a settled/in-flight operation record.

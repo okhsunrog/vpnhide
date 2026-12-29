@@ -63,7 +63,33 @@ fn removal_erases_data_marks_only_core_and_stops_queued_writes() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let state = fixture(root);
-    assert_eq!(remove(&state, worker(root)), Outcome::PendingReboot);
+    // Hold the writer until both removal and a later write are in its queue.
+    // The latter would recreate operations.json if it were allowed to run.
+    let (resume, pending) = std::sync::mpsc::channel();
+    let (removed, result) = std::sync::mpsc::channel();
+    let (next, queued) = std::sync::mpsc::channel();
+    let current = worker(root);
+    let base = BaseRef {
+        revision: state.config_revision(),
+    };
+    state
+        .engine
+        .enqueue_test(Box::new(move |s| {
+            pending.recv().unwrap();
+            removed
+                .send(s.remove_on_writer(73, base, &current, unsafe { libc::geteuid() }))
+                .unwrap();
+        }))
+        .unwrap();
+    state
+        .engine
+        .enqueue_test(Box::new(move |s| {
+            let _ = next.send(s.issue_operation_id_direct());
+        }))
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(result.recv().unwrap(), Outcome::PendingReboot);
+    assert!(queued.recv().is_err());
     assert!(root.join("data/adb/modules/vpnhide_core/remove").is_file());
     assert!(!root.join("data/adb/modules/provider/remove").exists());
     assert!(root.join("data/adb/modules/provider").is_dir());
@@ -203,4 +229,27 @@ fn legacy_magisk_umask_is_accepted_only_inside_an_owner_only_parent() {
     assert!(state.has_config());
     fs::set_permissions(&adb, fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(remove(&state, worker(root)), Outcome::PendingReboot);
+}
+
+#[test]
+fn in_flight_counter_read_cannot_recreate_the_lock_after_erasure() {
+    let _env = crate::ports::test_env_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let state = fixture(root);
+    let kpm = root.join("data/adb/vpnhide_kpm");
+    let read = || {
+        fs::create_dir_all(&kpm).unwrap();
+        fs::write(kpm.join("ctl.lock"), []).unwrap();
+    };
+    state
+        .while_installed(|| {
+            assert_eq!(remove(&state, worker(root)), Outcome::Busy);
+            assert!(state.has_config());
+            read();
+        })
+        .unwrap();
+    assert_eq!(remove(&state, worker(root)), Outcome::PendingReboot);
+    assert!(state.while_installed(read).is_none());
+    assert!(!kpm.exists());
 }
