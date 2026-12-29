@@ -79,8 +79,16 @@ The committed `module.prop` files are **not** modified — `kmod/build.py` and `
 and signed descriptor. Component/base ZIPs are internal assembly inputs. Their
 producer metadata has no independent updateJson channel.
 
-`scripts/update-json.sh` updates only `update-core.json` after publication. Existing
-`update-kmod-*`, `update-kpm` and `update-zygisk` files are frozen compatibility data
+Tag builds pass the URL of `main/update-json/update-core.json` to the Core packager.
+Branch and local builds omit `updateJson` by default.
+`scripts/update-json.sh` updates only `update-core.json` after publication.
+Run it at the release revision. It uses `VERSION` for the download tag and
+`core/module/module.prop` for Core's version and versionCode. In an APK-only
+release, the reuploaded ZIP must retain the previous Core metadata and signed
+bytes. The generator reads source metadata and cannot verify a published ZIP.
+The release tooling still needs independent component selection and verification.
+
+Existing `update-kmod-*`, `update-kpm` and `update-zygisk` files are frozen compatibility data
 for old installations and must not be rewritten to nonexistent 2.0 assets or
 redirected to a different module identity. Do not publish an update feed for a
 draft release or use it as a substitute for paired APK/Core compatibility.

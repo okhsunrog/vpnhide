@@ -1032,6 +1032,7 @@ jobs:
       - name: Build module zip
         env:
           VPNHIDE_CORE_TRUST_FILE: ${{ github.workspace }}/.artifacts/release-trust/core-trust.json
+          UPDATE_JSON_URL: ${{ startsWith(github.ref, 'refs/tags/v') && 'https://raw.githubusercontent.com/okhsunrog/vpnhide/main/update-json/update-core.json' || '' }}
         run: |
           export VPNHIDE_BUILD_SEQUENCE="$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))"
           python3 core/build.py

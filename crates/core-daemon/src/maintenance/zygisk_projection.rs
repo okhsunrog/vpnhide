@@ -127,8 +127,9 @@ impl ProjectionPaths {
             uid,
             Instant::now() + BUDGET,
         )?;
-        let properties =
-            super::manager::simple_properties(std::str::from_utf8(&prop).map_err(|_| invalid())?)?;
+        let properties = vpnhide_artifact_model::module_prop::parse(
+            std::str::from_utf8(&prop).map_err(|_| invalid())?,
+        )?;
         if properties.get("id").map(String::as_str) != Some("vpnhide_core") {
             return Err(invalid());
         }
@@ -150,7 +151,7 @@ fn managed_properties(root: &File, uid: u32, deadline: Instant) -> io::Result<()
     let prop = std::str::from_utf8(&prop).map_err(|_| invalid())?;
     // Friendly manager labels are mutable. An independent update channel,
     // installer or other property is not part of this managed projection.
-    let properties = super::manager::simple_properties(prop)?;
+    let properties = vpnhide_artifact_model::module_prop::parse(prop)?;
     if properties.keys().any(|k| {
         !matches!(
             k.as_str(),

@@ -11,6 +11,7 @@ pub mod fixtures;
 #[cfg(feature = "archives")]
 pub mod initramfs;
 pub mod manifest;
+pub mod module_prop;
 pub mod package;
 pub mod zygisk_projection;
 pub use manifest::MAX_PAYLOAD_BYTES;

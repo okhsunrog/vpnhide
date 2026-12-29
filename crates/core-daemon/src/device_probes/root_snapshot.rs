@@ -151,7 +151,7 @@ pub(super) fn known_rezygisk_install(paths: &Paths, sdk: Option<&str>) -> bool {
     }
     let dir = paths.module(ID);
     let Some(props) = read_text(&dir.join("module.prop"))
-        .and_then(|raw| crate::maintenance::manager::simple_properties(&raw).ok())
+        .and_then(|raw| vpnhide_artifact_model::module_prop::parse(&raw).ok())
     else {
         return false;
     };

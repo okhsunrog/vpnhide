@@ -179,22 +179,6 @@ fn ambiguous_manager_and_symlink_escape_are_refused() {
     assert!(Manager::discover_owned(root.path(), unsafe { libc::geteuid() }).is_err());
 }
 #[test]
-fn properties_do_not_guess_escaped_or_duplicate_installer_semantics() {
-    for raw in [
-        "metamodule:true",
-        "metamodule true",
-        "metamodule=tr\\ue",
-        "metamodule=true\nmetamodule=false",
-    ] {
-        assert!(simple_properties(raw).is_err(), "{raw}");
-    }
-    assert_eq!(
-        simple_properties("# comment\nmetamodule = true\n").unwrap()["metamodule"],
-        "true"
-    );
-}
-
-#[test]
 fn platform_data_parent_is_distinct_from_privileged_adb_boundary() {
     let root = tempfile::tempdir().unwrap();
     let manager = install(root.path());

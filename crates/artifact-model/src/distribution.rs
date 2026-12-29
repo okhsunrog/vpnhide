@@ -44,27 +44,42 @@ pub fn github_output(root: &Path, output: &Path) -> io::Result<()> {
         .open(output)?
         .write_all(body.as_bytes())
 }
-pub fn update_feed(repo: &Path) -> io::Result<()> {
-    let bytes = read_regular(&repo.join("VERSION"), 256)?;
-    let version = std::str::from_utf8(&bytes).map_err(invalid)?.trim();
-    let parts: Vec<_> = version.split('.').collect();
-    if parts.len() != 3
-        || parts
-            .iter()
-            .any(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()))
+
+fn release_number(version: &str) -> io::Result<&str> {
+    let mut parts = version.split('.');
+    if parts.clone().count() != 3
+        || parts.any(|p| !p.bytes().all(|b| b.is_ascii_digit()) || p.parse::<u32>().is_err())
     {
-        return Err(invalid("VERSION must be MAJOR.MINOR.PATCH"));
+        return Err(invalid("expected MAJOR.MINOR.PATCH"));
     }
-    let values: Result<Vec<u64>, _> = parts.iter().map(|s| s.parse::<u64>()).collect();
-    let n = values.map_err(invalid)?;
-    let code = n[0]
-        .checked_mul(10000)
-        .and_then(|v| n[1].checked_mul(100).and_then(|m| v.checked_add(m)))
-        .and_then(|v| v.checked_add(n[2]))
-        .ok_or_else(|| invalid("version code overflow"))?;
-    let feed = serde_json::json!({"version":format!("v{version}"),"versionCode":code,
-        "zipUrl":format!("https://github.com/okhsunrog/vpnhide/releases/download/v{version}/vpnhide-core.zip"),
-        "changelog":"https://raw.githubusercontent.com/okhsunrog/vpnhide/main/update-json/changelog.md"});
+    Ok(version)
+}
+
+pub fn update_feed(repo: &Path) -> io::Result<()> {
+    // A release always carries the pair. Only the component's versionCode
+    // determines whether the root manager should offer its ZIP again.
+    let bytes = read_regular(&repo.join("VERSION"), 256)?;
+    let release = release_number(std::str::from_utf8(&bytes).map_err(invalid)?.trim())?;
+    let raw = read_regular(&repo.join("core/module/module.prop"), 64 * 1024)?;
+    let module = crate::module_prop::parse(std::str::from_utf8(&raw).map_err(invalid)?)?;
+    let field = |key: &str| {
+        module
+            .get(key)
+            .map(String::as_str)
+            .ok_or_else(|| invalid(format!("missing Core {key}")))
+    };
+    if field("id")? != "vpnhide_core" {
+        return Err(invalid("wrong Core module identity"));
+    }
+    let label = field("version")?;
+    let version = release_number(label.strip_prefix('v').unwrap_or(label))?;
+    let code = field("versionCode")?.parse::<u32>().map_err(invalid)?;
+    let feed = serde_json::json!({
+        "version": format!("v{version}"),
+        "versionCode": code,
+        "zipUrl": format!("https://github.com/okhsunrog/vpnhide/releases/download/v{release}/vpnhide-core.zip"),
+        "changelog": "https://raw.githubusercontent.com/okhsunrog/vpnhide/main/update-json/changelog.md"
+    });
     let parent = repo.join("update-json");
     fs::create_dir_all(&parent)?;
     let mut staged = tempfile::NamedTempFile::new_in(&parent)?;
@@ -79,6 +94,15 @@ pub fn update_feed(repo: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn core_properties(repo: &Path, version: &str, code: &str) {
+        let directory = repo.join("core/module");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("module.prop"),
+            format!("id=vpnhide_core\nversion=v{version}\nversionCode={code}\n"),
+        )
+        .unwrap();
+    }
     fn assets() -> tempfile::TempDir {
         let r = tempfile::tempdir().unwrap();
         for name in PUBLIC_ASSETS {
@@ -162,6 +186,7 @@ mod tests {
             fs::write(d.join(n), b"frozen legacy feed").unwrap();
         }
         fs::write(r.path().join("VERSION"), b"1.08.0\n").unwrap();
+        core_properties(r.path(), "1.08.0", "10800");
         update_feed(r.path()).unwrap();
         let feed: serde_json::Value =
             serde_json::from_slice(&fs::read(d.join("update-core.json")).unwrap()).unwrap();
@@ -184,8 +209,36 @@ mod tests {
         assert_eq!(fs::read_dir(d).unwrap().count(), 4);
     }
     #[test]
+    fn an_apk_only_release_keeps_the_core_code_and_links_the_published_pair() {
+        let r = tempfile::tempdir().unwrap();
+        let repo = r.path();
+        fs::write(repo.join("VERSION"), b"2.0.1\n").unwrap();
+        core_properties(repo, "2.0.0", "20000");
+        update_feed(repo).unwrap();
+        let path = repo.join("update-json/update-core.json");
+        let feed = fs::read(&path).unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&feed).unwrap();
+        assert_eq!(parsed["version"], "v2.0.0");
+        assert_eq!(parsed["versionCode"], 20000);
+        assert_eq!(
+            parsed["zipUrl"],
+            "https://github.com/okhsunrog/vpnhide/releases/download/v2.0.1/vpnhide-core.zip"
+        );
+        for (version, code) in [
+            ("2.0.2-dev", "20002"),
+            ("v2.0.2", "20002"),
+            ("2.0.2", "invalid"),
+        ] {
+            core_properties(repo, version, code);
+            assert!(update_feed(repo).is_err());
+            assert_eq!(fs::read(&path).unwrap(), feed);
+        }
+    }
+
+    #[test]
     fn invalid_or_overflowing_version_creates_no_feeds() {
         let r = tempfile::tempdir().unwrap();
+        core_properties(r.path(), "2.0.0", "20000");
         for value in [
             "not-a-version",
             "1.2",

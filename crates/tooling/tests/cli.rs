@@ -129,7 +129,13 @@ fn cli_actions_distribution_excludes_internal_artifacts_and_updates_only_core_fe
         fs::read_to_string(r.join("actions")).unwrap(),
         "files<<VPNHIDE_PUBLIC_ASSETS\n./vpnhide.apk\n./vpnhide-core.zip\n./vpnhide-core.descriptor.json\nVPNHIDE_PUBLIC_ASSETS\n"
     );
-    fs::write(r.join("VERSION"), b"2.0.0\n").unwrap();
+    fs::write(r.join("VERSION"), b"2.0.1\n").unwrap();
+    fs::create_dir_all(r.join("core/module")).unwrap();
+    fs::write(
+        r.join("core/module/module.prop"),
+        b"id=vpnhide_core\nversion=v2.0.0\nversionCode=20000\n",
+    )
+    .unwrap();
     fs::create_dir(r.join("update-json")).unwrap();
     fs::write(r.join("update-json/update-kpm.json"), b"frozen").unwrap();
     assert!(tool(r, &["distribution", "update-feed"]).status.success());
@@ -137,10 +143,14 @@ fn cli_actions_distribution_excludes_internal_artifacts_and_updates_only_core_fe
         fs::read(r.join("update-json/update-kpm.json")).unwrap(),
         b"frozen"
     );
+    let feed: serde_json::Value =
+        serde_json::from_slice(&fs::read(r.join("update-json/update-core.json")).unwrap()).unwrap();
+    assert_eq!(feed["versionCode"], 20000);
     assert!(
-        fs::read_to_string(r.join("update-json/update-core.json"))
+        feed["zipUrl"]
+            .as_str()
             .unwrap()
-            .contains("/vpnhide-core.zip")
+            .ends_with("/v2.0.1/vpnhide-core.zip")
     );
 }
 #[test]

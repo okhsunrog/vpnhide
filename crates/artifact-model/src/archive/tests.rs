@@ -91,7 +91,10 @@ impl Bundle {
             root: tempfile::tempdir().unwrap(),
         };
         result.core(&[
-            ("module.prop", b"id=vpnhide_core\n".to_vec()),
+            (
+                "module.prop",
+                b"id=vpnhide_core\nupdateJson=https://example.invalid/update-core.json\n".to_vec(),
+            ),
             ("bin/arm64/vpnhide-core", architecture(183)),
             ("bin/arm/vpnhide-core", architecture(40)),
             ("service.sh", b"exec core service\n".to_vec()),
@@ -150,7 +153,7 @@ fn complete_bundle_retains_one_passive_pair_and_keeps_core_out_of_zygisk_catalog
     assert_eq!(m.bundle_commit, COMMIT);
     assert_eq!(
         files["module.prop"],
-        b"id=vpnhide_core\nvpnhideControl=2\nvpnhideActivation=1\n"
+        b"id=vpnhide_core\nupdateJson=https://example.invalid/update-core.json\nvpnhideControl=2\nvpnhideActivation=1\n"
     );
     assert!(
         !files

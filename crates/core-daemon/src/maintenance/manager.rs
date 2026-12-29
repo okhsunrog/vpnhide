@@ -416,34 +416,6 @@ impl Manager {
     }
 }
 
-/// Accept the ordinary module.prop subset, refusing rather than guessing Java
-/// property escapes/continuations or alternative separators. Such input cannot
-/// be treated as proof that the manager has no effective custom installer.
-pub(crate) fn simple_properties(
-    raw: &str,
-) -> io::Result<std::collections::BTreeMap<String, String>> {
-    let mut properties = std::collections::BTreeMap::new();
-    for line in raw
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.starts_with(['#', '!']))
-    {
-        if line.contains('\\') {
-            return Err(invalid());
-        }
-        let (key, value) = line.split_once('=').ok_or_else(invalid)?;
-        let key = key.trim();
-        if key.is_empty()
-            || !key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-            || properties.insert(key.into(), value.trim().into()).is_some()
-        {
-            return Err(invalid());
-        }
-    }
-    Ok(properties)
-}
 fn exists(path: &Path) -> io::Result<bool> {
     match std::fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
@@ -515,7 +487,7 @@ fn installer_fingerprint(root: &Path, uid: u32) -> io::Result<String> {
             if text.len() > 64 * 1024 {
                 return Err(invalid());
             }
-            let properties = simple_properties(&text)?;
+            let properties = vpnhide_artifact_model::module_prop::parse(&text)?;
             if properties
                 .get("metamodule")
                 .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))

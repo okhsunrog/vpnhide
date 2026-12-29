@@ -151,7 +151,7 @@ fn capture(root: &Path, relative: &str, uid: u32) -> io::Result<LegacyModuleFenc
     if text.len() > 64 * 1024 {
         return Err(invalid());
     }
-    let p = super::manager::simple_properties(&text)?;
+    let p = vpnhide_artifact_model::module_prop::parse(&text)?;
     if p.get("id").map(String::as_str) != Some(id)
         || p.get("author").map(String::as_str) != Some("okhsunrog")
     {

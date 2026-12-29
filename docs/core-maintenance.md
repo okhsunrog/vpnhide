@@ -36,16 +36,22 @@ and [ring signature verification](https://docs.rs/ring/0.17.14/ring/signature/in
 The descriptor binds module ID, exact ZIP hash/size, source commit, signed build
 sequence, RPC and journal compatibility, frozen kernel control version and
 post-customize daemon hashes for both ABIs plus the exact payload-manifest hash.
-The APK embeds that signed target after Core assembly and before APK signing;
-the descriptor also accompanies the Core Actions artifact and future release
-asset set. No release is created by this change. The nonexistent Core updateJson
-URL was removed from CI; a mutable latest URL is not an authenticated target.
+The APK embeds that signed target after Core assembly and before APK signing.
+The descriptor also accompanies the Core Actions artifact and the release
+asset set. Release ZIPs advertise the [root-manager update feed](releasing.md#unified-distribution-and-legacy-feeds).
+That feed supplies version and download information to the manager. Core's
+replacement command never takes its authorization from the feed.
 
 Preparation requires the expected target hash/commit and retained accepted floor.
 An older signed sequence is refused. Equal sequence is idempotent only for the
 same previously accepted package. The compiled current sequence supplies a lower
-bound even before the first maintenance record exists. Compatible user builtin
-kernels do not need rebuilding because APK/Core or journal versions changed.
+bound even before the first maintenance record exists. The APK currently uses
+its own workflow sequence as the minimum when checking its embedded descriptor.
+An APK-only release cannot embed an older Core descriptor under this policy
+and still offer that ZIP through the managed installer. Manual installation
+through the root manager remains independent of this APK check. Compatible
+user builtin kernels do not need rebuilding because APK/Core or journal
+versions changed.
 
 Core accepts source bytes only from the fixed authenticated app directory under
 `files/core-maintenance/<authenticated-hash>.zip`. Descriptor-relative nonblocking,
