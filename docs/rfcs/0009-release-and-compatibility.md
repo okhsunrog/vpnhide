@@ -113,6 +113,13 @@ notifications.
   action in VPN Hide. Keep Core free of an `uninstall.sh` handler. Reinstalling
   with a [confirmed Zygisk choice](../core-maintenance.md#conditional-zygisk-directory)
   uses the new ZIP's libraries without inheriting the previous boot's grant.
+- **29 December · full removal (option A).** Cancelling the confirmation in
+  VPN Hide changes nothing. Warn before confirmation that Core starts erasing
+  rules, the saved KPM key and private state as soon as it accepts the request.
+  Cancelling Android's uninstall prompt keeps the APK. Undoing the removal
+  mark in the root manager keeps the module. Neither restores erased data.
+  Do not retain a rollback copy or defer erasure to the next boot, when Core
+  may no longer run. See the [cancellation tests](../archive/2026-12-29-android-qualification.md#reset-and-removal).
 
 ## Later work
 
