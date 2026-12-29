@@ -24,8 +24,8 @@ The current [Core state](docs/rfcs/0006-core-state.md) cutover is closed.
 Keep reading journal schemas 1–23. Reopen state work for concrete failures.
 The [direct Zygisk policy experiment](docs/rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment)
 keeps the one-module layout. RPC54 removes per-process loader receipts and
-their diagnostic fingerprint fields. Install the RPC54 APK and Core
-together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
+their diagnostic fingerprint fields. RPC55 adds the explicit removal request.
+Install the RPC55 APK and Core together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
 Earlier experimental pairs with the same RPC number could still be incompatible. Follow the
 [development policy](docs/development.md#rpc-during-local-development)
 before separate distribution.
@@ -80,7 +80,7 @@ experiment deferred.
 | [KMI resolution](docs/rfcs/0001-automatic-gki-kmi-selection.md) | [6.12 generations 6 and 7](docs/rfcs/0007-native-lifecycle.md#28-december-2026--experimental-612-generation-selection) in one experimental ZIP. [Linux QEMU selection and Android 17 upgrade](docs/archive/2026-12-28-gki-ddk.md#unified-catalog-experiment) passed on the tested images. [State exports](docs/debug-bundle.md) include page size. | Confirm generation 7 under Android and physical manager upgrades before adoption. Review the [android13-5.10 export limitation](docs/archive/2026-12-28-gki-ddk.md#why-android13-510-rejects-the-module). Experimental preflight remains off in production. |
 | [Zygisk](docs/rfcs/0007-native-lifecycle.md#zygisk-packaging-experiment) | [One Core entry](docs/core-maintenance.md#conditional-zygisk-directory), conditional `zygisk/`, direct exit to Auto, kmod or KPM. Previous paired installs keep their compatibility path. | Direct policy and the [worker heartbeat](docs/archive/2026-12-29-zygisk-direct-policy.md#worker-heartbeat-and-layer-results) are in main. Check provider advice on other Android versions. Compare [earlier provider results](docs/archive/2026-12-29-android-qualification.md#provider-differences) and [switch recovery](docs/archive/2026-12-28-zygisk-layout-comparison.md#integrated-switching-and-recovery). Mixed ABI remains separate. |
 | [Diagnostics](#diagnostic-self-test-simplification) | Core owns an autonomous run, typed outcomes and publication. | Keep component status, per-check outcomes and support reports distinct. Investigate missing controls and cold starts on slower devices. |
-| [Migration and recovery](docs/rfcs/0009-release-and-compatibility.md#installation-and-migration) | [Standalone migration](docs/core-maintenance.md#standalone-upgrades) from released 0.7.1, 1.0.0 and 1.3.1 with Ports exercised on Pixel 7 Pro, Android 17, KernelSU Next. | Qualify other managers, recover uncertain manager work and distinguish reset from removal. |
+| [Migration and recovery](docs/rfcs/0009-release-and-compatibility.md#installation-and-migration) | [Standalone migration](docs/core-maintenance.md#standalone-upgrades) from released 0.7.1, 1.0.0 and 1.3.1 with Ports exercised on Pixel 7 Pro, Android 17, KernelSU Next. | [Separate reset and removal](docs/core-module-lifecycle.md#disable-and-removal) implemented. Qualify other manager migrations and interrupted work. |
 | [Versions and updates](docs/rfcs/0009-release-and-compatibility.md) | Lockstep release scripts, exact RPC equality, APK WorkManager checks latest tag. | Split component updates under one numeric release sequence. Keep both files available, verify signed reuse and either manual upgrade order. |
 | [Setup and UI](docs/product.md) | APK, one public Core ZIP, integrated Ports and offline help. The interim Dashboard groups Checks, Java and Core. | Review the final design separately. Test primary setup without reading the forum. Give one action for each actionable problem. Align RU/EN/ZH with delivered behavior. |
 

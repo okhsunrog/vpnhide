@@ -69,6 +69,16 @@ impl CoreState {
             Ok(module) => module,
             Err(reason) => return reason,
         };
+        // Resolve the actual grant before reset can erase anything. A historical
+        // receipt alone cannot authorize revocation in a new installation.
+        {
+            let store = self.engine.store.lock().expect("config mutex");
+            if crate::native_boot::transition::revocable_authority(&store.journal, &paths.source())
+                .is_err()
+            {
+                return Outcome::UnverifiedInstall;
+            }
+        }
         let result = self
             .diagnostics
             .while_idle(|| {

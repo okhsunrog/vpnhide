@@ -20,9 +20,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.okhsunrog.vpnhide.CanonicalConfigRepository
 import dev.okhsunrog.vpnhide.CanonicalMutation
+import dev.okhsunrog.vpnhide.CoreSessions
 import dev.okhsunrog.vpnhide.LocalConfigWriteAccess
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
+import dev.okhsunrog.vpnhide.nativeStatusSnapshot
 import dev.okhsunrog.vpnhide.ui.components.ButtonSpinner
 import dev.okhsunrog.vpnhide.ui.components.PreferenceRow
 import kotlinx.coroutines.launch
@@ -125,8 +127,17 @@ private suspend fun resetRules(): Int? {
         )
     // ConfigFeedbackProvider already renders the coordinator's typed failure or conflict.
     return when {
-        result.succeeded -> R.string.reset_rules_done
-        result.operation == null -> R.string.config_unavailable
-        else -> null
+        result.succeeded -> {
+            val paths = resolveFilesystemHidingState(CoreSessions.updates.value.nativeStatusSnapshot())
+            resetRulesMessage(paths.status)
+        }
+
+        result.operation == null -> {
+            R.string.config_unavailable
+        }
+
+        else -> {
+            null
+        }
     }
 }

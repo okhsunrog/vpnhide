@@ -8,7 +8,7 @@ use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -112,7 +112,12 @@ pub unsafe fn configure_production_environment(modules: &Path) {
 /// Must run before any thread exists (the environment is written and the process forks).
 pub fn enter() {
     let persist = Path::new(PERSIST_DIR);
-    let _ = fs::create_dir_all(persist);
+    // Magisk may start service scripts with umask 000. Create both private
+    // directories as 0700 instead of relying on the caller's umask.
+    let _ = fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(persist);
     let _ = fs::set_permissions(persist, fs::Permissions::from_mode(0o700));
     let _ = fs::write(persist.join("boot_phase"), "phase=service\n");
     // Diagnostics-only adoption marker (core is the sole writer by construction).

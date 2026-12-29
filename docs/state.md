@@ -62,6 +62,8 @@ for uncertain persistence readback and ownership validation.
   `/data/adb/vpnhide/core/operations.json.lock`: permanent root-only regular
   lockfiles. Core holds both flocks from before load until shutdown. Alternate
   state paths cannot bypass ownership of either resource. FullReset preserves them.
+  Only [explicit full removal](core-module-lifecycle.md#disable-and-removal)
+  unlinks them as the final writer action after manager marking.
 - `<app data dir>/vpnhide-core.sock.lock`: root-owned socket lifetime lock,
   preventing another server from unlinking a live socket. The app need not open it.
 
@@ -470,6 +472,8 @@ changed sources are preserved/restored without overwriting a new original path.
 The journal stores source identity, plan and cleanup results. Older readers
 must not reset native attempt limits, exposure or holds. Interrupted cleanup stays Unknown and is never replayed.
 FullReset preserves this Core state/retention directory alongside the journal.
+Explicit removal erases it after reset and manager marking. Ordinary removal of
+the ZIP alone preserves both.
 
 The APK replacement document adapter writes only its app-private
 `files/core-maintenance/<signed-hash>.zip`, using a bounded temporary copy and

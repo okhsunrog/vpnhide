@@ -106,7 +106,8 @@ notifications.
 - Separate UI preference reset, VPN Hide policy reset and full removal. Reset
   must not strand stale policy. Full removal includes owned settings, secrets
   and components, respects manager ownership and explains any reboot. Leave
-  external providers and the user's kernel alone. The exact sequence is open.
+  external providers and the user's kernel alone. See the
+  [implementation order](../core-module-lifecycle.md#disable-and-removal).
 - **29 December decision.** Removing only Core through a root manager preserves
   user settings for repair or reinstallation. Full erasure requires an explicit
   action in VPN Hide. Keep Core free of an `uninstall.sh` handler. Reinstalling

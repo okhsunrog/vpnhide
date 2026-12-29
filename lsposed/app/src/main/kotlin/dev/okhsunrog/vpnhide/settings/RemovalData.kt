@@ -17,6 +17,9 @@ internal fun removalMutation() =
         coupledEffects = listOf(CoreRootEffect.RemoveVpnHide),
     )
 
+internal fun resetRulesMessage(paths: FilesystemHidingStatus): Int =
+    if (paths == FilesystemHidingStatus.PendingDisable) R.string.reset_rules_reboot else R.string.reset_rules_done
+
 internal enum class RemovalAction { Confirm, Wait, UninstallApk, Close }
 
 internal data class RemovalPrompt(

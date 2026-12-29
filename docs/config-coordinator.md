@@ -92,7 +92,7 @@ produce a phase map. Component states are serialized at the JSON boundary.
 After losing a Save response, wait for the writer and read the latest state.
 Release the local hold after that read without clearing newer drafts or marking
 the lost result successful.
-SuperKey changes, import plus legacy cleanup and FullReset are single durable core
+SuperKey changes and import with optional legacy cleanup are durable Core
 commands. Secret values are not stored in the command journal.
 
 [Managed target preparation](../crates/core-daemon/src/server/self_target.rs)
@@ -112,8 +112,17 @@ separately from recovery. A Native hold need not block independent edits.
 Original Unknown receipts stay Unknown.
 
 Credentials remain saveable after a known activation error or capacity refusal.
-FullReset rejects open drafts in the app and checks actual recorder activity and
-capture leases in core. It preserves the operation journal and ownership locks.
+Resetting appearance edits only the UI preference keys and resets the app
+language. Resetting rules builds the default configuration from a fresh
+read using the shared [Rust preview](../crates/core-ffi/src/migration.rs).
+The app submits one revision-checked replacement with the managed self-target
+and existing credential and logging preferences. Core reconciles Native and
+Ports as for import. Both rule reset and removal protect unsaved drafts.
+
+[Full removal](core-module-lifecycle.md#disable-and-removal) is explicit.
+The APK requests removal once through the existing coordinator and presents
+the typed result. An unconfirmed reply does not trigger a second attempt or
+open the Android uninstall prompt.
 
 ## Publications, logging and capture
 

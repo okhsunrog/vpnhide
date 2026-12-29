@@ -314,6 +314,7 @@
     <string name="reset_rules_prompt">清除所有应用规则，包括已卸载应用的设置？自动隐藏和可选保护功能将恢复默认值。Core、所选后端、KPM 密钥和日志设置将保留。</string>
     <string name="reset_rules_done">隐藏规则已重置。请重启受影响的应用。自动隐藏可能会重新添加已安装的 VPN 客户端。</string>
     <string name="reset_settings_confirm">重置</string>
+    <string name="reset_rules_reboot">隐藏规则已重置。请重启设备以完成关闭网络接口路径隐藏。</string>
     <string name="reset_button">卸载 VPN Hide</string>
     <string name="reset_button_sub">清除规则和已保存的密钥，然后卸载 Core 和应用</string>
     <string name="reset_warning">隐藏规则、保存的 KPM 密钥和 Core 数据会立即永久删除。即使随后取消卸载应用，也无法恢复这些数据。Android 将请你确认卸载应用。请重启设备以完成 Core 移除。内核和其他模块将保留。</string>

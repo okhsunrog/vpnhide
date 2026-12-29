@@ -47,8 +47,16 @@ impl InstalledCore {
         let verify = || -> io::Result<Self> {
             // Managers may use mode 0777 on modules inside private /data/adb.
             // Pin the exact recipient, without relaxing the installer's checks.
-            legacy_modules::directory(&adb, uid)?;
-            legacy_modules::directory(&adb.join("vpnhide"), uid)?;
+            let parent = legacy_modules::directory(&adb, uid)?;
+            let data = adb.join("vpnhide").symlink_metadata()?;
+            // Older boots could create this intermediate directory with umask
+            // 000. Only accept that layout beneath an owner-only /data/adb.
+            if !data.is_dir()
+                || data.uid() != uid
+                || (data.mode() & 0o022 != 0 && parent.metadata()?.mode() & 0o077 != 0)
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
             legacy_modules::directory(&adb.join("vpnhide/core"), uid)?;
             let directory = legacy_modules::directory(&active, uid)?;
             if exists(&active.join("remove")) {
@@ -86,7 +94,13 @@ impl InstalledCore {
     pub(crate) fn schedule(&self, root: &Path, running: &File) -> io::Result<()> {
         let current =
             Self::capture(root, running, self.uid).map_err(|_| io::ErrorKind::InvalidData)?;
-        if identity(&current.directory)? != identity(&self.directory)? {
+        if identity(&current.directory)? != identity(&self.directory)?
+            || exists(
+                &root
+                    .join("data/adb/modules/vpnhide_core")
+                    .join(vpnhide_protocol::zygisk_activation::FILE_NAME),
+            )
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         legacy_modules::mark(&self.directory, c"remove", self.uid)?;

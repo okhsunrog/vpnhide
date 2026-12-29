@@ -13,37 +13,35 @@ if you want to restore your selection later.
 Choose an action under **Settings → Reset**.
 
 - **Reset interface** restores the system language, default appearance, animations,
-  vibration and role labels. It works without Core and preserves hiding rules,
+  vibration and role labels. It preserves hiding rules,
   update consent and developer settings.
 - **Reset hiding rules** clears app selections (including uninstalled apps),
   exceptions and per-app overrides. Optional protection and auto-hide return to
   their defaults. VPN Hide keeps its self-test roles. Auto-hide may find VPN
   clients again. Your backend choice, KPM key and logging settings stay in place.
-  Restart the affected apps.
+  Restart the affected apps. If Core reports that path hiding is pending
+  deactivation, reboot the device when convenient.
 
 ## Remove the installation and leftover files
 
-1. Export your configuration if you may need it later.
-2. Clear roles and Save while Core is still available. Disable VPN Hide in LSPosed.
-3. Open **Settings → Remove leftover files** and inspect the blockers before
-   removing Core. Loaded kernel or process hooks may require a user-chosen reboot
-   or a kernel without VPN Hide. Removing a file does not unload them.
-4. Run cleanup only when Core reports that it is safe. If this beta cannot reach
-   that state, keep the configuration and Core and collect a report; do not wipe
-   the journal or bypass an unknown-effect hold.
-5. After completed cleanup, remove **VPN Hide Core** through the root manager and
-   uninstall the APK. Follow the manager's reboot instructions.
+1. To keep a copy, [export your settings](config-backup.md) before erasing them.
+2. Leave Core installed and running. Open **Settings → Reset → Remove VPN Hide**.
+3. Confirm **Erase data and remove Core**. This permanently clears rules, saved
+   credentials and Core data. Cancelling the next step cannot restore them.
+4. Once Core confirms the removal request, choose **Uninstall app** and
+   confirm in Android. Android removes the local app data with the app.
+5. Reboot. The root manager finishes removing Core. Previously loaded hooks
+   can remain active until the restart.
 
-The unified installation has no separate backend ZIP to uninstall. Legacy modules
-from an older installation require the explicit migration/recovery path. Cleanup
-removes persistent configuration irreversibly; uninstalling the APK alone does
-not perform it.
+If the result is uncertain, check **VPN Hide Core** in the root manager before
+taking further action. If an update is pending, finish it first. If Core is
+missing, reinstall the compatible full ZIP and reboot to perform the cleanup.
+
+**Reinstalling for repair**. Removing only Core through the root manager
+preserves your rules and saved key. Removing just the APK also leaves Core data.
+Your exported files, other modules and kernel stay in place.
 
 ## Self-built Built-in kernels
 
-This advanced integration is not a normal downloadable kernel option, and it has
-no module to remove: the code is compiled into the running kernel. Full cleanup
-requires **booting a kernel without VPN Hide**, as well as removing the other
-modules and disabling LSPosed. Another reboot into the same
-Built-in kernel will not resolve that blocker. Plan how to restore your kernel
-before dismantling a self-built integration.
+The driver remains part of the kernel. After a reboot without Core, it has no
+VPN Hide rules. You can keep the installed kernel.

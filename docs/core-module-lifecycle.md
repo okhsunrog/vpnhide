@@ -100,10 +100,26 @@ A manager-disabled Core may no longer start. Existing kernel hooks, process hook
 and Ports rules are not unloaded merely by disabling or deleting files. Current
 Core has no independent backend activator that repairs it from another module.
 
-Uninstall does not authorize deleting the private journal or attempt budgets.
-Explicit reset uses the Core writer and retained operation identity; unavailable
-Core does not grant an offline wipe. Future managed-discovery cleanup must address
-Core disable/remove and sudden power loss as part of the reviewed lifecycle.
+Removing only Core in a manager preserves configuration, credentials and
+private state for reinstallation. Core ships no `uninstall.sh`. The APK can
+[reset rules separately](config-coordinator.md) while keeping Core installed.
+
+Only an explicit **Remove VPN Hide** request from the user starts the
+[terminal operation](../crates/core-daemon/src/server/removal.rs). The
+writer checks the current epoch, revision, holds and capture state. Core
+[checks its own module](../crates/core-daemon/src/maintenance/removal.rs)
+against the worker executable and refuses a staged update or legacy conflict.
+An unavailable Core never authorizes an offline wipe.
+
+Core first runs its existing durable reset, including Native policy, Ports,
+Zygisk revocation and saved key cleanup. A known delivery failure can leave
+a live effect until reboot. Unconfirmed cleanup preserves recovery data.
+Only after cleanup does the writer mark the verified Core directory for
+manager removal. It then erases private Core data and retires the writer.
+The old reset receipt alone cannot confirm that the module is marked.
+Android uninstalls the APK with a separate system confirmation. The root
+manager removes the module at reboot. Earlier erasure is irreversible even
+if the user cancels a later step. Neither path modifies the kernel or provider.
 
 ## Fixtures and production boundaries
 

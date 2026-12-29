@@ -148,6 +148,9 @@ same peercred-authenticated socket:
   and FullReset. Privileged effect
   phases require the service's `VPNHIDE_ROOT_EFFECTS=1`. Credentials are never
   journaled; the journal stores non-secret metadata and phase outcomes.
+- `remove_vpn_hide(epoch, base)` requests [full removal](core-module-lifecycle.md#disable-and-removal).
+  It takes no path, manager command or other module identifier. The existing
+  maintenance reset command remains a data operation and cannot mark Core.
 - Generic expiring debug leases are core-owned and share durable logging
   restoration obligations. Logcat has a separate durable session lifecycle.
 

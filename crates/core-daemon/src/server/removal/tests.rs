@@ -153,3 +153,54 @@ fn unconfirmed_reset_cannot_remove_the_module_or_destroy_the_journal() {
     assert!(!root.join("data/adb/modules/vpnhide_core/remove").exists());
     assert!(!state.retired());
 }
+
+#[test]
+fn reinstall_without_an_activation_does_not_revoke_the_previous_directory() {
+    let _env = crate::ports::test_env_lock();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let module = root.join("data/adb/modules/vpnhide_core");
+    fs::create_dir_all(&module).unwrap();
+    let (journal, _, _) = crate::native_boot::transition::test_fixture(&module);
+    let old = root.join("previous-installation");
+    fs::rename(&module, &old).unwrap();
+    let state = fixture(root);
+    state.engine.store.lock().unwrap().journal = journal;
+    assert_eq!(remove(&state, worker(root)), Outcome::PendingReboot);
+    assert!(
+        old.join(vpnhide_protocol::zygisk_activation::FILE_NAME)
+            .exists()
+    );
+    assert!(module.join("remove").is_file());
+}
+
+#[test]
+fn unknown_zygisk_grant_refuses_before_deleting_any_settings() {
+    let _env = crate::ports::test_env_lock();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let state = fixture(root);
+    let module = root.join("data/adb/modules/vpnhide_core");
+    let grant = module.join(vpnhide_protocol::zygisk_activation::FILE_NAME);
+    fs::write(&grant, b"not our grant").unwrap();
+    assert_eq!(remove(&state, worker(root)), Outcome::UnverifiedInstall);
+    assert!(root.join("data/system/vpnhide_config.json").exists());
+    assert!(root.join("data/adb/vpnhide/superkey").exists());
+    assert_eq!(fs::read(&grant).unwrap(), b"not our grant");
+    assert!(!module.join("remove").exists());
+}
+
+#[test]
+fn legacy_magisk_umask_is_accepted_only_inside_an_owner_only_parent() {
+    let _env = crate::ports::test_env_lock();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let state = fixture(root);
+    let adb = root.join("data/adb");
+    fs::set_permissions(adb.join("vpnhide"), fs::Permissions::from_mode(0o777)).unwrap();
+    fs::set_permissions(&adb, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(remove(&state, worker(root)), Outcome::UnverifiedInstall);
+    assert!(state.has_config());
+    fs::set_permissions(&adb, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(remove(&state, worker(root)), Outcome::PendingReboot);
+}

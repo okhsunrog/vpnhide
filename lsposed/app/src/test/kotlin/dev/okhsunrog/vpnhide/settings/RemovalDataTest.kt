@@ -15,6 +15,13 @@ class RemovalDataTest {
     private val ready = ConfigCoordinatorView(coreCurrent = true, recovery = CoreRecoveryAccess(null, null, null, null, null))
 
     @Test
+    fun `a reset that defers disabling interface paths needs a device reboot`() {
+        assertEquals(R.string.reset_rules_reboot, resetRulesMessage(FilesystemHidingStatus.PendingDisable))
+        assertEquals(R.string.reset_rules_done, resetRulesMessage(FilesystemHidingStatus.Disabled))
+        assertEquals(R.string.reset_rules_done, resetRulesMessage(FilesystemHidingStatus.Unavailable))
+    }
+
+    @Test
     fun `live kernel driver and active Java do not require a different kernel or provider`() {
         assertEquals(RemovalAction.Confirm, removalPrompt(ready, null).action)
         assertEquals(RemovalAction.Close, removalPrompt(ready.copy(coreCurrent = false), null).action)

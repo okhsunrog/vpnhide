@@ -2690,7 +2690,7 @@ impl PhaseHook for JournalPhaseHook<'_> {
                         crate::native_boot::BOOT_ID_PATH,
                     ))
                 });
-            let authority = crate::native_boot::transition::revocable_authority(
+            let Some(authority) = crate::native_boot::transition::revocable_authority(
                 self.journal,
                 authority
                     .intent
@@ -2698,7 +2698,15 @@ impl PhaseHook for JournalPhaseHook<'_> {
                     .as_deref()
                     .ok_or(PhaseOutcome::FailedKnown)?,
             )?
-            .unwrap_or(authority);
+            else {
+                // A manager reinstall can replace the directory and retain the
+                // old grant receipt. Confirmed absence leaves nothing to revoke.
+                return if self.journal.revocation_uncertain() {
+                    Err(PhaseOutcome::FailedKnown)
+                } else {
+                    Ok(())
+                };
+            };
             let result = crate::native_boot::transition::revoke(
                 self.journal,
                 &authority,
