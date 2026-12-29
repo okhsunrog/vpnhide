@@ -102,7 +102,7 @@ Core has no independent backend activator that repairs it from another module.
 
 Removing only Core in a manager preserves configuration, credentials and
 private state for reinstallation. Core ships no `uninstall.sh`. The APK can
-[reset rules separately](config-coordinator.md) while keeping Core installed.
+[reset hiding settings](config-coordinator.md) while keeping Core installed.
 
 Only an explicit **Remove VPN Hide** request from the user starts the
 [terminal operation](../crates/core-daemon/src/server/removal.rs). The

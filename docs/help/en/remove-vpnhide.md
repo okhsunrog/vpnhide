@@ -15,9 +15,10 @@ Choose an action under **Settings → Reset**.
 - **Reset interface** restores the system language, default appearance, animations,
   vibration and role labels. It preserves hiding rules,
   update consent and developer settings.
-- **Reset hiding rules** clears app selections (including uninstalled apps),
-  exceptions and per-app overrides. Optional protection and auto-hide return to
-  their defaults. VPN Hide keeps its self-test roles. Auto-hide may find VPN
+- **Reset hiding settings** clears app selections, hidden apps, exceptions,
+  per-app overrides and Ports rules, including settings for uninstalled apps.
+  Optional protection and auto-hide return to their defaults.
+  VPN Hide keeps its self-test roles. Auto-hide may find VPN
   clients again. Your backend choice, KPM key and logging settings stay in place.
   Restart the affected apps. If Core reports that path hiding is pending
   deactivation, reboot the device when convenient.

@@ -108,6 +108,13 @@ notifications.
   and components, respects manager ownership and explains any reboot. Leave
   external providers and the user's kernel alone. See the
   [implementation order](../core-module-lifecycle.md#disable-and-removal).
+- **29 December · Reset hiding settings.** Clear user-selected apps, per-app
+  roles and overrides, Ports rules, hidden apps and exceptions, including
+  entries for uninstalled apps. Restore the default auto-hide and optional
+  protection settings. Auto-hide can discover installed VPN clients again.
+  Keep the managed self-test target, Core installation, backend preference,
+  KPM credential, logging preferences and interface settings. This lets
+  users start over without repeating setup. See the [reset implementation](../config-coordinator.md).
 - **29 December decision.** Removing only Core through a root manager preserves
   user settings for repair or reinstallation. Full erasure requires an explicit
   action in VPN Hide. Keep Core free of an `uninstall.sh` handler. Reinstalling

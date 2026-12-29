@@ -113,7 +113,7 @@ Original Unknown receipts stay Unknown.
 
 Credentials remain saveable after a known activation error or capacity refusal.
 Resetting appearance edits only the UI preference keys and resets the app
-language. Resetting rules builds the default configuration from a fresh
+language. **Reset hiding settings** builds the default configuration from a fresh
 read using the shared [Rust preview](../crates/core-ffi/src/migration.rs).
 The app submits one revision-checked replacement with the managed self-target
 and existing credential and logging preferences. Core reconciles Native and
