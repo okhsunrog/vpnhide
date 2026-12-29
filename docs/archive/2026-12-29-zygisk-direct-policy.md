@@ -86,6 +86,80 @@ The export sheet previously called checks incomplete whenever the basic
 report required no extra files. The second build corrects that wording
 and preserves attachment selection.
 
+## Concurrent fixture cleanup
+
+Follow-up on Pixel 7 Pro, Android 17 with KernelSU Next, Vector and
+ReZygisk 562. We reproduced both earlier scores with the same affected
+checks. The original two runs lack per-read traces. The sequence below
+was observed in fresh runs.
+
+Core can start another process to read hook counters while the self-test
+owns several nonpersistent TUNs. The forked child temporarily holds those
+descriptors until exec. Closing the parent's descriptor can then return
+while the interface still exists. Two examples from a temporary trace
+of Core's existing observations illustrate the timing.
+
+- **20/22.** In session 115 the twin was visible in all 18 path lookups
+  and six directory listings at cleanup. A later read found it in none
+  of them. The worker's Android access restrictions could not be confirmed
+  against inconsistent root controls. Both affected rows reported
+  `ProbeUnavailable`.
+- **19/22.** In session 94 the first route dump still contained the owned
+  test routes. The next dump was clean. Policy rule removal had succeeded,
+  but the shared interface cleanup condition left both route checks and
+  the rule check unverified.
+
+For the before/after comparison we ran 50 fresh tests per build while a
+second RPC client read hook counters, waiting 28 ms after each reply.
+This is accelerated contention. These proportions do not estimate how
+often an ordinary user would encounter the race.
+
+| Local test build | 22/22 | 20/22 | 19/22 | Other incomplete |
+|---|---:|---:|---:|---:|
+| Before synchronization | 30 | 5 | 10 | 5 |
+| With synchronization | 50 | 0 | 0 | 0 |
+
+An earlier 72-run series without the counter load passed even with eight
+network cycles. After the change 24 more runs passed with concurrent root
+snapshots and five Wi-Fi and airplane-mode cycles. In a separate fixture
+test on the phone, 125 iterations overlapped 1,360 child launches without
+a late path or route. Linux ARM64 QEMU on 6.1 passed raw, protected and
+twin modes. A deliberately duplicated descriptor still prevented cleanup
+confirmation. No sleep, extra attempt or weakened check was added.
+
+The comparison used temporary diagnostic builds of the parent and
+the fix, with the same read tracing. A separate 50-run series on
+`da9fca68` without instrumentation also returned 22/22 each time. It
+included at least 1,200 counter reads. For reproduction, issue one
+explicit self-test at a time and collect `HookCounters` over a second
+connection without clearing logs. Count new sessions only. On a failed
+cleanup, inspect the individual row reasons and confirm that any subsequent
+request rechecks the held resources before admission.
+
+After switching to KPM and restoring Auto on NeoZygisk, all twelve
+counter-load runs returned 22/22. Core marked the last result stale and
+automatically replaced it with a current 22/22. The reason for that
+invalidation was not isolated. No incomplete cleanup was reported.
+
+## Provider advice after the cleanup fix
+
+On `da9fca68` we changed only the ReZygisk build between two series.
+The APK, Core binary, installed libraries and canonical settings had the
+same hashes. Each series used the first run before opening the APK and
+four more sessions requested via Agent Bridge.
+
+- Build 515 on Android 17 returned 14/22 five times. All Java checks
+  passed, eight Native checks leaked and the app-process heartbeat was
+  missing. Dashboard and the exported state identified
+  `rezygisk_515_android17`. Selection and startup remained available.
+- Build 562 returned 22/22 five times and reported installed hooks.
+  No version warning was issued. Both installations identify themselves as
+  v1.0.0. The root manager exposes their distinct `versionCode` values.
+- After staging 562 over 515, a fresh root snapshot stopped identifying
+  the pending installation as an actionable 515 issue. The retained leak
+  still appeared with generic app-process guidance until reboot. The first
+  run after reboot returned 22/22 and the hint cleared.
+
 ## Observation and timing
 
 A temporary development module matched the loaded ELF program headers in
