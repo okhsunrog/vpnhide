@@ -6,8 +6,9 @@ use vpnhide_diagnostic_model::RequiredCheck;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AttachmentReason {
     CoreUnavailable,
+    /// This attachment is optional, including after a clean self-test.
     #[default]
-    Incomplete,
+    BasicReport,
     KernelHooks,
     KernelCompatibility,
     JavaHooks,
@@ -145,9 +146,9 @@ impl AttachmentEvidence {
             } else if kernel {
                 KernelHooks
             } else {
-                Incomplete
+                BasicReport
             },
-            java_reason: if java { JavaHooks } else { Incomplete },
+            java_reason: if java { JavaHooks } else { BasicReport },
         }
     }
 }
@@ -155,6 +156,18 @@ impl AttachmentEvidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_and_zygisk_only_results_both_allow_the_basic_report() {
+        for leaked in [&[][..], &[RequiredCheck::IoctlFlags][..]] {
+            let evidence =
+                AttachmentEvidence::from_facts(None, Some(NativeBackend::Zygisk), leaked);
+            let advice = evidence.recommend(true, true);
+            assert!(!advice.kernel && !advice.java);
+            assert_eq!(advice.kernel_reason, AttachmentReason::BasicReport);
+            assert_eq!(advice.java_reason, AttachmentReason::BasicReport);
+        }
+    }
 
     #[test]
     fn typed_leaks_choose_only_relevant_binary_attachments() {

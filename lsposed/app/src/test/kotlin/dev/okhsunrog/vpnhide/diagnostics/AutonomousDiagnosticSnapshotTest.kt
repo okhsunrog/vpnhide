@@ -368,6 +368,8 @@ class AutonomousDiagnosticSnapshotTest {
         val unjoined = autonomousDiagnosticSnapshot(sources.copy(config = config(core).copy(desiredRevision = 2)), 2, 0)
         val withheld = exportRecommendation(unjoined)
         assertFalse(withheld.kernel || withheld.java)
+        assertEquals(ExportReason.BASIC_REPORT, withheld.kernelReason)
+        assertEquals(ExportReason.BASIC_REPORT, withheld.javaReason)
         val disconnected = autonomousDiagnosticSnapshot(sources.copy(core = core.copy(current = false)), 3, 0)
         assertEquals(ExportReason.CORE_UNAVAILABLE, exportRecommendation(disconnected).kernelReason)
         assertEquals(false to true, ExportOverrides(kernel = false).resolve(advice))

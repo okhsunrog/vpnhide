@@ -585,7 +585,7 @@
     <string name="debug_export_java">Java framework files</string>
     <string name="debug_export_java_desc">Relevant system JAR/APK files only, up to 96 MiB. Skips and limits are recorded in the archive.</string>
     <string name="export_reason_core">not recommended — core is unavailable; collect the baseline report first.</string>
-    <string name="export_reason_incomplete">not recommended yet — no current complete checks; baseline evidence is included.</string>
+    <string name="export_reason_basic_report">optional. You can send the basic report without these files.</string>
     <string name="export_reason_kernel_hooks">recommended — checks found a leak in a vector owned by the kernel backend.</string>
     <string name="export_reason_kernel_compat">recommended — kernel compatibility or missing hook support needs investigation.</string>
     <string name="export_reason_java_hooks">recommended — current Java checks found a leak.</string>

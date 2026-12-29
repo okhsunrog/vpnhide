@@ -573,7 +573,7 @@
     <string name="debug_export_java">Файлы Java-фреймворка</string>
     <string name="debug_export_java_desc">Только связанные системные JAR/APK, до 96 МиБ. Пропуски и ограничения отражаются в архиве.</string>
     <string name="export_reason_core">не рекомендуются — core недоступен; сначала нужен основной отчёт.</string>
-    <string name="export_reason_incomplete">пока не рекомендуются — нет актуальных полных проверок; основной отчёт будет включён.</string>
+    <string name="export_reason_basic_report">можно отправить основной отчёт без этих файлов.</string>
     <string name="export_reason_kernel_hooks">рекомендуются — проверка обнаружила утечку в зоне ответственности бэкенда ядра.</string>
     <string name="export_reason_kernel_compat">рекомендуются — нужно проверить совместимость ядра или поддержку хуков.</string>
     <string name="export_reason_java_hooks">рекомендуются — актуальные Java-проверки обнаружили утечку.</string>

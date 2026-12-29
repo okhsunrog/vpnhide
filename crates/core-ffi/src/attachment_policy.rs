@@ -4,7 +4,7 @@ use vpnhide_core_rpc::attachment_policy as policy;
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreAttachmentReason {
     CoreUnavailable,
-    Incomplete,
+    BasicReport,
     KernelHooks,
     KernelCompatibility,
     JavaHooks,
@@ -15,7 +15,7 @@ impl From<policy::AttachmentReason> for CoreAttachmentReason {
         use policy::AttachmentReason as R;
         match value {
             R::CoreUnavailable => Self::CoreUnavailable,
-            R::Incomplete => Self::Incomplete,
+            R::BasicReport => Self::BasicReport,
             R::KernelHooks => Self::KernelHooks,
             R::KernelCompatibility => Self::KernelCompatibility,
             R::JavaHooks => Self::JavaHooks,
