@@ -745,8 +745,7 @@ impl CoreState {
             if invalidate_lifecycle
                 && let Some(lifecycle) = snapshot.runtime.native.zygisk_lifecycle.as_mut()
             {
-                // Keep the timestamped old process samples; withdraw the previous
-                // publication observation atomically with the revocation receipt.
+                // Withdraw the old observation together with the revocation receipt.
                 lifecycle.publication = vpnhide_core_rpc::ZygiskPublication::NotObserved;
             }
             if snapshot.config_revision != store.config_revision {
@@ -2319,9 +2318,21 @@ impl CoreState {
             return Ok(Accepted { op });
         }
 
+        // The writer owns this generation. Read it back before publishing the
+        // terminal result, outside the publisher lock. Ordinary edits do not
+        // launch a diagnostic worker and should not wait for the next poll.
+        let publication = store
+            .journal
+            .zygisk_authority
+            .as_ref()
+            .filter(|grant| grant.operation == op && !reset)
+            .and_then(|grant| crate::zygisk::publication(grant, self.publisher.epoch()));
         *self.engine.store.lock().expect("config mutex") = store.clone();
         self.publish_store_with(&store, |snapshot| {
             Self::publish_command_delivery(snapshot, &record, &runner);
+            if let Some(observed) = publication {
+                snapshot.runtime.native.zygisk_lifecycle = Some(observed);
+            }
         });
         drop(store);
         Ok(Accepted { op })
@@ -2893,11 +2904,7 @@ impl VpnhideCore for CoreServer {
             .map_err(|_| vpnhide_core_rpc::DiagnosticError::Busy)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let result = self.state.diagnostics.join(peer);
-            if result.is_ok() {
-                self.state.refresh_zygisk_lifecycle();
-            }
-            result
+            self.state.diagnostics.join(peer)
         })
         .await
         .unwrap_or(Err(vpnhide_core_rpc::DiagnosticError::Disabled))
@@ -2918,11 +2925,7 @@ impl VpnhideCore for CoreServer {
             .map_err(|_| vpnhide_core_rpc::DiagnosticError::Busy)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let result = self.state.diagnostics.report(peer, report);
-            if result.is_ok() {
-                self.state.refresh_zygisk_lifecycle();
-            }
-            result
+            self.state.diagnostics.report(peer, report)
         })
         .await
         .unwrap_or(Err(vpnhide_core_rpc::DiagnosticError::Disabled))

@@ -2480,13 +2480,11 @@ fn missing_config_revocation_repair_recovers_a_durable_completion_without_new_po
     );
 }
 
-#[test]
-fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_state() {
+fn active_zygisk_grant(root: &tempfile::TempDir) -> (Arc<CoreState>, crate::zygisk::ZygiskTarget) {
     use vpnhide_core_rpc::{
         NativeBackend, NativeBootOutcome, SelectionMode, ZygiskLifecycle, ZygiskPublication,
         ZygiskTargets,
     };
-    let root = tempfile::tempdir().unwrap();
     let module = root.path().join("module");
     let (mut stored, mut authority, target) = crate::native_boot::transition::test_fixture(&module);
     let boot =
@@ -2549,6 +2547,48 @@ fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_
         lifecycle.publication = ZygiskPublication::Matching;
         s.runtime.native.zygisk_lifecycle = Some(lifecycle);
     });
+    (state, target)
+}
+
+#[test]
+fn save_reads_the_new_zygisk_policy_before_reply_without_a_worker_or_poll() {
+    use vpnhide_core_rpc::{SaveRequest, ZygiskPublication};
+
+    let root = tempfile::tempdir().unwrap();
+    let (state, _target) = active_zygisk_grant(&root);
+    let result = state
+        .save(SaveRequest {
+            epoch: 1,
+            base: BaseRef {
+                revision: state.config_revision(),
+            },
+            edit: ConfigEdit::Toggle {
+                field: ConfigToggle::Debug,
+                enabled: true,
+            },
+        })
+        .unwrap();
+    assert!(result.settings_changed);
+    let policy = || state.snapshot().runtime.native.zygisk_lifecycle.unwrap();
+    let observed = policy();
+    assert!(observed.expected.generation > 42, "{observed:?}");
+    assert_eq!(observed.publication, ZygiskPublication::Matching);
+
+    fs::remove_file(
+        root.path()
+            .join("module")
+            .join(vpnhide_protocol::zygisk_activation::FILE_NAME),
+    )
+    .unwrap();
+    state.refresh_zygisk_lifecycle();
+    assert_eq!(policy().publication, ZygiskPublication::Absent);
+}
+
+#[test]
+fn full_reset_revokes_bundled_grant_and_withdraws_prior_publication_and_applied_state() {
+    use vpnhide_core_rpc::{ZygiskPublication, ZygiskTargets};
+    let root = tempfile::tempdir().unwrap();
+    let (state, target) = active_zygisk_grant(&root);
     let op = state.issue_operation_id().unwrap();
     state.submit_command(op, CoreCommand::FullReset).unwrap();
     assert_eq!(
