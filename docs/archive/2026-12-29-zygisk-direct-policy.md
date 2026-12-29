@@ -1,0 +1,119 @@
+# Zygisk direct policy on Android 17
+
+**Experiment, 29 December 2026.** Historical observations for
+[the direct policy proposal](../rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment).
+The release decision is open. The package still uses layout B, with a
+conditional `zygisk/` directory in Core. No companion reply is required.
+
+The control was `4cc52541` (same product code as `cc923da5`, RPC 53).
+`d57c4de7` fixes reinstall independently. `c7c10db6` removes the handshake,
+`303791ec` updates the policy readback at Save and `b5266ff2` adds restoration
+coverage. The three direct builds share RPC 54 and journal 23. On both
+phones the old and new clients reported version skew in both directions.
+Comparisons used ARM64 app processes, Vector 2.2 and enforcing SELinux.
+
+## Pixel 7 Pro
+
+Paths were enabled. Each result below refers to a completed run, with
+a separate session ID per repeat. The phones ran in airplane mode with Wi-Fi off.
+
+| Root and provider | Trial | Outcome |
+|---|---|---|
+| KernelSU Next 3.4.2, NeoZygisk 2.4 | Update while using Zygisk, then remove Core, reboot and install again | The manager removed Core. Settings and journal stayed byte-identical. Reinstall kept the explicit choice and issued a fresh grant. Three runs passed 22/22. |
+| Magisk 31.1, internal Zygisk, NeoZygisk disabled | Switch KPM to Zygisk | Five runs passed 22/22, then two more after a worker crash. The previous handshake gave 9/22 on this phone. |
+| Same Magisk setup | Update both libraries and the APK, then test separate removal and reinstall | The old worker and policy remained in use during staging. Three 22/22 runs after update and three more after reinstall. |
+| KernelSU Next, Zygisk Next 1.5.3 (880) | Keep Zygisk, then switch to Auto and back | Five runs passed 22/22, Auto selected kmod, then three more passed 22/22 after reentry. |
+| KernelSU Next, ReZygisk 1.0.0 (515) | Keep Zygisk | Five runs reported 14/22 with the same eight Native leaks. |
+| KernelSU Next, [ReZygisk build 562](https://github.com/PerformanC/ReZygisk/actions/runs/48936198513) | Keep Zygisk on the same system | Five runs passed 22/22, then three more after switching to kmod and back. |
+
+For the two ReZygisk tests the APK, Core executable, both library hashes
+and canonical settings matched. See the earlier [provider investigation](2026-12-29-android-qualification.md#provider-differences).
+The self-test caught the leaks in 515. The dashboard still called Zygisk
+active and omitted the previous provider hint. A matching installation and
+policy do not establish that the provider runs app callbacks. A leak alone
+cannot identify the faulty component.
+
+With global Zygisk off, Magisk skipped both Core and Vector when Zygisk
+was selected. The APK reported offline and no current result. Re-enabling
+the provider and rebooting recovered 22/22. On KPM, Core ran without a
+provider and the eight framework checks remained unverified. On KernelSU
+Next without a provider, the Zygisk policy was published but the test
+reported eight leaks and eight unverified framework checks.
+
+## Observation and timing
+
+A temporary development module matched the loaded ELF program headers in
+two test applications before and after specialization. Each sample had to
+match the new PID recorded by that app. Vector was an independent positive
+control. With Zygisk selected on NeoZygisk, VPN Hide was present early in
+both apps and remained only in the targeted app. Swapping their rules
+reversed the result on the next starts. A pending exit retained the old
+behavior through a Core worker restart. After reboot the observer saw Vector
+and no VPN Hide library in 18 starts on kmod and 18 on KPM. On Pixel 8 Pro
+with Builtin, it saw the same in 30 starts across a worker restart. Builtin
+also passed 22/22 with a new worker running from the staged KernelSU update.
+
+Timing runs used the Pixel 7 Pro with NeoZygisk and no observer module.
+Two minimal apps with identical code apart from their package names ran
+in balanced order. Each series below had four warm-up pairs followed by
+84 measured pairs with distinct PIDs and Android reporting cold starts.
+The interval starts at Android's process request and ends at first
+execution of the Activity class. Times are milliseconds. The last column
+is the median of pairwise differences.
+
+| Build and backend | Median battery °C | Selected | Other | Difference |
+|---|---:|---:|---:|---:|
+| 1.3.1 Zygisk | 34.4 | 126.2 | 122.2 | +4.8 |
+| Earlier 2.0 Zygisk | 34.7 | 144.1 | 119.7 | +18.5 |
+| Direct Zygisk | 34.3 | 124.1 | 117.6 | +7.8 |
+| Direct Core using KPM | 34.3 | 117.7 | 118.6 | +0.5 |
+
+The measurements describe these apps and boots. They do not isolate
+every provider cost or predict a device's time to first frame. The
+earlier implementation also skipped its companion call for ordinary
+non-target apps. Both versions read the local policy during specialization.
+
+With the first direct build two Saves left setup pending for another
+29 seconds after the write. Six consecutive Saves on `303791ec` returned
+a matching readback with the result, without a new diagnostic session.
+
+## Android ARM64 QEMU
+
+Two disposable Cuttlefish guests ran Android 17 on 6.12.74 with TCG.
+Each used an isolated userdebug image. The APatch guest used the manager's
+[userspace layout](https://github.com/bmax121/APatch/blob/6ccd02f566602172f3debed21c971fecfda63b8c/app/src/main/java/me/bmax/apatch/APatchApp.kt#L125-L161).
+These trials exercised the managers' module commands. They do not cover
+the installation screens.
+
+- Magisk 31.1 with its internal Zygisk passed four consecutive 22/22 runs
+  on the first build, four after update and three after removal and reinstall.
+- APatch 11307 with Zygisk Next 880 initially reported an unavailable KPM
+  inventory. Configuring the test guest's SuperKey through Core allowed
+  Auto to select kmod. Zygisk then passed four consecutive 22/22 runs
+  and three more after removal and reinstall.
+- In each guest the old selection and test rule survived removal. The
+  installer staged both libraries without an activation file. Core issued
+  a fresh grant on the new boot.
+
+Those series describe settled systems. Immediately after boot, timeouts
+starting the worker or waiting for framework results could exhaust all
+three attempts. On APatch one early run lacked the framework control.
+The reported results remained incomplete. No deadline changed for TCG.
+
+On the Magisk guest the Android runtime also failed to verify two APKs,
+including an unrelated tiny test app. The linker logged an SELinux denial
+opening Vector's `liboat_hook_memfd`. Removing Core alone left both failures.
+With Vector disabled, both verifications succeeded. The test app verified
+on Pixel 7 Pro with Vector on both Magisk and KernelSU Next. This guest
+observation does not establish the cause of every timeout.
+
+## Linux QEMU
+
+The full kernel suite passed 43 checks on 6.1.166, plus the two checks
+in twin mode, with the matching test kernel and kmod pair. The KPM from
+the `b5266ff2` ZIP passed 40 vectors in twin mode on each of 6.1.176,
+6.6.139, 6.12.74 and 6.12.89. The stand used the existing GKI guest
+bootstrap for device nodes and a dummy link on images without devtmpfs
+or a default network device. The ordinary Alpine bootstrap failed before
+the first vector on 6.12.74. These checks exercise the kernel backends
+and the Core fixture oracle. Zygisk requires Android.
