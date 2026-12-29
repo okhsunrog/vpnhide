@@ -87,6 +87,8 @@ class DiagnosticSummaryDataTest {
                 emptyList(),
                 null,
                 null,
+                CoreDiagnosticVerdict.LEAKED,
+                CoreDiagnosticVerdict.UNVERIFIED,
             )
         assertEquals(DiagnosticTally(1, 1, 1), measurement.tally())
         assertEquals(3, measurement.tally().total)

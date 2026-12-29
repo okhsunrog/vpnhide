@@ -3,7 +3,9 @@ package dev.okhsunrog.vpnhide
 import dev.okhsunrog.vpnhide.generated.HookIds
 import dev.okhsunrog.vpnhide.settings.FilesystemHidingState
 import dev.okhsunrog.vpnhide.settings.FilesystemHidingStatus
+import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
+import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus
 
 internal const val CORE_PACKAGE_ARTIFACT = "vpnhide-core.zip"
 
@@ -124,6 +126,10 @@ internal sealed interface DashboardIssue {
     data object StandaloneMigrationRequired : Environment
 
     data object ZygiskUnconfirmed : Environment
+
+    data object ZygiskHooksFailed : Protection
+
+    data object ZygiskLeak : Protection
 
     data object KpmInventoryUnavailable : Environment
 
@@ -347,11 +353,14 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
         } else if (env.obsoleteModules.isNotEmpty()) {
             add(DashboardIssue.ObsoleteModulesInstalled(env.obsoleteModules))
         } else {
-            when (facts.nativeSetup) {
-                CoreNativeSetupHealth.ZYGISK_UNCONFIRMED -> add(DashboardIssue.ZygiskUnconfirmed)
-                CoreNativeSetupHealth.KPM_INVENTORY_UNAVAILABLE -> add(DashboardIssue.KpmInventoryUnavailable)
-                else -> Unit
-            }
+            val issue =
+                when (facts.nativeSetup) {
+                    CoreNativeSetupHealth.ZYGISK_UNCONFIRMED -> DashboardIssue.ZygiskUnconfirmed
+                    CoreNativeSetupHealth.KPM_INVENTORY_UNAVAILABLE -> DashboardIssue.KpmInventoryUnavailable
+                    CoreNativeSetupHealth.SETUP_READY, CoreNativeSetupHealth.PARTIAL_HOOKS -> facts.protection.zygiskIssue()
+                    else -> null
+                }
+            if (issue != null) add(issue)
         }
         addAll(filesystemHidingIssues(env.filesystemHiding))
         // Only adb/root can read the verbose lines, so this is a neutral note
@@ -367,6 +376,24 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
             add(DashboardIssue.InstalledInMultipleProfiles(env.selfProfileCount))
         }
     }
+
+// Core attaches worker context only to the Zygisk plan. An absent report
+// can suggest a provider problem only alongside a measured Native leak.
+private fun ProtectionFacts.zygiskIssue(): DashboardIssue? {
+    val evidence =
+        when (check) {
+            is ProtectionCheck.Autonomous -> check.evidence
+        }
+    if (!evidence.current || !evidence.rootJoined || evidence.run?.stale != false) return null
+    val status = evidence.run.zygisk?.status ?: return null
+    val leak = evidence.assessment?.nativeVerdict == CoreDiagnosticVerdict.LEAKED
+    return when (status) {
+        CoreZygiskHookStatus.FAILED -> DashboardIssue.ZygiskHooksFailed
+        CoreZygiskHookStatus.MISSING -> DashboardIssue.ZygiskUnconfirmed.takeIf { leak }
+        CoreZygiskHookStatus.PARTIAL -> DashboardIssue.ZygiskHooksFailed.takeIf { leak }
+        CoreZygiskHookStatus.INSTALLED -> DashboardIssue.ZygiskLeak.takeIf { leak }
+    }
+}
 
 private fun filesystemHidingIssues(state: FilesystemHidingState): List<DashboardIssue> =
     when (state.status) {

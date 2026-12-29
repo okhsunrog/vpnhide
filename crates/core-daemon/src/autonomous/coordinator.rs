@@ -335,6 +335,7 @@ struct NativeEvidence {
     address_snapshot_unstable: bool,
     kernel_filters: Option<KernelFilterResult>,
     android_twin: Option<DiagnosticThreadIdentity>,
+    zygisk: Option<ZygiskHeartbeat>,
     android_paths: AndroidPathDenials,
     bind_request_denied: bool,
     link_request_denial: Option<LinkRequestDenial>,
@@ -357,6 +358,7 @@ impl NativeEvidence {
     fn record(self, run: &mut DiagnosticRun) -> Option<ScopedNativeResult> {
         run.kernel_filters = self.kernel_filters;
         run.android_twin = self.android_twin;
+        run.zygisk = self.zygisk;
         run.android_paths = self.android_paths;
         run.bind_request_denied = self.bind_request_denied;
         run.link_request_denial = self.link_request_denial;
@@ -538,6 +540,7 @@ impl Coordinator {
         let run = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            zygisk: None,
             android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
@@ -894,6 +897,12 @@ impl Coordinator {
             address_snapshot_unstable,
             kernel_filters,
             android_twin,
+            // Only the Zygisk plan assigns paired reads to Android. Retain
+            // its context alongside the measurement even if Java fails later.
+            zygisk: android_report
+                .as_ref()
+                .filter(|_| twin_collector == Some(NativeCollector::AndroidWorker))
+                .and_then(WorkerNativeReport::zygisk),
             android_paths: completion.android_paths,
             bind_request_denied: completion.bind_request_denied,
             link_request_denial: completion.link_request_denial,
@@ -1514,7 +1523,7 @@ impl Active {
         if task.native_collector != report.native.collector() {
             return Err(DiagnosticError::Malformed);
         }
-        if let WorkerNativeReport::Measured { native, twin } = &report.native {
+        if let WorkerNativeReport::Measured { native, twin, .. } = &report.native {
             if self.native.is_none() {
                 return Err(DiagnosticError::StaleSession);
             }
@@ -1615,6 +1624,7 @@ mod tests {
             session: 7,
             core_epoch: 9,
             native: WorkerNativeReport::Measured {
+                zygisk: Some(ZygiskHeartbeat::Missing),
                 native: Box::new(vpnhide_checks::fixture::observe("tun000000000007")),
                 twin: None,
             },
@@ -1936,6 +1946,7 @@ mod tests {
         let last = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            zygisk: None,
             android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
@@ -1991,6 +2002,7 @@ mod tests {
         let last = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            zygisk: None,
             android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,
@@ -2227,6 +2239,7 @@ mod tests {
         let run = DiagnosticRun {
             kernel_filters: None,
             android_twin: None,
+            zygisk: None,
             android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,

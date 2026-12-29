@@ -142,7 +142,15 @@
     <string name="dashboard_checks">检查</string>
     <string name="dashboard_checks_count">%1$d / %2$d</string>
     <string name="dashboard_active">已启用</string>
-    <string name="dashboard_active_auto">已启用 · 自动</string>
+    <string name="dashboard_layer_ok">正常</string>
+    <string name="dashboard_layer_ok_auto">正常 · 自动</string>
+    <string name="dashboard_zygisk_missing">测试进程未收到 Zygisk 钩子安装报告。</string>
+    <string name="dashboard_zygisk_failed">Zygisk 钩子安装失败</string>
+    <string name="dashboard_zygisk_partial">测试进程中只安装了部分 Zygisk 钩子。</string>
+    <string name="dashboard_zygisk_installed">Zygisk 报告已在测试进程中安装所请求的钩子。</string>
+    <string name="dashboard_zygisk_masks">钩子掩码 · 请求 0x%1$s · 已安装 0x%2$s</string>
+    <string name="dashboard_issue_zygisk_hooks">VPN Hide 未能在测试进程中安装所有 Zygisk 钩子。请发送诊断报告。</string>
+    <string name="dashboard_issue_zygisk_leak">Zygisk 报告已安装钩子，但测试进程仍检测到 VPN。请发送诊断报告。</string>
     <string name="dashboard_what_is_tested">保护说明</string>
     <string name="dashboard_setup_help">设置指南</string>
     <string name="dashboard_java">Java</string>

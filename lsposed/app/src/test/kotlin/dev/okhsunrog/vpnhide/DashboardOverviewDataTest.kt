@@ -6,8 +6,34 @@ import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
+import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus as Hooks
 
 class DashboardOverviewDataTest {
+    @Test fun `layer verdicts stay independent of an optional hook report`() {
+        val done = CoreAssessmentPhase.FINISHED
+        val ok = CoreDiagnosticVerdict.PROVEN
+        for (hooks in listOf(null, Hooks.MISSING, Hooks.INSTALLED, Hooks.PARTIAL)) {
+            assertEquals(LayerTone.Success, measuredLayer(ok, done, hooks = hooks).tone)
+            assertEquals(LayerTone.Error, measuredLayer(CoreDiagnosticVerdict.LEAKED, done, hooks = hooks).tone)
+            assertEquals(LayerTone.Neutral, measuredLayer(CoreDiagnosticVerdict.UNVERIFIED, done, hooks = hooks).tone)
+        }
+        assertEquals(LayerTone.Error, measuredLayer(ok, done, hooks = Hooks.FAILED).tone)
+        assertEquals(R.string.dashboard_layer_ok_auto, measuredLayer(ok, done, auto = true).label)
+        assertEquals(LayerTone.Neutral, measuredLayer(null, null).tone)
+        assertEquals(LayerTone.Neutral, measuredLayer(ok, CoreAssessmentPhase.RUNNING).tone)
+        assertEquals(
+            R.string.dashboard_leak,
+            measuredLayer(CoreDiagnosticVerdict.LEAKED, CoreAssessmentPhase.INFRASTRUCTURE).label,
+        )
+        assertEquals(
+            4,
+            Hooks.entries
+                .map(::workerHookLabel)
+                .distinct()
+                .size,
+        )
+    }
+
     private val complete =
         CoreDiagnosticAssessment(
             CoreAssessmentPhase.FINISHED,
@@ -18,6 +44,8 @@ class DashboardOverviewDataTest {
             emptyList(),
             null,
             null,
+            CoreDiagnosticVerdict.PROVEN,
+            CoreDiagnosticVerdict.PROVEN,
         )
     private val ready = CoreDashboardData(CoreHealth.Ready, ports = CorePortsHealth.Disabled, portsTargets = 0)
 

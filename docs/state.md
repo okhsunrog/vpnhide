@@ -361,13 +361,23 @@ the app when Vector is active.
 
 `/data/user/0/dev.okhsunrog.vpnhide/files/vpnhide_zygisk_active`
 
-- Format: `key=value`: `version`, `boot_id`, `pid`, `timestamp`,
+- Format: `key=value`: `authorization_generation`, `version`, `boot_id`, `pid`, `timestamp`,
   `requested_hooks`, `installed_hooks`, and optional `filesystem_error`.
 - Writer: Zygisk module when the current forked target process is the VPN Hide
   app. This is canonical/native self-targeting for the heartbeat, not LSPosed
   module scope.
-- Reader: app root snapshot/dashboard/startup cleanup.
+- Reader: app root snapshot, debug export and startup cleanup.
 - Lifetime: per app launch, stale records removed when boot_id changes.
+
+`/data/user_de/0/dev.okhsunrog.vpnhide/cache/vpnhide_zygisk_active`
+
+- The dedicated Zygisk self-test process writes its own one-shot report to
+  device-protected cache. Its APK-side Rust client consumes it during the
+  existing worker submission. The reader checks boot, PID and process start
+  ticks. An interrupted run cannot lend its report to another process.
+- Same hook fields plus `start_ticks`. A failed installation reports zero
+  installed bits. The [retained report](diagnostics.md#dashboard) contains the
+  group masks and policy generation. No raw error text is sent to Core.
 
 Root-differential checks (ground truth, per-app VPN state) run inside core
 (`collect_diagnostics` probes `GroundTruthChecks`, `AppVpnState`); a live KPM is

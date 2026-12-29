@@ -91,6 +91,45 @@ pub enum NativeCollector {
     NotRequired,
 }
 
+/// Optional context from the same app process that measured the Zygisk
+/// surfaces. Absence on an old wire or before worker submission is distinct
+/// from a worker which looked for a valid report and found none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZygiskHeartbeat {
+    Missing,
+    Reported {
+        generation: Option<u64>,
+        requested_hooks: u32,
+        installed_hooks: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZygiskHookStatus {
+    Missing,
+    Failed,
+    Partial,
+    Installed,
+}
+
+impl ZygiskHeartbeat {
+    pub fn status(self) -> ZygiskHookStatus {
+        match self {
+            Self::Missing => ZygiskHookStatus::Missing,
+            Self::Reported {
+                installed_hooks: 0, ..
+            } => ZygiskHookStatus::Failed,
+            Self::Reported {
+                requested_hooks,
+                installed_hooks,
+                ..
+            } if requested_hooks != installed_hooks => ZygiskHookStatus::Partial,
+            Self::Reported { .. } => ZygiskHookStatus::Installed,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkerNativeReport {
@@ -98,11 +137,20 @@ pub enum WorkerNativeReport {
         native: Box<NativeMeasurement>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         twin: Option<Box<NativeMeasurement>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zygisk: Option<ZygiskHeartbeat>,
     },
     CoreOwned,
     NotRequired,
 }
 impl WorkerNativeReport {
+    pub fn zygisk(&self) -> Option<ZygiskHeartbeat> {
+        match self {
+            Self::Measured { zygisk, .. } => *zygisk,
+            Self::CoreOwned | Self::NotRequired => None,
+        }
+    }
+
     pub fn measurement(&self) -> Option<&NativeMeasurement> {
         match self {
             Self::Measured { native, .. } => Some(native),
@@ -215,6 +263,8 @@ pub enum DiagnosticOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zygisk: Option<ZygiskHeartbeat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel_filters: Option<crate::KernelFilterResult>,
     /// Core-admitted Android collector for the paired readings. Each check
     /// still needs its own observations of the ordinary control.
@@ -305,6 +355,7 @@ mod tests {
         let report: WorkerNativeReport = serde_json::from_value(old_report.clone()).unwrap();
         assert_eq!(report.measurement(), Some(&primary));
         assert!(report.twin().is_none());
+        assert!(report.zygisk().is_none());
         assert_eq!(serde_json::to_value(report).unwrap(), old_report);
 
         #[derive(Deserialize)]
@@ -313,6 +364,7 @@ mod tests {
             Measured { native: Box<NativeMeasurement> },
         }
         let pair = WorkerNativeReport::Measured {
+            zygisk: Some(ZygiskHeartbeat::Missing),
             native: Box::new(primary.clone()),
             twin: Some(Box::new(NativeMeasurement::unavailable(
                 crate::ProbeError::Unsupported,
@@ -357,6 +409,7 @@ mod tests {
         let mut run = DiagnosticRun {
             kernel_filters: Some(crate::assessment::tests::twin_evidence()),
             android_twin: None,
+            zygisk: None,
             android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,

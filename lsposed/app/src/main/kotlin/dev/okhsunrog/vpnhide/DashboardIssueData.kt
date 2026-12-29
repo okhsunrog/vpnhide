@@ -104,6 +104,14 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
             DashboardIssueReason("zygisk_unconfirmed")
         }
 
+        DashboardIssue.ZygiskHooksFailed -> {
+            DashboardIssueReason("zygisk_hooks_failed")
+        }
+
+        DashboardIssue.ZygiskLeak -> {
+            DashboardIssueReason("zygisk_leak")
+        }
+
         DashboardIssue.KpmInventoryUnavailable -> {
             DashboardIssueReason("kpm_inventory_unavailable")
         }

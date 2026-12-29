@@ -101,7 +101,15 @@
     <string name="dashboard_checks">Проверки</string>
     <string name="dashboard_checks_count">%1$d из %2$d</string>
     <string name="dashboard_active">Активен</string>
-    <string name="dashboard_active_auto">Активен · Авто</string>
+    <string name="dashboard_layer_ok">ОК</string>
+    <string name="dashboard_layer_ok_auto">ОК · Авто</string>
+    <string name="dashboard_zygisk_missing">Тестовый процесс не получил отчёт об установке хуков Zygisk.</string>
+    <string name="dashboard_zygisk_failed">Не удалось установить хуки Zygisk</string>
+    <string name="dashboard_zygisk_partial">В тестовом процессе установлена только часть хуков Zygisk.</string>
+    <string name="dashboard_zygisk_installed">Zygisk сообщил об установке запрошенных хуков в тестовом процессе.</string>
+    <string name="dashboard_zygisk_masks">Маски хуков · запрошено 0x%1$s · установлено 0x%2$s</string>
+    <string name="dashboard_issue_zygisk_hooks">VPN Hide не удалось установить все хуки Zygisk в тестовом процессе. Отправьте отчёт об ошибке.</string>
+    <string name="dashboard_issue_zygisk_leak">Zygisk сообщил об установке хуков, но тестовый процесс всё ещё видит VPN. Отправьте отчёт об ошибке.</string>
     <string name="dashboard_what_is_tested">Сведения о защите</string>
     <string name="dashboard_setup_help">Справка по настройке</string>
     <string name="dashboard_java">Java</string>

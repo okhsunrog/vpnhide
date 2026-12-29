@@ -25,7 +25,7 @@ import uniffi.vpnhide_core_ffi.CoreObservationFreshness
 import java.util.Locale
 
 /** Only the debug JSON uses lower-case strings. UI consumers keep the generated enums. */
-private abstract class StatusSerializer<T : Enum<T>>(
+internal abstract class StatusSerializer<T : Enum<T>>(
     values: List<T>,
 ) : KSerializer<T> {
     private val byName = values.associateBy { it.name.lowercase(Locale.ROOT) }
@@ -36,7 +36,7 @@ private abstract class StatusSerializer<T : Enum<T>>(
         value: T,
     ) = encoder.encodeString(value.name.lowercase(Locale.ROOT))
 
-    override fun deserialize(decoder: Decoder): T = byName[decoder.decodeString()] ?: throw SerializationException("Unknown Native status")
+    override fun deserialize(decoder: Decoder): T = byName[decoder.decodeString()] ?: throw SerializationException("Unknown status")
 }
 
 private object SourceSerializer : StatusSerializer<CoreNativeImplementationSource>(CoreNativeImplementationSource.entries)

@@ -22,6 +22,8 @@ mod filesystem;
 pub use filesystem::*;
 mod routes;
 pub use routes::*;
+mod heartbeat;
+pub use heartbeat::*;
 enum_map!(
     CoreRequiredCheck,
     RequiredCheck,
@@ -387,6 +389,7 @@ impl From<CoreWorkerNativeReport> for model::WorkerNativeReport {
             CoreWorkerNativeReport::Measured { native, twin } => Self::Measured {
                 native: Box::new((*native).into()),
                 twin: twin.map(|value| Box::new((*value).into())),
+                zygisk: None,
             },
             CoreWorkerNativeReport::CoreOwned => Self::CoreOwned,
             CoreWorkerNativeReport::NotRequired => Self::NotRequired,
@@ -644,12 +647,16 @@ pub struct CoreDiagnosticAssessment {
     pub reuse_blockers: Vec<CoreReuseBlocker>,
     pub failure: Option<CoreDiagnosticFailure>,
     pub cleanup_confirmed: Option<bool>,
+    pub native_verdict: CoreDiagnosticVerdict,
+    pub framework_verdict: CoreDiagnosticVerdict,
 }
 impl From<model::DiagnosticAssessment> for CoreDiagnosticAssessment {
     fn from(v: model::DiagnosticAssessment) -> Self {
         Self {
             phase: v.phase.into(),
             verdict: v.verdict().into(),
+            native_verdict: v.native_verdict().into(),
+            framework_verdict: v.framework_verdict().into(),
             checks: v.checks.into_iter().map(Into::into).collect(),
             native_controls: v.native_controls.into_iter().map(Into::into).collect(),
             framework_controls: v.framework_controls.into_iter().map(Into::into).collect(),
@@ -678,6 +685,8 @@ pub struct CoreDiagnosticRun {
     pub binding: Option<CoreScopedBindResult>,
     pub addresses: Option<CoreScopedAddressResult>,
     pub proc_interfaces: Option<CoreScopedProcInterfaceResult>,
+    #[uniffi(default = None)]
+    pub zygisk: Option<CoreZygiskHeartbeat>,
 }
 impl From<model::DiagnosticRun> for CoreDiagnosticRun {
     fn from(v: model::DiagnosticRun) -> Self {
@@ -697,6 +706,7 @@ impl From<model::DiagnosticRun> for CoreDiagnosticRun {
             },
         };
         Self {
+            zygisk: v.zygisk.map(Into::into),
             routes: v.routes.map(Into::into),
             filesystem: v.filesystem.map(Into::into),
             sys_interfaces: v.sys_interfaces.map(Into::into),
@@ -845,11 +855,17 @@ impl CoreSession {
         task: CoreDiagnosticWorkerTask,
         native: CoreWorkerNativeReport,
     ) -> Result<(), CoreDiagnosticError> {
+        let mut native = native.into();
+        if task.read_twin
+            && let model::WorkerNativeReport::Measured { zygisk, .. } = &mut native
+        {
+            *zygisk = Some(heartbeat::take_worker_heartbeat());
+        }
         self.client
             .report_diagnostic_worker(model::DiagnosticWorkerReport {
                 session: task.session,
                 core_epoch: task.core_epoch,
-                native: native.into(),
+                native,
             })
             .await?
             .map_err(Into::into)

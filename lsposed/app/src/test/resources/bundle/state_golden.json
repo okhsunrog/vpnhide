@@ -1,5 +1,5 @@
 {
-    "schema": 23,
+    "schema": 24,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
@@ -152,7 +152,8 @@
                 "controls": [
                     "probe_unavailable"
                 ]
-            }
+            },
+            "zygisk": null
         },
         "assessment": {
             "phase": "finished",
@@ -324,7 +325,9 @@
             ],
             "reuseBlockers": [],
             "failure": null,
-            "cleanupConfirmed": null
+            "cleanupConfirmed": null,
+            "nativeVerdict": "unverified",
+            "frameworkVerdict": "leaked"
         },
         "delivery": {
             "native": {
@@ -499,7 +502,8 @@
                         "controls": [
                             "probe_unavailable"
                         ]
-                    }
+                    },
+                    "zygisk": null
                 },
                 "assessment": {
                     "phase": "finished",
@@ -671,7 +675,9 @@
                     ],
                     "reuseBlockers": [],
                     "failure": null,
-                    "cleanupConfirmed": null
+                    "cleanupConfirmed": null,
+                    "nativeVerdict": "unverified",
+                    "frameworkVerdict": "leaked"
                 },
                 "delivery": {
                     "native": {
@@ -770,7 +776,8 @@
                     "controls": [
                         "probe_unavailable"
                     ]
-                }
+                },
+                "zygisk": null
             },
             "assessment": {
                 "phase": "finished",
@@ -942,7 +949,9 @@
                 ],
                 "reuseBlockers": [],
                 "failure": null,
-                "cleanupConfirmed": null
+                "cleanupConfirmed": null,
+                "nativeVerdict": "unverified",
+                "frameworkVerdict": "leaked"
             },
             "delivery": {
                 "native": {

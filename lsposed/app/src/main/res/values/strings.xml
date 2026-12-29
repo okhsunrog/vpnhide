@@ -149,7 +149,15 @@
     <string name="dashboard_checks">Checks</string>
     <string name="dashboard_checks_count">%1$d of %2$d</string>
     <string name="dashboard_active">Active</string>
-    <string name="dashboard_active_auto">Active · Auto</string>
+    <string name="dashboard_layer_ok">OK</string>
+    <string name="dashboard_layer_ok_auto">OK · Auto</string>
+    <string name="dashboard_zygisk_missing">The test process received no Zygisk hook report.</string>
+    <string name="dashboard_zygisk_failed">Zygisk hooks failed to install</string>
+    <string name="dashboard_zygisk_partial">Only some Zygisk hooks were installed in the test process.</string>
+    <string name="dashboard_zygisk_installed">Zygisk reported installing the requested hooks in the test process.</string>
+    <string name="dashboard_zygisk_masks">Hook masks · requested 0x%1$s · installed 0x%2$s</string>
+    <string name="dashboard_issue_zygisk_hooks">VPN Hide could not install all Zygisk hooks in the test process. Please send a diagnostic report.</string>
+    <string name="dashboard_issue_zygisk_leak">Zygisk reported installing the hooks, but the test process still detected the VPN. Please send a diagnostic report.</string>
     <string name="dashboard_what_is_tested">About protection</string>
     <string name="dashboard_setup_help">Setup guide</string>
     <string name="dashboard_java">Java</string>

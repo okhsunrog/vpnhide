@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
 
 internal enum class DashboardHeadline(
@@ -64,3 +65,48 @@ internal fun dashboardHeadline(
 // A partial hook mask alone is structural detail. A failed feature and
 // observed leaks are surfaced independently, as specified by RFC 0008.
 internal fun Setup?.readyForDashboard(): Boolean = this == Setup.SETUP_READY || this == Setup.PARTIAL_HOOKS
+
+internal enum class LayerTone { Success, Warning, Error, Neutral }
+
+internal data class LayerDisplay(
+    @StringRes val label: Int,
+    val tone: LayerTone = LayerTone.Warning,
+)
+
+/** Render Core's measured verdict only for a ready component. A diagnostic
+ * worker can finish one layer before an unrelated collector times out. */
+internal fun measuredLayer(
+    verdict: CoreDiagnosticVerdict?,
+    phase: CoreAssessmentPhase?,
+    auto: Boolean = false,
+    hooks: CoreZygiskHookStatus? = null,
+): LayerDisplay =
+    when {
+        verdict == CoreDiagnosticVerdict.LEAKED -> {
+            LayerDisplay(R.string.dashboard_leak, LayerTone.Error)
+        }
+
+        hooks == CoreZygiskHookStatus.FAILED -> {
+            LayerDisplay(R.string.dashboard_zygisk_failed, LayerTone.Error)
+        }
+
+        phase == CoreAssessmentPhase.RUNNING -> {
+            LayerDisplay(R.string.dashboard_hero_checking_title, LayerTone.Neutral)
+        }
+
+        verdict == CoreDiagnosticVerdict.PROVEN -> {
+            LayerDisplay(if (auto) R.string.dashboard_layer_ok_auto else R.string.dashboard_layer_ok, LayerTone.Success)
+        }
+
+        else -> {
+            LayerDisplay(R.string.dashboard_protection_not_verified, LayerTone.Neutral)
+        }
+    }
+
+internal fun workerHookLabel(status: CoreZygiskHookStatus): Int =
+    when (status) {
+        CoreZygiskHookStatus.MISSING -> R.string.dashboard_zygisk_missing
+        CoreZygiskHookStatus.FAILED -> R.string.dashboard_zygisk_failed
+        CoreZygiskHookStatus.PARTIAL -> R.string.dashboard_zygisk_partial
+        CoreZygiskHookStatus.INSTALLED -> R.string.dashboard_zygisk_installed
+    }

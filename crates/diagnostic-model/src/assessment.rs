@@ -115,6 +115,14 @@ impl DiagnosticAssessment {
         DiagnosticVerdict::for_checks(&self.checks)
     }
 
+    pub fn native_verdict(&self) -> DiagnosticVerdict {
+        DiagnosticVerdict::for_checks(self.checks.iter().filter(|row| row.check.native()))
+    }
+
+    pub fn framework_verdict(&self) -> DiagnosticVerdict {
+        DiagnosticVerdict::for_checks(self.checks.iter().filter(|row| row.check.framework()))
+    }
+
     pub fn leaked(&self) -> impl Iterator<Item = RequiredCheck> + '_ {
         self.checks
             .iter()
@@ -668,6 +676,51 @@ impl DiagnosticRun {
 pub(crate) mod tests {
     use super::*;
 
+    #[test]
+    fn layer_verdict_uses_only_its_own_evidence_even_after_a_partial_run() {
+        use DiagnosticVerdict::*;
+        let row = |check, outcome| CheckAssessment {
+            check,
+            outcome,
+            android_access_denied: false,
+            coverage: vec![],
+        };
+        let mut assessment = DiagnosticAssessment {
+            phase: AssessmentPhase::Infrastructure,
+            checks: vec![row(RequiredCheck::Ports, CheckOutcome::Leaked)],
+            native_controls: vec![],
+            framework_controls: vec![],
+            reuse_blockers: vec![],
+            failure: None,
+            cleanup_confirmed: None,
+        };
+        assert_eq!(assessment.verdict(), Leaked);
+        assert_eq!(assessment.native_verdict(), Unverified);
+        assert_eq!(assessment.framework_verdict(), Unverified);
+        assessment.checks.extend([
+            row(RequiredCheck::FrameworkNetworks, CheckOutcome::Proven),
+            row(RequiredCheck::IoctlFlags, CheckOutcome::Proven),
+        ]);
+        assert_eq!(assessment.native_verdict(), Proven);
+        assert_eq!(assessment.framework_verdict(), Proven);
+        assessment
+            .checks
+            .push(row(RequiredCheck::Filesystem, CheckOutcome::Leaked));
+        assert_eq!(assessment.native_verdict(), Leaked);
+        assert_eq!(assessment.framework_verdict(), Proven);
+        assessment.checks.push(row(
+            RequiredCheck::FrameworkCallbacks,
+            CheckOutcome::Unverified {
+                reason: UnverifiedReason::EvidenceUnavailable,
+            },
+        ));
+        assert_eq!(assessment.framework_verdict(), Unverified);
+        assessment
+            .checks
+            .push(row(RequiredCheck::PackageVisibility, CheckOutcome::Leaked));
+        assert_eq!(assessment.framework_verdict(), Leaked);
+    }
+
     impl DiagnosticAssessment {
         fn proven_ids(&self) -> Vec<RequiredCheck> {
             self.checks
@@ -973,6 +1026,7 @@ pub(crate) mod tests {
         DiagnosticRun {
             kernel_filters: Some(twin_evidence()),
             android_twin: None,
+            zygisk: None,
             android_paths: Default::default(),
             bind_request_denied: false,
             link_request_denial: None,

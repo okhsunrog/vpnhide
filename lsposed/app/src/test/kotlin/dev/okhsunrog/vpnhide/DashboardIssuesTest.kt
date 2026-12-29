@@ -1,12 +1,15 @@
 package dev.okhsunrog.vpnhide
 
+import dev.okhsunrog.vpnhide.diagnostics.AutonomousZygiskInfo
 import dev.okhsunrog.vpnhide.settings.FilesystemHidingState
 import dev.okhsunrog.vpnhide.settings.FilesystemHidingStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict as Verdict
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
+import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus as Hooks
 
 /**
  * The dashboard's guard list, which used to be ~290 lines inline in
@@ -46,6 +49,42 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
             listOf(DashboardIssue.StandaloneMigrationRequired),
             dashboardIssues(old.copy(standaloneMigrationRequired = true)),
         )
+    }
+
+    @Test
+    fun `only current native leaks with a missing worker heartbeat suggest checking the provider`() {
+        val base = sampleAutonomousDiagnosticInfo()
+
+        fun issues(
+            status: Hooks? = Hooks.MISSING,
+            native: Verdict = Verdict.LEAKED,
+            stale: Boolean = false,
+            joined: Boolean = true,
+            setup: Setup = Setup.SETUP_READY,
+        ): List<DashboardIssue> {
+            val evidence =
+                base.copy(
+                    rootJoined = joined,
+                    current = !stale,
+                    run = requireNotNull(base.run).copy(stale = stale, zygisk = status?.let { AutonomousZygiskInfo(it, null, null, null) }),
+                    assessment = requireNotNull(base.assessment).copy(nativeVerdict = native),
+                )
+            val snapshot = ProtectionFacts(ProtectionCheck.Autonomous(evidence))
+            return dashboardIssues(facts(protection = snapshot).copy(nativeSetup = setup))
+        }
+
+        assertEquals(listOf(DashboardIssue.ZygiskUnconfirmed), issues())
+        assertEquals(listOf(DashboardIssue.ZygiskHooksFailed), issues(Hooks.FAILED))
+        assertEquals(listOf(DashboardIssue.ZygiskHooksFailed), issues(Hooks.PARTIAL))
+        assertEquals(listOf(DashboardIssue.ZygiskLeak), issues(Hooks.INSTALLED))
+        assertTrue(issues(null).isEmpty())
+        assertTrue(issues(stale = true).isEmpty())
+        assertTrue(issues(joined = false).isEmpty())
+        assertTrue(issues(setup = Setup.DELIVERY_PENDING).isEmpty())
+        // The sample still has an unrelated Java leak.
+        assertTrue(issues(native = Verdict.PROVEN).isEmpty())
+        assertTrue(issues(native = Verdict.UNVERIFIED).isEmpty())
+        assertTrue(issues(Hooks.PARTIAL, Verdict.PROVEN).isEmpty())
     }
 
     // ── Native presence ──

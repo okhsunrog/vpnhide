@@ -227,9 +227,7 @@ private fun sampleDelivery() =
     )
 
 internal fun sampleAutonomousDiagnosticInfo(): dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticInfo {
-    val required = sampleRequiredChecks()
     val proven = listOf("ioctl_flags", "ioctl_mtu", "getifaddrs", "netlink_links", "framework_capabilities")
-    val leaked = listOf("framework_networks")
     return dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticInfo(
         availability = "published",
         current = true,
@@ -256,12 +254,14 @@ internal fun sampleAutonomousDiagnosticInfo(): dev.okhsunrog.vpnhide.diagnostics
             dev.okhsunrog.vpnhide.diagnostics.AutonomousAssessmentInfo(
                 phase = "finished",
                 verdict = "leaked",
+                nativeVerdict = uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict.UNVERIFIED,
+                frameworkVerdict = uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict.LEAKED,
                 checks =
-                    required.map { check ->
+                    sampleRequiredChecks().map { check ->
                         val outcome =
                             when (check) {
                                 in proven -> "proven"
-                                in leaked -> "leaked"
+                                "framework_networks" -> "leaked"
                                 else -> "unverified"
                             }
                         dev.okhsunrog.vpnhide.diagnostics.AutonomousCheckInfo(

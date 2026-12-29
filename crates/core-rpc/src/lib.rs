@@ -829,6 +829,11 @@ mod tests {
                 session: 7,
                 core_epoch: 9,
                 native: vpnhide_diagnostic_model::WorkerNativeReport::Measured {
+                    zygisk: Some(ZygiskHeartbeat::Reported {
+                        generation: Some(2),
+                        requested_hooks: 7,
+                        installed_hooks: 5,
+                    }),
                     native: Box::new(measurement),
                     twin: None,
                 },
@@ -885,6 +890,7 @@ mod tests {
                 let run = DiagnosticRun {
                     kernel_filters: None,
                     android_twin: None,
+                    zygisk: report.native.zygisk(),
                     android_paths: Default::default(),
                     bind_request_denied: false,
                     link_request_denial: Some(vpnhide_diagnostic_model::LinkRequestDenial {

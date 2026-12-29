@@ -55,12 +55,30 @@ does not imply that a VPN address appeared in the list.
 
 The summary uses the current assessment and matching component information.
 Its Checks row counts verified results out of applicable checks. Open it for
-the existing details and explicit Retry. Java and Core show separate readiness
-and versions on tap. Core shows its current Native backend. Ports delivery
-problems still surface independently. A complete self-test on a subset does
+the existing details and explicit Retry. For ready components the Java and Core
+tiles show the framework and Native verdicts respectively. Both use the same
+row reduction as the overall verdict, restricted to their own checks. Ports
+contributes to the overall result only. Component setup, pending restart and
+delivery problems remain visible. A complete self-test on a subset does
 not override a missing layer, failed delivery or pending setup.
 When no user target is selected, successful setup prompts the user to choose
 apps in Hiding. VPN Hide's diagnostic target is excluded.
+
+On the direct-policy branch the Android worker includes an optional Zygisk
+heartbeat in the existing Native report. The [private cache entry](state.md#filesdir)
+belongs to one process. Core retains the observation with the run even if a
+later collector fails. It never uses this report for activation, authorization,
+coverage or row verdicts. No app waits for Core to accept a heartbeat.
+
+| `run.zygisk` | Interpretation |
+|---|---|
+| Absent or null | No observation, e.g. kernel backend, old RPC54 worker or worker startup failed. |
+| `missing` | Worker submitted measurements without a matching heartbeat. Suggest checking provider compatibility only with a current Native leak. |
+| `failed` | Hook installation reported failure. Show the setup error separately from the measurements. |
+| `partial` / `installed` | Requested vs installed group masks and the policy generation read at process startup. Technical details alone do not change a passing test. A leak still needs investigation. |
+
+The masks describe hook groups. An absent report alone cannot identify a
+broken provider. Neither report describes other running apps.
 
 ## Implemented scope and remaining implementation
 

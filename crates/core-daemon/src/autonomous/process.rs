@@ -5,7 +5,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-pub(super) const WORKER_PROCESS: &str = "dev.okhsunrog.vpnhide:diagnostics";
+pub(super) use vpnhide_protocol::zygisk_heartbeat::WORKER_PROCESS;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -33,19 +33,8 @@ pub(super) fn process_identity(proc_root: &Path, pid: u32) -> io::Result<Process
         return Err(invalid("invalid process id"));
     }
     let stat = bounded_text(&proc_root.join(pid.to_string()).join("stat"), 8192)?;
-    let prefix = format!("{pid} (");
-    if !stat.starts_with(&prefix) {
-        return Err(invalid("process stat identity differs"));
-    }
-    let (_, fields) = stat
-        .rsplit_once(") ")
-        .ok_or_else(|| invalid("invalid process stat"))?;
-    let start_ticks = fields
-        .split_whitespace()
-        .nth(19)
-        .ok_or_else(|| invalid("missing process starttime"))?
-        .parse()
-        .map_err(|_| invalid("invalid process starttime"))?;
+    let start_ticks = vpnhide_protocol::zygisk_heartbeat::process_start_ticks(&stat, pid)
+        .ok_or_else(|| invalid("invalid process stat identity"))?;
     Ok(ProcessIdentity { pid, start_ticks })
 }
 

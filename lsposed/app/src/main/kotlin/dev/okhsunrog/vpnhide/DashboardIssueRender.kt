@@ -220,6 +220,14 @@ private fun DashboardIssue.Environment.environmentMessage(res: Resources): Dashb
 
 private fun DashboardIssue.Protection.protectionMessage(res: Resources): DashboardMessage =
     when (this) {
+        DashboardIssue.ZygiskHooksFailed -> {
+            err(res.getString(R.string.dashboard_issue_zygisk_hooks), helpArticle = HelpArticle.COLLECT_REPORT)
+        }
+
+        DashboardIssue.ZygiskLeak -> {
+            err(res.getString(R.string.dashboard_issue_zygisk_leak), helpArticle = HelpArticle.COLLECT_REPORT)
+        }
+
         is DashboardIssue.LsposedVersionMismatch -> {
             val text = res.getString(R.string.dashboard_issue_version_mismatch, runningVersion, appVersion)
             if (degraded) warn(text, helpArticle = HelpArticle.UPDATING) else info(text, helpArticle = HelpArticle.UPDATING)

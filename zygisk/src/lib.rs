@@ -14,9 +14,9 @@
 //!    and selects the hook mask for the future UID. Only an explicitly
 //!    recognized legacy module reads `targets.txt`. See `policy_file`.
 //! 3. Unselected children request unload. Selected children install hooks
-//!    in `post_app_specialize`, under the app's identity. Only the VPN Hide
-//!    main process writes the local status file. No companion or Core RPC
-//!    participates in this startup path.
+//!    in `post_app_specialize`, under the app's identity. VPN Hide's main
+//!    process and its diagnostic worker have separate private status files.
+//!    No companion or Core RPC participates in this startup path.
 //!
 //! Restarting a target app picks up a saved policy. Existing processes keep
 //! their previous hooks. The self-test measures a fresh diagnostic process.
@@ -34,7 +34,7 @@ use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::path::Path;
 use std::process;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{Once, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,6 +42,9 @@ use android_logger::Config;
 use log::{LevelFilter, debug, error, info};
 use vpnhide_protocol as protocol;
 use vpnhide_protocol::hook_ids::{Hook, ZYGISK_HOOK_MASK};
+use vpnhide_protocol::zygisk_heartbeat::{
+    HookReport, WORKER_FILE, WORKER_PROCESS, process_start_ticks,
+};
 use zygisk_api::api::ZygiskApi;
 use zygisk_api::api::v2::{AppSpecializeArgs, ServerSpecializeArgs, V2, ZygiskOption};
 use zygisk_api::jni::{JNIEnv, objects::JString};
@@ -72,6 +75,25 @@ mod policy_file;
 const LOG_TAG: &str = "vpnhide-zygisk";
 const APP_PACKAGE: &str = "dev.okhsunrog.vpnhide";
 const APP_STATUS_FILE: &str = "/data/user/0/dev.okhsunrog.vpnhide/files/vpnhide_zygisk_active";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Reporter {
+    None,
+    Main,
+    Worker,
+}
+
+impl Reporter {
+    fn for_process(name: Option<&str>) -> Self {
+        match name {
+            Some(APP_PACKAGE) => Self::Main,
+            Some(WORKER_PROCESS) => Self::Worker,
+            _ => Self::None,
+        }
+    }
+}
+
 /// Initialize `android_logger` exactly once. Cheap to call from every
 /// forked process — subsequent calls are no-ops. The compile-time log
 /// filter is controlled by the `log` crate's `release_max_level_*`
@@ -109,9 +131,8 @@ pub struct VpnHide {
     /// `postAppSpecialize`. Accessed single-threaded (Zygisk calls pre/post
     /// sequentially on the zygote main thread).
     target_hookmask: AtomicU32,
-    /// True only when the currently specializing app is the VPN Hide app
-    /// itself. Its status file describes this one process.
-    report_status: AtomicBool,
+    /// Reporter selected before specialization. Other apps perform no status I/O.
+    report_status: AtomicU8,
 }
 
 /// One snapshot per process. Each target has a UID and Zygisk-owned hook
@@ -226,12 +247,13 @@ impl ZygiskModule for VpnHide {
         drop(dir_fd);
         let hookmask = target_hookmask(uid);
         if hookmask != 0 {
-            // Only VPN Hide's own process writes the private status file.
             let package = read_jstring(&env, args.nice_name);
             info!("pre_app_specialize: targeting uid {uid} hooks=0x{hookmask:x}");
             self.target_hookmask.store(hookmask, Ordering::Relaxed);
-            self.report_status
-                .store(package.as_deref() == Some(APP_PACKAGE), Ordering::Relaxed);
+            self.report_status.store(
+                Reporter::for_process(package.as_deref()) as u8,
+                Ordering::Relaxed,
+            );
         } else {
             self.retire_specialization(|| mark_cleanup(&mut api));
         }
@@ -247,21 +269,36 @@ impl ZygiskModule for VpnHide {
         if hookmask == 0 {
             return;
         }
+        let reporter = self.report_status.load(Ordering::Relaxed);
         match install_hooks(hookmask) {
             Ok(report) => {
                 info!(
                     "selected libc hooks installed (requested=0x{:x} installed=0x{:x})",
                     report.requested_mask, report.installed_mask,
                 );
-                if self.report_status.load(Ordering::Relaxed) {
-                    write_status_file(&report);
+                if reporter == Reporter::Worker as u8 {
+                    write_status_file(WORKER_FILE, &report);
+                } else if reporter == Reporter::Main as u8 {
+                    write_status_file(APP_STATUS_FILE, &report);
                 }
                 // Erase shadowhook's fingerprints from /proc/self/maps
                 // before any anti-tamper SDK gets a chance to scan
                 // them via raw syscalls.
                 scrub_shadowhook_maps();
             }
-            Err(err) => error!("install_hooks failed: {err}"),
+            Err(err) => {
+                error!("install_hooks failed: {err}");
+                if reporter == Reporter::Worker as u8 {
+                    write_status_file(
+                        WORKER_FILE,
+                        &HookInstallReport {
+                            requested_mask: hookmask,
+                            installed_mask: 0,
+                            filesystem_error: None,
+                        },
+                    );
+                }
+            }
         }
     }
 
@@ -280,12 +317,13 @@ impl ZygiskModule for VpnHide {
 impl VpnHide {
     fn retire_specialization(&self, unload: impl FnOnce()) {
         self.target_hookmask.store(0, Ordering::Relaxed);
-        self.report_status.store(false, Ordering::Relaxed);
+        self.report_status
+            .store(Reporter::None as u8, Ordering::Relaxed);
         unload();
     }
 }
 
-fn write_status_file(report: &HookInstallReport) {
+fn write_status_file(path: &str, report: &HookInstallReport) {
     let boot_id = match fs::read_to_string("/proc/sys/kernel/random/boot_id") {
         Ok(v) => v.trim().to_string(),
         Err(err) => {
@@ -305,29 +343,34 @@ fn write_status_file(report: &HookInstallReport) {
         .as_deref()
         .unwrap_or_default()
         .replace(['\n', '\r'], " ");
-    let generation = CACHED_CONFIG
-        .get()
-        .and_then(|cfg| cfg.authorization_generation)
-        .map(|generation| generation.to_string())
-        .unwrap_or_default();
-    let content = format!(
-        "authorization_generation={generation}\nversion={}\nboot_id={}\npid={}\ntimestamp={}\nrequested_hooks={:x}\ninstalled_hooks={:x}\nfilesystem_error={}\n",
-        env!("CARGO_PKG_VERSION"),
-        boot_id,
-        process::id(),
-        timestamp,
-        report.requested_mask,
-        report.installed_mask,
-        filesystem_error,
-    );
-    if let Some(parent) = Path::new(APP_STATUS_FILE).parent()
+    let pid = process::id();
+    let start = if path == WORKER_FILE {
+        fs::read_to_string("/proc/self/stat")
+            .ok()
+            .and_then(|s| process_start_ticks(&s, pid))
+    } else {
+        None
+    };
+    let mut content = HookReport {
+        generation: CACHED_CONFIG
+            .get()
+            .and_then(|cfg| cfg.authorization_generation),
+        requested: report.requested_mask,
+        installed: report.installed_mask,
+    }
+    .encode(&boot_id, pid, start);
+    content.push_str(&format!(
+        "version={}\ntimestamp={timestamp}\nfilesystem_error={filesystem_error}\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    if let Some(parent) = Path::new(path).parent()
         && let Err(err) = fs::create_dir_all(parent)
     {
         error!("failed to create status dir {}: {err}", parent.display());
         return;
     }
-    match fs::write(APP_STATUS_FILE, content) {
-        Ok(()) => info!("wrote zygisk status heartbeat to {APP_STATUS_FILE}"),
+    match fs::write(path, content) {
+        Ok(()) => info!("wrote zygisk status heartbeat to {path}"),
         Err(err) => error!("failed to write status heartbeat: {err}"),
     }
 }
@@ -925,14 +968,36 @@ register_module!(VpnHide);
 mod retirement_tests {
     use super::*;
     #[test]
+    fn only_our_two_processes_have_reporters() {
+        assert_eq!(Reporter::for_process(Some(APP_PACKAGE)), Reporter::Main);
+        assert_eq!(
+            Reporter::for_process(Some(WORKER_PROCESS)),
+            Reporter::Worker
+        );
+        assert_ne!(APP_STATUS_FILE, WORKER_FILE);
+        for name in [
+            None,
+            Some("other:diagnostics"),
+            Some("dev.okhsunrog.vpnhide:other"),
+        ] {
+            assert_eq!(Reporter::for_process(name), Reporter::None);
+        }
+    }
+
+    #[test]
     fn outside_app_scope_clears_hook_and_heartbeat_state_before_unload_request() {
         let module = VpnHide::default();
         module.target_hookmask.store(u32::MAX, Ordering::Relaxed);
-        module.report_status.store(true, Ordering::Relaxed);
+        module
+            .report_status
+            .store(Reporter::Worker as u8, Ordering::Relaxed);
         let mut calls = 0;
         module.retire_specialization(|| {
             assert_eq!(module.target_hookmask.load(Ordering::Relaxed), 0);
-            assert!(!module.report_status.load(Ordering::Relaxed));
+            assert_eq!(
+                module.report_status.load(Ordering::Relaxed),
+                Reporter::None as u8
+            );
             calls += 1;
         });
         assert_eq!(calls, 1);

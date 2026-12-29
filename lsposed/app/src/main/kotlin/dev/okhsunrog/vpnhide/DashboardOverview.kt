@@ -61,22 +61,58 @@ internal fun DashboardOverview(
             noTargets = state?.messages?.any { it.reason == DashboardIssue.NoTargets.toReason() } == true,
             setupIssue = pending || state?.messages?.any { it.severity == DashboardMessageSeverity.ERROR } == true,
         )
+    val heartbeat = snapshot.run?.zygisk?.takeIf { snapshot.current }
     val javaStatus =
         when (java) {
-            is LsposedState.Active -> R.string.dashboard_active
-            is LsposedState.NeedsReboot -> R.string.dashboard_reboot_needed
-            is LsposedState.InstalledInactive -> R.string.dashboard_installed_inactive
-            LsposedState.NotInstalled -> R.string.dashboard_not_installed
-            null -> if (loadFailed) R.string.dashboard_protection_not_verified else R.string.dashboard_hero_checking_title
+            is LsposedState.Active -> {
+                measuredLayer(measurement?.frameworkVerdict, measurement?.phase)
+            }
+
+            is LsposedState.NeedsReboot -> {
+                LayerDisplay(R.string.dashboard_reboot_needed)
+            }
+
+            is LsposedState.InstalledInactive -> {
+                LayerDisplay(R.string.dashboard_installed_inactive)
+            }
+
+            LsposedState.NotInstalled -> {
+                LayerDisplay(R.string.dashboard_not_installed)
+            }
+
+            null -> {
+                LayerDisplay(
+                    if (loadFailed) R.string.dashboard_protection_not_verified else R.string.dashboard_hero_checking_title,
+                    LayerTone.Neutral,
+                )
+            }
         }
-    val coreActive = core.health == CoreHealth.Ready && current?.setup.readyForDashboard()
     val coreStatus =
         when {
-            core.health != CoreHealth.Ready -> coreHealthResource(core.health)
-            choice?.stage == CoreBackendChoiceStage.PENDING_RESTART -> R.string.backend_choice_pending
-            !coreActive -> nativeSetupResource(current?.setup)
-            choice?.desired == CoreBackendPreference.AUTO -> R.string.dashboard_active_auto
-            else -> R.string.dashboard_active
+            core.health == CoreHealth.Connecting && !loadFailed -> {
+                LayerDisplay(coreHealthResource(core.health), LayerTone.Neutral)
+            }
+
+            core.health != CoreHealth.Ready -> {
+                LayerDisplay(coreHealthResource(core.health))
+            }
+
+            choice?.stage == CoreBackendChoiceStage.PENDING_RESTART -> {
+                LayerDisplay(R.string.backend_choice_pending)
+            }
+
+            !current?.setup.readyForDashboard() -> {
+                LayerDisplay(nativeSetupResource(current?.setup))
+            }
+
+            else -> {
+                measuredLayer(
+                    measurement?.nativeVerdict,
+                    measurement?.phase,
+                    choice?.desired == CoreBackendPreference.AUTO,
+                    heartbeat?.status,
+                )
+            }
         }
     var detail by remember { mutableStateOf<OverviewLayer?>(null) }
     EnhancedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
@@ -88,16 +124,12 @@ internal fun DashboardOverview(
                     R.string.dashboard_java,
                     R.string.dashboard_backend_lsposed,
                     javaStatus,
-                    active = java is LsposedState.Active,
-                    loading = java == null && !loadFailed,
                     Modifier.weight(1f),
                 ) { detail = OverviewLayer.Java }
                 LayerTile(
                     R.string.dashboard_core,
                     current?.displayed?.backend?.let(::nativeBackendNameResource),
                     coreStatus,
-                    active = coreActive,
-                    loading = core.health == CoreHealth.Connecting && !loadFailed,
                     Modifier.weight(1f),
                 ) { detail = OverviewLayer.Core }
             }
@@ -114,7 +146,7 @@ internal fun DashboardOverview(
                             stringResource(
                                 R.string.dashboard_backend_line,
                                 stringResource(R.string.dashboard_backend_lsposed),
-                                stringResource(javaStatus),
+                                stringResource(if (java is LsposedState.Active) R.string.dashboard_active else javaStatus.label),
                             ),
                         )
                         Text("VPN Hide " + BuildConfig.VERSION_NAME)
@@ -124,6 +156,18 @@ internal fun DashboardOverview(
                         core.detail?.let { Text(it) }
                         core.installedVersion?.let { Text(stringResource(R.string.dashboard_core_installed, it)) }
                         if (native.current) NativeCoreStatusCard(native)
+                        heartbeat?.let {
+                            Text(stringResource(workerHookLabel(it.status)))
+                            if (it.requestedHooks != null && it.installedHooks != null) {
+                                Text(
+                                    stringResource(
+                                        R.string.dashboard_zygisk_masks,
+                                        it.requestedHooks.toString(16),
+                                        it.installedHooks.toString(16),
+                                    ),
+                                )
+                            }
+                        }
                         if (core.ports == CorePortsHealth.Failed || (core.portsTargets ?: 0) > 0) {
                             Text(
                                 stringResource(
@@ -211,17 +255,16 @@ private fun ChecksRow(
 private fun LayerTile(
     label: Int,
     name: Int?,
-    status: Int,
-    active: Boolean,
-    loading: Boolean,
+    status: LayerDisplay,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val color =
-        when {
-            active -> successText()
-            loading -> MaterialTheme.colorScheme.onSurfaceVariant
-            else -> StatusColors.warningHeader()
+        when (status.tone) {
+            LayerTone.Success -> successText()
+            LayerTone.Error -> StatusColors.errorHeader()
+            LayerTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
+            LayerTone.Warning -> StatusColors.warningHeader()
         }
     Surface(
         onClick = onClick,
@@ -248,7 +291,11 @@ private fun LayerTile(
                 fontWeight = FontWeight.Bold,
                 color = color,
             )
-            Text(stringResource(status), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(status.label),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

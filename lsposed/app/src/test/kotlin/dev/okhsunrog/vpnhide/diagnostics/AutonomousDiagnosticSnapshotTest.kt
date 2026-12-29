@@ -50,6 +50,8 @@ class AutonomousDiagnosticSnapshotTest {
             phase = CoreAssessmentPhase.RUNNING,
             checks = emptyList(),
             verdict = CoreDiagnosticVerdict.UNVERIFIED,
+            nativeVerdict = CoreDiagnosticVerdict.UNVERIFIED,
+            frameworkVerdict = CoreDiagnosticVerdict.UNVERIFIED,
             nativeControls = emptyList(),
             frameworkControls = emptyList(),
             reuseBlockers = emptyList(),

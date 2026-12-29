@@ -1,6 +1,7 @@
 package dev.okhsunrog.vpnhide.diagnostics
 
 import dev.okhsunrog.vpnhide.PolicyDeliveryInfo
+import dev.okhsunrog.vpnhide.StatusSerializer
 import dev.okhsunrog.vpnhide.policyDeliveryInfo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -14,6 +15,7 @@ import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreCoverageReason
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticRun
+import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
 import uniffi.vpnhide_core_ffi.CoreFilesystemCheck
 import uniffi.vpnhide_core_ffi.CoreFrameworkAttribution
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailureScope
@@ -21,6 +23,7 @@ import uniffi.vpnhide_core_ffi.CoreProcInterfaceCheck
 import uniffi.vpnhide_core_ffi.CoreRouteCheck
 import uniffi.vpnhide_core_ffi.CoreSysInterfaceCheck
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
+import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus
 import java.util.Locale
 
 /** Exported evidence is retained Core publication data, not a post-baseline suite. */
@@ -77,6 +80,19 @@ internal data class AutonomousRunInfo(
     val sysInterfaces: AutonomousNativeReadInfo? = null,
     val filesystem: AutonomousNativeReadInfo? = null,
     val routes: AutonomousNativeReadInfo? = null,
+    val zygisk: AutonomousZygiskInfo? = null,
+)
+
+private object HookStatusSerializer : StatusSerializer<CoreZygiskHookStatus>(CoreZygiskHookStatus.entries)
+
+private object VerdictSerializer : StatusSerializer<CoreDiagnosticVerdict>(CoreDiagnosticVerdict.entries)
+
+@Serializable
+internal data class AutonomousZygiskInfo(
+    @Serializable(with = HookStatusSerializer::class) val status: CoreZygiskHookStatus,
+    val generation: ULong?,
+    val requestedHooks: UInt?,
+    val installedHooks: UInt?,
 )
 
 @Serializable
@@ -128,6 +144,8 @@ internal data class AutonomousAssessmentInfo(
     val reuseBlockers: List<String>,
     val failure: AutonomousFailureInfo?,
     val cleanupConfirmed: Boolean?,
+    @Serializable(with = VerdictSerializer::class) val nativeVerdict: CoreDiagnosticVerdict,
+    @Serializable(with = VerdictSerializer::class) val frameworkVerdict: CoreDiagnosticVerdict,
 )
 
 @Serializable
@@ -206,6 +224,7 @@ internal fun CoreDiagnosticRun.toDiagnosticInfo(): AutonomousRunInfo =
                 result.controls.map { it.name.lowercase(Locale.ROOT) },
             )
         },
+        zygisk?.let { AutonomousZygiskInfo(it.status, it.generation, it.requestedHooks, it.installedHooks) },
     )
 
 private fun CoreFrameworkAttribution.toDiagnosticInfo(): AutonomousFrameworkAttributionInfo =
@@ -277,6 +296,8 @@ internal fun CoreDiagnosticAssessment.toDiagnosticInfo(): AutonomousAssessmentIn
         reuseBlockers.map { it.name.lowercase(Locale.ROOT) },
         failure?.let { AutonomousFailureInfo(it.stage.name.lowercase(Locale.ROOT), it.kind.name.lowercase(Locale.ROOT), it.detail) },
         cleanupConfirmed,
+        nativeVerdict,
+        frameworkVerdict,
     )
 
 private fun CoreCoverageReason.toDiagnosticInfo(): JsonElement =

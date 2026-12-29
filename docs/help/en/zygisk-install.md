@@ -31,6 +31,11 @@ new processes receive the change.
 
 ## Updates and recovery
 
+On the Dashboard, **Java** and **Core** show the results of their respective
+checks. Tap **Core** to see whether Zygisk reported installing hooks in the
+test process. If the test detects a VPN and the report is missing, check the
+provider. A missing report alone does not mean that the VPN is visible.
+
 If Core cannot confirm loading, check that your Zygisk provider is enabled
 and supports your Android version. A module can appear in the provider's
 list even when it never loads in an app. Check Java on the Dashboard too.
