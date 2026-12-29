@@ -19,14 +19,26 @@
   scope and acceptable trade-offs. Preserve released 1.x behavior unless a
   change is agreed. Use the separate release worktree as described in
   [the contribution process](CONTRIBUTING.md#changes-to-existing-behavior).
-  Apply an existing decision within the requested task without re-litigating it.
+  Reuse explicit maintainer approval within its agreed scope without asking again.
   A review or design discussion alone does not request implementation.
 - Distinguish reproduced failures, defects established by source, credible
   safety risks, limitations and hypotheses. Cite the scenario and impact.
-  A stronger possible guarantee alone is not a missing feature. Before adding
-  persistence, a protocol, a process, a retry, a poll or a release condition,
-  explain the problem, cheaper alternatives, cost and what can be removed.
+  A stronger possible guarantee alone is not a missing feature.
   Keep strict checks for data loss, conflicting activation and privileged code.
+- **Get explicit maintainer approval** before adding a mandatory check that
+  could block a previously working feature. The same applies to new protocols,
+  new mechanisms for authorization or storage, and changes that substantially
+  complicate a component's lifecycle. An RFC alone does not establish approval.
+  This includes proposals an agent wrote or marked as accepted.
+- Explain the concrete user problem, what happens without the change, the
+  simplest alternative, compatibility and maintenance costs, and what can be
+  removed. For mandatory checks, explain what users experience when the
+  feature works but the check cannot verify it. Give the same justification
+  for a new process, retry, poll or release condition.
+- **Review existing complexity too.** When you encounter possible
+  overengineering, trace why it exists and which callers depend on it.
+  Bring the trade-off to the maintainer for review even if you found it
+  during an unrelated fix. Continue independent work while the decision is open.
 - Favor restoration of current intent for ordinary settings. No new history
   of completed Saves. Keep specialized crash safety until its replacement has
   passed fault tests. Never clear uncertain state just to unblock a test.
