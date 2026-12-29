@@ -131,8 +131,8 @@ mod load_options_tests {
 /// reads must not enter ctl0 concurrently even though the handler also guards
 /// its own live config snapshot.
 // Coordinate threads in this daemon before taking the process-external flock.
-// Background observations are opportunistic. Activation, including its
-// ownership check, waits for a local observer before the first dispatch.
+// Counter snapshots are opportunistic. Runtime observation and activation
+// wait for a local reader, then take the external lock without blocking.
 // No failed or uncertain config command is retried.
 static LOCAL_KPM_GATE: std::sync::LazyLock<(
     Mutex<std::collections::HashSet<PathBuf>>,
@@ -187,7 +187,7 @@ impl KpmCtlLock {
         Self::acquire_coordinated(path, nonblocking, false)
     }
 
-    fn acquire_for_activation(path: &Path) -> Result<Self> {
+    fn acquire_after_local(path: &Path) -> Result<Self> {
         Self::acquire_coordinated(path, true, true)
     }
 
@@ -481,7 +481,9 @@ impl CoreKpm {
     }
 
     fn observe_managed(&self) -> Result<KpmRuntimeObservation> {
-        let _lock = KpmCtlLock::acquire_at(&self.lock_path, true)?;
+        // A concurrent counter read is not a change of owner. Publishing
+        // WouldBlock as KpmUnavailable invalidates even a completed self-test.
+        let _lock = KpmCtlLock::acquire_after_local(&self.lock_path)?;
         if self.client.list_contains()? {
             Ok(KpmRuntimeObservation::Present(
                 self.read_status_locked().map_err(|error| error.to_string()),
@@ -502,7 +504,7 @@ impl CoreKpm {
     /// a reported version must be at least [`MIN_KPM_VERSION`]. Transport failures stay
     /// errors (the runtime could not be queried).
     pub fn verify_live(&self) -> Result<KpmLiveCheck> {
-        let _lock = KpmCtlLock::acquire_for_activation(&self.lock_path)?;
+        let _lock = KpmCtlLock::acquire_after_local(&self.lock_path)?;
         if !self.client.list_contains()? {
             return Ok(KpmLiveCheck::NotLoaded);
         }
@@ -568,7 +570,7 @@ impl CoreKpm {
         filesystem_hiding: bool,
     ) -> std::result::Result<(), KpmLoadFailure> {
         let preflight = || -> Result<KpmCtlLock> {
-            let lock = KpmCtlLock::acquire_for_activation(&self.lock_path)?;
+            let lock = KpmCtlLock::acquire_after_local(&self.lock_path)?;
             require_no_kernel_owner(ctl)?;
             if self.status_locked()?.is_some() {
                 return Err(
@@ -614,7 +616,7 @@ impl CoreKpm {
             if parse_config(wire.as_bytes()).is_none() {
                 return Err("invalid KPM config snapshot".into());
             }
-            let lock = KpmCtlLock::acquire_for_activation(&self.lock_path)?;
+            let lock = KpmCtlLock::acquire_after_local(&self.lock_path)?;
             require_no_kernel_owner(ctl)?;
             let status = self.status_locked()?.ok_or("KPM is not loaded")?;
             if !status.allows_configuration() {
@@ -1305,6 +1307,13 @@ mod identity_tests {
             },
             lock_path: path.clone(),
         };
+        let Err(busy) = client.observe_managed() else {
+            panic!("runtime observation ignored an external KPM lock");
+        };
+        assert_eq!(
+            busy.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
         let busy = client.verify_live().unwrap_err();
         assert_eq!(
             busy.downcast_ref::<std::io::Error>().unwrap().kind(),
@@ -1343,7 +1352,7 @@ mod identity_tests {
             }
         }
         drop(owner);
-        let replacement = KpmCtlLock::acquire_for_activation(&path);
+        let replacement = KpmCtlLock::acquire_after_local(&path);
         unsafe {
             libc::kill(child, libc::SIGKILL);
             while libc::waitpid(child, std::ptr::null_mut(), 0) < 0 {
@@ -1361,7 +1370,7 @@ mod identity_tests {
     }
 
     #[test]
-    fn admission_and_delivery_wait_for_local_observation_and_dispatch_once() {
+    fn runtime_observation_admission_and_delivery_wait_for_local_stats() {
         use super::{CoreKpm, KpmClient};
         use std::os::unix::fs::PermissionsExt;
         let nonce = std::time::SystemTime::now()
@@ -1385,6 +1394,7 @@ case "$1 $2" in
     printf 'vpnhide\n'; exit 0 ;;
   "kpm ctl0") case "$4" in
     "vpnhide 1 status") printf 'vpnhide 1 status\nbackend 0x1\nkver 0x60100\nhooks 0x3ff\nerror 0x0\n' ;;
+    "vpnhide 1 stats") printf 'vpnhide 1 stats\n' ;;
     "vpnhide 2 config"*) printf 'config\n' >> "${0%/*}/dispatched" ;;
   esac ;;
 esac
@@ -1398,13 +1408,15 @@ esac
             },
             lock_path: root.join("control.lock"),
         };
-        let observer = client();
-        let reader = std::thread::spawn(move || observer.observe_managed());
+        let counters = client();
+        let reader = std::thread::spawn(move || counters.read_state());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while !root.join("observing").exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(root.join("observing").exists());
+        let observer = client();
+        let observation = std::thread::spawn(move || observer.observe_managed());
         let admission = client();
         let verifier = std::thread::spawn(move || admission.verify_live());
         let delivery = client();
@@ -1422,8 +1434,10 @@ esac
         );
         assert!(!root.join("dispatched").exists());
         std::fs::write(root.join("release"), "").unwrap();
+        let stats = reader.join().unwrap().unwrap();
+        assert!(stats.is_some_and(|text| text.contains("vpnhide 1 stats")));
         assert!(matches!(
-            reader.join().unwrap().unwrap(),
+            observation.join().unwrap().unwrap(),
             super::KpmRuntimeObservation::Present(Ok(_))
         ));
         let delivered = result

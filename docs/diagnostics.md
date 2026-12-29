@@ -242,6 +242,10 @@ Delivery errors, backend changes and changes to the test plan still matter.
 The coordinator retains the verified parent of the last Android worker.
 A different Zygote process invalidates that sample even in the same boot.
 Starting unrelated apps does not change the result.
+For KPM the [runtime observer waits for a local counter read](core-maintenance.md)
+before reporting ownership. A genuine loss, conflict or failed runtime read
+still invalidates the measurement. Reading counters does not change the
+diagnostic fingerprint.
 The monitor rechecks eligibility
 about every five seconds, **not** a full suite every five seconds. There are up
 to two delayed retries for eligible transient failures. A late cleanup
