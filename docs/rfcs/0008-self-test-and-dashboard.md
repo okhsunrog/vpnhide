@@ -72,13 +72,16 @@ implementation inside Core and app selection in Hiding. A passing test with
 no user targets shows readiness for setup. Keep the UI provisional until the
 maintainer reviews the release design.
 
-**Direct policy branch, 29 December 2026.** The maintainer approved testing
+**Direct policy, 29 December 2026.** The maintainer approved merging
 the [1.3.1 layer verdicts](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/LayerStatus.kt)
 with current Core measurements and a process-specific Zygisk heartbeat.
 Compute each layer's result with the existing check reducer. Keep Ports
 independent. An optional worker report helps explain a Native leak. It must
 never gate normal app startup or substitute for a measured result. See the
-[read model](../diagnostics.md#dashboard). Release adoption is open.
+[read model](../diagnostics.md#dashboard). When the worker lacks a report, the Native layer
+leaks and Java passes, distinguish app loading from system hooks. Name
+Android 17 with ReZygisk 515 only on the verified combination. No denylist,
+inferred version range or automatic backend change.
 
 **Restoring 1.3.1 coverage, 28 December 2026.** Keep the first three
 synchronous network results independent. Restore NOT_VPN, LinkProperties

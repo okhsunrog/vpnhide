@@ -642,6 +642,8 @@
     <string name="native_status_unavailable">Core 状态不可用</string>
     <string name="native_status_no_selection">尚未选择原生后端</string>
     <string name="native_status_zygisk_unconfirmed">未能确认通过 Zygisk 加载</string>
+    <string name="dashboard_issue_zygisk_app">Java 检查已通过。测试应用检测到了 VPN，且未能确认原生钩子已加载。请检查 Zygisk 是否允许在 VPN Hide 中加载模块。</string>
+    <string name="dashboard_issue_rezygisk_515">Java 检查已通过，但测试应用检测到了 VPN。当前安装的是 ReZygisk 构建版本 515。在 Android 17 上，该版本可能无法将模块加载到应用中。请将 ReZygisk 更新到支持 Android 17 的版本并重启设备。</string>
     <string name="dashboard_issue_zygisk_unconfirmed">Core 未能确认 VPN Hide 是否已通过 Zygisk 加载。请检查 Zygisk 提供程序是否已启用并支持当前 Android 版本。如有必要，请更新提供程序并重启设备。</string>
     <string name="dashboard_issue_kpm_inventory">Core 无法获取正在运行的 KPM 列表。为避免冲突，Core 没有启动其他后端。如果使用 APatch 或 FolkPatch，请在设置中检查 SuperKey。请勿向任何人透露密钥。</string>
     <string name="native_status_awaiting_runtime">等待运行确认</string>

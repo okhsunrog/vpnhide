@@ -27,6 +27,45 @@ fn tree(root: &Path) -> Paths {
 }
 
 #[test]
+fn rezygisk_advice_identifies_only_the_tested_enabled_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = tree(dir.path());
+    let module = paths.module("rezygisk");
+    fs::create_dir_all(&module).unwrap();
+    let known = |sdk| root_snapshot::known_rezygisk_install(&paths, sdk);
+    assert!(!known(Some("37")));
+    let manifest = module.join("module.prop");
+    for prop in [
+        "id=rezygisk\nversion=v1.0.0 (515-333d423-release)",
+        "id=rezygisk\nversionCode=562",
+        "id=rezygisk\nversionCode=514",
+        "id=other\nversionCode=515",
+        "id=rezygisk\nversionCode=515\nversionCode=562",
+    ] {
+        fs::write(&manifest, prop).unwrap();
+        assert!(!known(Some("37")));
+    }
+    fs::write(
+        &manifest,
+        "id=rezygisk\nversion=v1.0.0 (515-333d423-release)\nversionCode=515\n",
+    )
+    .unwrap();
+    for sdk in [None, Some("36"), Some("38")] {
+        assert!(!known(sdk));
+    }
+    assert!(known(Some("37")));
+    for marker in ["disable", "remove", "update"] {
+        fs::write(module.join(marker), "").unwrap();
+        assert!(!known(Some("37")));
+        fs::remove_file(module.join(marker)).unwrap();
+    }
+    let staged = paths.modules_update.join("rezygisk");
+    fs::create_dir_all(&staged).unwrap();
+    fs::write(staged.join("module.prop"), "id=rezygisk\nversionCode=562").unwrap();
+    assert!(!known(Some("37")));
+}
+
+#[test]
 fn root_snapshot_frames_every_required_section_with_shell_compatible_values() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

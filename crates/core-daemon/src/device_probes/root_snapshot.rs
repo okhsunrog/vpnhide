@@ -134,6 +134,35 @@ fn module_props(out: &mut Out, paths: &Paths) {
         );
     }
     out.section("obsolete_modules", obsolete_modules(paths));
+    // Optional observation for advice only. Never use a module.prop to
+    // infer which provider loaded code, or to change backend eligibility.
+    if known_rezygisk_install(
+        paths,
+        vpnhide_activator::sys::property("ro.build.version.sdk").as_deref(),
+    ) {
+        out.section("rezygisk_515_android17", "1");
+    }
+}
+
+pub(super) fn known_rezygisk_install(paths: &Paths, sdk: Option<&str>) -> bool {
+    const ID: &str = "rezygisk";
+    if sdk != Some("37") {
+        return false;
+    }
+    let dir = paths.module(ID);
+    let Some(props) = read_text(&dir.join("module.prop"))
+        .and_then(|raw| crate::maintenance::manager::simple_properties(&raw).ok())
+    else {
+        return false;
+    };
+    // 515 and 562 both use the version string v1.0.0. Only the former
+    // was observed missing Android 17 app callbacks.
+    props.get("id").is_some_and(|id| id == ID)
+        && props.get("versionCode").is_some_and(|code| code == "515")
+        && !["disable", "remove", "update"]
+            .iter()
+            .any(|name| dir.join(name).exists())
+        && !pending_update(paths, ID)
 }
 
 /// Shared with core's boot scan (`NativeBootStatus::obsolete_modules`). One id per line.

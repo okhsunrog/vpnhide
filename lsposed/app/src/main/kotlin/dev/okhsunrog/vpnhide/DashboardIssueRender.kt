@@ -220,6 +220,14 @@ private fun DashboardIssue.Environment.environmentMessage(res: Resources): Dashb
 
 private fun DashboardIssue.Protection.protectionMessage(res: Resources): DashboardMessage =
     when (this) {
+        DashboardIssue.ZygiskAppUnconfirmed -> {
+            err(res.getString(R.string.dashboard_issue_zygisk_app), helpArticle = HelpArticle.ZYGISK_INSTALL)
+        }
+
+        DashboardIssue.ReZygisk515Android17 -> {
+            err(res.getString(R.string.dashboard_issue_rezygisk_515), helpArticle = HelpArticle.ZYGISK_INSTALL)
+        }
+
         DashboardIssue.ZygiskHooksFailed -> {
             err(res.getString(R.string.dashboard_issue_zygisk_hooks), helpArticle = HelpArticle.COLLECT_REPORT)
         }

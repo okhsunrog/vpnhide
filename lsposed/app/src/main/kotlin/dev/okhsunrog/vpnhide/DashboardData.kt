@@ -517,6 +517,7 @@ private fun deriveModuleFacts(
         backends = raw,
         nativeBackend = coreDisplayNativeBackend(raw, nativeStatus),
         currentBootId = sections["current_boot_id"].orEmpty(),
+        reZygisk515Android17 = sections["rezygisk_515_android17"]?.trim() == "1",
         nativeBoot = nativeBoot,
         builtinKernelPresent = nativeStatus.current && nativeStatus.model?.observed == NativeBackendId.Builtin,
         mismatches = detectModuleMismatches(listOf(ports.state to FlashableModuleKind.Core), appVersion),

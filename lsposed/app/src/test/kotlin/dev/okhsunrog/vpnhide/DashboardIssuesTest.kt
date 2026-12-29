@@ -87,6 +87,25 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
         assertTrue(issues(Hooks.PARTIAL, Verdict.PROVEN).isEmpty())
     }
 
+    @Test
+    fun `successful Java checks narrow the missing app report advice only on the exact provider build`() {
+        val base = sampleAutonomousDiagnosticInfo()
+        val checks = requireNotNull(base.assessment).copy(nativeVerdict = Verdict.LEAKED, frameworkVerdict = Verdict.PROVEN)
+        val heartbeat = AutonomousZygiskInfo(Hooks.MISSING, null, null, null)
+        val evidence = base.copy(run = requireNotNull(base.run).copy(zygisk = heartbeat), assessment = checks)
+        val active =
+            facts(protection = ProtectionFacts(ProtectionCheck.Autonomous(evidence))).copy(nativeSetup = Setup.SETUP_READY)
+        val known = active.copy(modules = active.modules.copy(reZygisk515Android17 = true))
+        assertEquals(listOf(DashboardIssue.ZygiskAppUnconfirmed), dashboardIssues(active))
+        assertEquals(listOf(DashboardIssue.ReZygisk515Android17), dashboardIssues(known))
+        assertEquals("rezygisk_515_android17", dashboardIssues(known).single().toReason().kind)
+        val passed = evidence.copy(assessment = checks.copy(nativeVerdict = Verdict.PROVEN))
+        assertTrue(dashboardIssues(known.copy(protection = ProtectionFacts(ProtectionCheck.Autonomous(passed)))).isEmpty())
+        val unknown = evidence.copy(assessment = checks.copy(frameworkVerdict = Verdict.UNVERIFIED))
+        val setup = known.copy(protection = ProtectionFacts(ProtectionCheck.Autonomous(unknown)))
+        assertEquals(listOf(DashboardIssue.ZygiskUnconfirmed), dashboardIssues(setup))
+    }
+
     // ── Native presence ──
 
     @Test

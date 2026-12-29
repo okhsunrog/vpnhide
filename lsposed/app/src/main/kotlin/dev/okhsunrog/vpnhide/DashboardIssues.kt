@@ -127,6 +127,10 @@ internal sealed interface DashboardIssue {
 
     data object ZygiskUnconfirmed : Environment
 
+    data object ZygiskAppUnconfirmed : Protection
+
+    data object ReZygisk515Android17 : Protection
+
     data object ZygiskHooksFailed : Protection
 
     data object ZygiskLeak : Protection
@@ -180,6 +184,7 @@ internal data class ModuleFacts(
     val builtinKernelPresent: Boolean = false,
     /** Core's once-per-boot native decision; null when core did not report one. */
     val nativeBoot: NativeBootStatus? = null,
+    val reZygisk515Android17: Boolean = false,
 )
 
 internal data class LsposedFacts(
@@ -357,7 +362,7 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
                 when (facts.nativeSetup) {
                     CoreNativeSetupHealth.ZYGISK_UNCONFIRMED -> DashboardIssue.ZygiskUnconfirmed
                     CoreNativeSetupHealth.KPM_INVENTORY_UNAVAILABLE -> DashboardIssue.KpmInventoryUnavailable
-                    CoreNativeSetupHealth.SETUP_READY, CoreNativeSetupHealth.PARTIAL_HOOKS -> facts.protection.zygiskIssue()
+                    CoreNativeSetupHealth.SETUP_READY, CoreNativeSetupHealth.PARTIAL_HOOKS -> facts.zygiskIssue()
                     else -> null
                 }
             if (issue != null) add(issue)
@@ -379,19 +384,39 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
 
 // Core attaches worker context only to the Zygisk plan. An absent report
 // can suggest a provider problem only alongside a measured Native leak.
-private fun ProtectionFacts.zygiskIssue(): DashboardIssue? {
+private fun DashboardFacts.zygiskIssue(): DashboardIssue? {
     val evidence =
-        when (check) {
+        when (val check = protection.check) {
             is ProtectionCheck.Autonomous -> check.evidence
         }
     if (!evidence.current || !evidence.rootJoined || evidence.run?.stale != false) return null
     val status = evidence.run.zygisk?.status ?: return null
     val leak = evidence.assessment?.nativeVerdict == CoreDiagnosticVerdict.LEAKED
     return when (status) {
-        CoreZygiskHookStatus.FAILED -> DashboardIssue.ZygiskHooksFailed
-        CoreZygiskHookStatus.MISSING -> DashboardIssue.ZygiskUnconfirmed.takeIf { leak }
-        CoreZygiskHookStatus.PARTIAL -> DashboardIssue.ZygiskHooksFailed.takeIf { leak }
-        CoreZygiskHookStatus.INSTALLED -> DashboardIssue.ZygiskLeak.takeIf { leak }
+        CoreZygiskHookStatus.FAILED -> {
+            DashboardIssue.ZygiskHooksFailed
+        }
+
+        CoreZygiskHookStatus.MISSING -> {
+            when {
+                !leak -> null
+
+                evidence.assessment.frameworkVerdict != CoreDiagnosticVerdict.PROVEN ||
+                    lsposed.state !is LsposedState.Active -> DashboardIssue.ZygiskUnconfirmed
+
+                modules.reZygisk515Android17 -> DashboardIssue.ReZygisk515Android17
+
+                else -> DashboardIssue.ZygiskAppUnconfirmed
+            }
+        }
+
+        CoreZygiskHookStatus.PARTIAL -> {
+            DashboardIssue.ZygiskHooksFailed.takeIf { leak }
+        }
+
+        CoreZygiskHookStatus.INSTALLED -> {
+            DashboardIssue.ZygiskLeak.takeIf { leak }
+        }
     }
 }
 

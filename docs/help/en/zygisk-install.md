@@ -36,11 +36,15 @@ checks. Tap **Core** to see whether Zygisk reported installing hooks in the
 test process. If the test detects a VPN and the report is missing, check the
 provider. A missing report alone does not mean that the VPN is visible.
 
-If Core cannot confirm loading, check that your Zygisk provider is enabled
-and supports your Android version. A module can appear in the provider's
-list even when it never loads in an app. Check Java on the Dashboard too.
-After a provider update, restart the device. If the problem persists,
-[collect a report](collect-report.md). The message alone cannot identify a faulty provider.
+The Java hooks run in an Android system process. All Java checks can pass
+even when Zygisk modules fail to load in apps. If the test detects the VPN
+without a hook report, check whether modules are allowed to load in VPN Hide.
+
+We reproduced this on **Android 17 with ReZygisk build 515**. Check the build
+number in your root manager. Several builds share version 1.0.0. Update
+ReZygisk to a build with Android 17 support and restart your device. If Java
+also fails, check that your Zygisk provider is enabled. If the problem
+persists, [collect a report](collect-report.md).
 
 Install an updated full Core ZIP through your root manager. Core prepares
 the new libraries if you selected Zygisk. Restart the device. If you disabled

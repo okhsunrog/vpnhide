@@ -105,9 +105,8 @@ separately. Do not assume deleting an installed file unloads running code.
 
 ## Direct Zygisk policy experiment
 
-**29 December 2026 · branch experiment only.** The maintainer approved testing
-direct policy publication (D) on a separate branch. Adoption for release is
-open. Packaging stays [B](#zygisk-packaging-experiment), with one Core entry.
+**29 December 2026.** After the [device trials](../archive/2026-12-29-zygisk-direct-policy.md)
+the maintainer approved merging direct policy publication (D) into main. Packaging stays [B](#zygisk-packaging-experiment), with one Core entry.
 The earlier experiment that used a separate runtime also called that layout D.
 This experiment changes when Core authorizes the library, independently of
 where it is installed.
@@ -119,7 +118,7 @@ Requiring that descriptor prevented activation on an otherwise working provider.
 The released [1.3.1 module](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/zygisk/src/lib.rs)
 read its settings locally at process startup.
 
-On this branch the following replaces the mapped-image and pre-activation
+The following replaces the mapped-image and pre-activation
 worker requirements in [0003](0003-conditional-zygisk-publication.md#state-and-durable-boundaries)
 and [0005](0005-unified-backend-lifecycle-policy.md#zygisk-continuity-and-explicit-selection).
 

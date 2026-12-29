@@ -64,7 +64,7 @@ not override a missing layer, failed delivery or pending setup.
 When no user target is selected, successful setup prompts the user to choose
 apps in Hiding. VPN Hide's diagnostic target is excluded.
 
-On the direct-policy branch the Android worker includes an optional Zygisk
+The Android worker includes an optional Zygisk
 heartbeat in the existing Native report. The [private cache entry](state.md#filesdir)
 belongs to one process. Core retains the observation with the run even if a
 later collector fails. It never uses this report for activation, authorization,
@@ -79,6 +79,14 @@ coverage or row verdicts. No app waits for Core to accept a heartbeat.
 
 The masks describe hook groups. An absent report alone cannot identify a
 broken provider. Neither report describes other running apps.
+
+A current Native leak with a missing worker report and a passing, active
+Java layer points to the app process. System hooks can work independently.
+The optional root snapshot flag `rezygisk_515_android17` narrows the advice
+to the [observed combination](archive/2026-12-29-android-qualification.md#provider-differences)
+of SDK 37 and installed ReZygisk versionCode 515. Disabled, removed or
+staged modules are ineligible for that hint. Module metadata does not
+establish which library ran. No version changes activation or the verdict.
 
 ## Implemented scope and remaining implementation
 

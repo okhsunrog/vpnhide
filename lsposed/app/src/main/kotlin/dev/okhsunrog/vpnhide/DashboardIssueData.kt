@@ -104,6 +104,14 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
             DashboardIssueReason("zygisk_unconfirmed")
         }
 
+        DashboardIssue.ZygiskAppUnconfirmed -> {
+            DashboardIssueReason("zygisk_app_unconfirmed")
+        }
+
+        DashboardIssue.ReZygisk515Android17 -> {
+            DashboardIssueReason("rezygisk_515_android17")
+        }
+
         DashboardIssue.ZygiskHooksFailed -> {
             DashboardIssueReason("zygisk_hooks_failed")
         }

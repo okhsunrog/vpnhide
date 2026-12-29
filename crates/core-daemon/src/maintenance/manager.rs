@@ -419,7 +419,7 @@ impl Manager {
 /// Accept the ordinary module.prop subset, refusing rather than guessing Java
 /// property escapes/continuations or alternative separators. Such input cannot
 /// be treated as proof that the manager has no effective custom installer.
-pub(super) fn simple_properties(
+pub(crate) fn simple_properties(
     raw: &str,
 ) -> io::Result<std::collections::BTreeMap<String, String>> {
     let mut properties = std::collections::BTreeMap::new();
