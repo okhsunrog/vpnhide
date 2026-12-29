@@ -43,6 +43,49 @@ provider and the eight framework checks remained unverified. On KernelSU
 Next without a provider, the Zygisk policy was published but the test
 reported eight leaks and eight unverified framework checks.
 
+## Worker heartbeat and layer results
+
+Follow-up on the same Pixel 7 Pro, Android 17, KernelSU Next 3.4.2 and
+Vector 2.2, with interface paths enabled. Each series includes the automatic
+run after boot before opening the APK and four retries through Agent Bridge.
+The APK, running Core, two Zygisk libraries and saved configuration had
+matching hashes across the two provider trials within each series.
+See [the interpretation of the report](../diagnostics.md#dashboard).
+
+| Pair and network | ReZygisk 515 | ReZygisk 562 |
+|---|---|---|
+| `caaafd31`, Wi-Fi connected | Five 14/22 runs, missing worker report | Five 22/22 runs, installed groups matched requested groups |
+| `82284a3f`, airplane mode with Wi-Fi off | Five 14/22 runs, same eight Native leaks and one provider hint | Five 22/22 runs, matching hook masks and no provider hint |
+
+On 515 the same eight Native rows leaked in each run. Java and Ports
+passed. Dashboard marked the Zygisk tile and linked to the provider help
+article. Seeding an apparently successful heartbeat from the previous PID
+did not clear the issue. On 562 no provider issue was shown. The worker
+reported matching masks of `0x0dfc0000`. Blocking just the cache write on
+562 preserved 22/22 with a missing report. Both providers' exported
+`state.json` matched the bridge's rows, layer verdicts and hook report.
+
+Additional trials found two incomplete results. One run on 562 after
+restoring cache access had 20/22 with `ProbeUnavailable` on directory
+enumeration and path lookups despite a successful heartbeat. The exact
+failed control was not retained. Fifteen subsequent runs passed, as did
+three more pairs of blocked and restored writes, twenty consecutive
+repeats and the same seven-run sequence after reboot. Once, while switching
+to airplane mode, Core could not confirm route cleanup and left three
+route checks unverified. The next request rechecked cleanup and passed
+without a restart. Ten offline repeats and three further network cycles
+passed. Neither incident established a leak or triggered a provider warning.
+
+The RPC54 worker report and run have optional additions. A host check
+round-tripped both shapes through `95e0048c` and the experiment. On the
+phone the new APK worked with the older RPC54 Core on KPM and NeoZygisk.
+The older RPC54 APK also read a new result and submitted a fresh run on
+562. Absent telemetry stayed absent. RPC53 and RPC54 rejected each other
+as expected. The debug JSON schema advanced to 24.
+The export sheet previously called checks incomplete whenever the basic
+report required no extra files. The second build corrects that wording
+and preserves attachment selection.
+
 ## Observation and timing
 
 A temporary development module matched the loaded ELF program headers in
