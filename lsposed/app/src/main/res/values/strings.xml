@@ -325,6 +325,7 @@
     <string name="reset_rules_done">Hiding rules reset. Restart affected apps. Auto-hide can add installed VPN clients again.</string>
     <string name="reset_settings_confirm">Reset</string>
     <string name="reset_rules_reboot">Hiding rules reset. Reboot to finish turning off interface path hiding.</string>
+    <string name="reset_wait_for_check">Wait for the running self-test to finish before confirming removal.</string>
     <string name="reset_button">Remove VPN Hide</string>
     <string name="reset_button_sub">Erase rules and the saved key, then remove Core and the app</string>
     <string name="reset_warning">Your hiding rules, saved KPM key and Core data will be erased immediately. This cannot be undone, even if you cancel app removal. Android will ask you to uninstall the app. Reboot to finish removing Core. Your kernel and other modules will stay in place.</string>

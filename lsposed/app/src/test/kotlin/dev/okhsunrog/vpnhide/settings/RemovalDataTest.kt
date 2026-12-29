@@ -23,6 +23,8 @@ class RemovalDataTest {
 
     @Test
     fun `live kernel driver and active Java do not require a different kernel or provider`() {
+        assertEquals(R.string.reset_warning, removalPrompt(ready, null, checking = true).message)
+        assertEquals(RemovalAction.Checking, removalPrompt(ready, null, checking = true).action)
         assertEquals(RemovalAction.Confirm, removalPrompt(ready, null).action)
         assertEquals(RemovalAction.Close, removalPrompt(ready.copy(coreCurrent = false), null).action)
         assertEquals(R.string.reset_capture_active, removalPrompt(ready.copy(activeCaptures = 1), null).message)

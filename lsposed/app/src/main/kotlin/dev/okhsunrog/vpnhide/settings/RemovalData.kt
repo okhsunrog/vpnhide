@@ -20,7 +20,7 @@ internal fun removalMutation() =
 internal fun resetRulesMessage(paths: FilesystemHidingStatus): Int =
     if (paths == FilesystemHidingStatus.PendingDisable) R.string.reset_rules_reboot else R.string.reset_rules_done
 
-internal enum class RemovalAction { Confirm, Wait, UninstallApk, Close }
+internal enum class RemovalAction { Confirm, Checking, Wait, UninstallApk, Close }
 
 internal data class RemovalPrompt(
     val message: Int,
@@ -30,6 +30,7 @@ internal data class RemovalPrompt(
 internal fun removalPrompt(
     view: ConfigCoordinatorView,
     reply: CanonicalWriteResult?,
+    checking: Boolean = false,
 ): RemovalPrompt {
     if (reply != null) {
         val operation = reply.operation
@@ -44,6 +45,7 @@ internal fun removalPrompt(
         !view.coreCurrent -> RemovalPrompt(R.string.reset_requires_core)
         view.activeCaptures > 0 -> RemovalPrompt(R.string.reset_capture_active)
         view.operations.isNotEmpty() || view.recovery == null || view.recovery.fullReset != null -> RemovalPrompt(R.string.reset_busy)
+        checking -> RemovalPrompt(R.string.reset_warning, RemovalAction.Checking)
         else -> RemovalPrompt(R.string.reset_warning, RemovalAction.Confirm)
     }
 }

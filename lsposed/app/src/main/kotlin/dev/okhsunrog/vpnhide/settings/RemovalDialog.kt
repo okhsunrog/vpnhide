@@ -3,7 +3,9 @@ package dev.okhsunrog.vpnhide.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,9 +23,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.okhsunrog.vpnhide.CanonicalConfigRepository
 import dev.okhsunrog.vpnhide.ConfigCompletion
+import dev.okhsunrog.vpnhide.CoreSessions
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.ui.components.ButtonSpinner
 import kotlinx.coroutines.launch
+import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
 
 private fun requestApkRemoval(context: Context): Boolean =
     runCatching {
@@ -59,7 +63,9 @@ internal fun RemovalDialog(dismiss: () -> Unit) {
     val owner = LocalLifecycleOwner.current as ViewModelStoreOwner
     val model = ViewModelProvider(owner)[RemovalViewModel::class.java]
     val view by CanonicalConfigRepository.state.collectAsStateWithLifecycle()
-    val prompt = model.progress ?: removalPrompt(view, null)
+    val core by CoreSessions.updates.collectAsStateWithLifecycle()
+    val checking = core.current && core.state?.autonomousAssessment?.phase == CoreAssessmentPhase.RUNNING
+    val prompt = model.progress ?: removalPrompt(view, null, checking)
     val close = {
         if (prompt.action != RemovalAction.Wait) {
             model.dismiss()
@@ -69,7 +75,12 @@ internal fun RemovalDialog(dismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.reset_button)) },
-        text = { Text(stringResource(prompt.message)) },
+        text = {
+            Column {
+                Text(stringResource(prompt.message))
+                if (prompt.action == RemovalAction.Checking) Text(stringResource(R.string.reset_wait_for_check))
+            }
+        },
         confirmButton = {
             when (prompt.action) {
                 RemovalAction.Wait -> {
@@ -82,9 +93,13 @@ internal fun RemovalDialog(dismiss: () -> Unit) {
                     }
                 }
 
-                RemovalAction.Confirm -> {
-                    TextButton(onClick = model::confirm) {
-                        Text(stringResource(R.string.reset_confirm), color = MaterialTheme.colorScheme.error)
+                RemovalAction.Confirm, RemovalAction.Checking -> {
+                    TextButton(
+                        onClick = model::confirm,
+                        enabled = prompt.action == RemovalAction.Confirm,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Text(stringResource(R.string.reset_confirm))
                     }
                 }
 
@@ -93,8 +108,9 @@ internal fun RemovalDialog(dismiss: () -> Unit) {
         },
         dismissButton = {
             if (prompt.action != RemovalAction.Wait) {
+                val confirming = prompt.action == RemovalAction.Confirm || prompt.action == RemovalAction.Checking
                 TextButton(onClick = close) {
-                    Text(stringResource(if (prompt.action == RemovalAction.Confirm) R.string.btn_cancel else R.string.reset_close))
+                    Text(stringResource(if (confirming) R.string.btn_cancel else R.string.reset_close))
                 }
             }
         },

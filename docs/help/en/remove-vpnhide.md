@@ -26,6 +26,7 @@ Choose an action under **Settings → Reset**.
 
 1. To keep a copy, [export your settings](config-backup.md) before erasing them.
 2. Leave Core installed and running. Open **Settings → Reset → Remove VPN Hide**.
+   If the self-test is running, wait for it to finish or cancel.
 3. Confirm **Erase data and remove Core**. This permanently clears rules, saved
    credentials and Core data. Cancelling the next step cannot restore them.
 4. Once Core confirms the removal request, choose **Uninstall app** and
