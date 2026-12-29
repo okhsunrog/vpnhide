@@ -87,9 +87,9 @@ pub fn zygisk_loader(proc_root: &Path) -> Runtime {
     zygisk_loader_owned_by(proc_root, 0)
 }
 
-/// Shipping both libraries does not imply a mixed-ABI runtime. Only a positive
-/// 64-only zygote configuration plus consistent live inventory removes the
-/// 32-bit proof requirement. Missing/conflicting observations stay conservative.
+/// The candidate list needs ARM32 unless both the configuration and the
+/// current zygote list indicate a 64-bit-only device. Installed bundles
+/// must still contain both ABI libraries.
 pub fn needs_arm32_zygisk(proc_root: &Path, zygote_property: Option<&str>) -> bool {
     needs_arm32_owned_by(proc_root, zygote_property, 0)
 }

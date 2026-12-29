@@ -786,13 +786,13 @@ fn restored_kpm_auth_loss_preserves_credential_recovery_without_selection() {
 }
 
 #[test]
-fn restored_bundled_zygisk_needs_current_loader_evidence_not_only_library_files() {
+fn restored_bundled_zygisk_requires_the_verified_installation_without_an_app_callback() {
     let root = tempfile::tempdir().unwrap();
     let bundle = root.path().join("bundle");
     vpnhide_artifact_model::fixtures::write_bundle_tree(&bundle).unwrap();
     assert!(crate::zygisk::ZygiskTarget::open(&bundle).is_ok());
     let mut environment = env(root.path());
-    environment.zygisk_module = Some(bundle);
+    environment.zygisk_module = Some(bundle.clone());
     let selected = Selection {
         backend: Zygisk,
         mode: SelectionMode::Adopted,
@@ -801,16 +801,32 @@ fn restored_bundled_zygisk_needs_current_loader_evidence_not_only_library_files(
     let mut previous = NativeBoot::blocked(environment, 1, "fixture".into());
     previous.selection = Some(selected);
     previous.status.outcome = selected_outcome(selected);
-    let restored = previous.reconcile_restored_facts(
-        2,
-        Zygisk,
-        &facts(&[], KernelFact::Absent, KpmFact::NoRuntime),
-    );
+    let signals = facts(&[], KernelFact::Absent, KpmFact::NoRuntime);
+    let restored = previous
+        .clone()
+        .reconcile_restored_facts(2, Zygisk, &signals);
     assert_eq!(restored.selected(), None);
     assert!(matches!(
         restored.status.outcome,
         NativeBootOutcome::Unknown { .. }
     ));
+
+    let installation = std::sync::Arc::new(crate::zygisk::installation::Installation::default());
+    installation.configure(bundle.clone(), previous.status.boot_id.clone(), 2);
+    previous.env.zygisk_installation = Some(installation);
+    let active = previous
+        .clone()
+        .reconcile_restored_facts(2, Zygisk, &signals);
+    assert_eq!(active.selected(), Some(Zygisk));
+    assert_eq!(active.selection.unwrap().mode, SelectionMode::Authorized);
+
+    fs::remove_file(bundle.join("zygisk/armeabi-v7a.so")).unwrap();
+    assert_eq!(
+        previous
+            .reconcile_restored_facts(2, Zygisk, &signals)
+            .selected(),
+        None
+    );
 }
 
 #[test]

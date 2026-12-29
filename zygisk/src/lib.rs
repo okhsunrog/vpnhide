@@ -1,77 +1,25 @@
-//! vpnhide-zygisk — a Zygisk (NeoZygisk) module that hides an active
-//! Android VPN from selected apps by hooking the libc network-introspection
-//! syscalls that the apps use to detect `tun0`/`wg0`/etc.
+//! Per-process native policy for the Zygisk backend.
 //!
-//! ## Zygisk module lifecycle (where things actually run)
+//! The [Zygisk API](https://github.com/topjohnwu/Magisk/blob/06531f6d06a73b4770762964e41201b9f157923b/native/jni/zygisk/api.hpp)
+//! runs these callbacks in the forked child. A provider can cache a copy of
+//! the library across launches. Process-local Rust state starts fresh in
+//! each child, so the policy can change independently of those bytes.
 //!
-//! This is the part that's easy to get wrong on the first read, so it's
-//! spelled out here. Sources verified against:
+//! 1. Core publishes the two ABI libraries in its installed `zygisk/`
+//!    directory for an explicit Zygisk choice. Changing backend takes effect
+//!    on reboot. A kernel backend keeps the libraries in passive payloads.
+//! 2. When a provider loads this module, `on_load` initializes logging.
+//!    During `pre_app_specialize` the child still has access to the module
+//!    directory. It reads the boot-specific policy through `get_module_dir`
+//!    and selects the hook mask for the future UID. Only an explicitly
+//!    recognized legacy module reads `targets.txt`. See `policy_file`.
+//! 3. Unselected children request unload. Selected children install hooks
+//!    in `post_app_specialize`, under the app's identity. Only the VPN Hide
+//!    main process writes the local status file. No companion or Core RPC
+//!    participates in this startup path.
 //!
-//!   * Magisk upstream `api.hpp` (v2):
-//!     <https://github.com/topjohnwu/Magisk/blob/06531f6d06a73b4770762964e41201b9f157923b/native/jni/zygisk/api.hpp>
-//!     — explicitly: _"modules will only be loaded after zygote has forked
-//!     the child process. THIS MEANS ALL OF YOUR CODE RUNS IN THE
-//!     APP/SYSTEM SERVER PROCESS, NOT THE ZYGOTE DAEMON!"_
-//!   * `zygisk-api-rs` trait docs (`api/mod.rs:26-27`): _"This method gets
-//!     called as soon as the Zygisk module gets loaded into the target
-//!     process"_.
-//!   * NeoZygisk loader `module.cpp::run_modules_pre()`: `DlopenMem(...)`
-//!     then `m.onLoad(env)` — both inside the `fork_pre`-child branch.
-//!
-//! Concrete sequence, per app launch:
-//!
-//! 1. Zygote receives a request to spawn an app.
-//! 2. Zygote calls `fork()`. Two processes now exist; the parent (zygote)
-//!    returns to its event loop. Everything below runs in the **child**.
-//! 3. NeoZygisk's loader `dlopen`s our `arm64-v8a.so` from a memfd in the
-//!    child. This is when our static initialisers run and our
-//!    `module_entry` symbol gets resolved.
-//! 4. **`on_load`** — first callback we get. Runs in the freshly-forked,
-//!    not-yet-specialised child. We have root privileges here (zygote
-//!    privileges, not yet dropped). Only process-local logging is initialized
-//!    here. The child reads the policy through the module directory in pre-specialization.
-//! 5. **`pre_app_specialize`** — last call before the kernel transitions
-//!    the process to the app's UID and SELinux context. `args.uid` holds the
-//!    UID this fork will become; we match it against the config's target UIDs
-//!    to decide whether to install hooks. Read the policy through the public
-//!    `get_module_dir()` API here, before SELinux specialization. For non-targets we set
-//!    `DlCloseModuleLibrary`.
-//! 6. The kernel/zygote applies app specialisation: setuid to the app's
-//!    UID, switch SELinux context, install seccomp filter, drop caps.
-//! 7. **`post_app_specialize`** — runs as the app, before the app's
-//!    `main()` / `ContentProvider.onCreate()`. Native libs from the APK
-//!    haven't loaded yet either; that's why we install inline hooks
-//!    on `libc.so` itself instead of PLT-hooking each caller.
-//! 8. NeoZygisk `dlclose`s our `.so` from this child if we set
-//!    `DlCloseModuleLibrary` in step 5; otherwise the .so stays mapped
-//!    until the app exits.
-//!
-//! ## Implications for state (the easy-to-miss part)
-//!
-//! Because the `.so` is `dlopen`ed afresh in every child, **every Rust
-//! `static` is reset to its initial state on every app launch**. Concretely:
-//!
-//!   * `static CACHED_CONFIG: OnceLock<…>` re-initialises in every
-//!     forked child. `targets.txt` (a `vpnhide 2 config` snapshot) is read on
-//!     every app launch — so a force-stop + restart of a target app picks up
-//!     edits to the file immediately. There is no zygote-side cache to
-//!     invalidate; live-reload is automatic by virtue of the lifecycle.
-//!   * Saved-original libc pointers (`REAL_IOCTL` etc.) are also fresh
-//!     per child, which is fine because we only ever set them inside
-//!     `install_hooks()` from `post_app_specialize`.
-//!   * No cross-app state can ever leak through Rust statics. Anything
-//!     persistent must live on disk.
-//!
-//! Mental shortcut: think of the `.so` as if it were freshly compiled
-//! and loaded into a brand-new process every time an app launches —
-//! because that's literally what happens.
-//!
-//! ## Module metadata
-//!
-//! The KernelSU module install script places this shared library at
-//! `/data/adb/modules/vpnhide_zygisk/zygisk/arm64-v8a.so`. NeoZygisk
-//! injects it into every forked app process; the `pre_app_specialize`
-//! filter ensures we only actually do work for targeted apps.
+//! Restarting a target app picks up a saved policy. Existing processes keep
+//! their previous hooks. The self-test measures a fresh diagnostic process.
 
 mod filesystem;
 mod filter;
@@ -141,13 +89,8 @@ fn init_logger() {
     });
 }
 
-/// Narrow the global `log` filter to the user's debug-logging choice. The flag
-/// is now folded into the config snapshot (`debug` line, §4.3) rather than a
-/// separate file — pre-specialization reads it from the same `targets.txt` as the
-/// target UIDs from. Errors stay on even when disabled: the handful of
-/// `error!` calls (hook-install failures, status-file write failures) fire at
-/// most once per process and are the only signal we have if things go wrong.
-/// Same principle as HookLog.e on the Kotlin side.
+/// Apply the debug flag from the same snapshot as the UID policy.
+/// Hook installation and status write errors remain visible.
 fn set_log_level(enabled: bool) {
     let level = if enabled {
         LevelFilter::Trace
@@ -167,22 +110,12 @@ pub struct VpnHide {
     /// sequentially on the zygote main thread).
     target_hookmask: AtomicU32,
     /// True only when the currently specializing app is the VPN Hide app
-    /// itself, so we can write a heartbeat the dashboard can trust.
+    /// itself. Its status file describes this one process.
     report_status: AtomicBool,
 }
 
-/// The parsed control config this module acts on, cached once per process via
-/// Zygisk's module dir fd.
-///
-/// **Lifetime is per app launch, not per zygote boot.** The `.so` is
-/// `dlopen`ed fresh in every forked child, so this `OnceLock` starts empty and
-/// gets initialised by `pre_app_specialize` on every app launch. That means edits to
-/// `targets.txt` are picked up on the next force-stop + restart — no zygote
-/// restart, no reboot needed. See the lifecycle block at the top of this file.
-///
-/// `targets` carries one Zygisk-owned hook mask per target UID (protocol §4.3 —
-/// UID is the key on every channel, including Zygisk); `debug` is the folded
-/// debug flag.
+/// One snapshot per process. Each target has a UID and Zygisk-owned hook
+/// mask. The local status file can identify the policy generation it read.
 #[derive(Default)]
 struct ZygiskConfig {
     targets: Vec<protocol::Target>,
