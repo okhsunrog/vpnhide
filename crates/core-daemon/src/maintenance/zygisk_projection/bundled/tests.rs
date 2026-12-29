@@ -513,3 +513,160 @@ fn magisk_unloaded_marker_does_not_trap_a_user_in_a_failed_backend() {
     assert!(!selected(&store));
     assert!(!marker.exists() && !paths.source().join(TEMP).exists());
 }
+
+#[test]
+fn reinstall_explicit_zygisk_after_manager_removal() {
+    verify_reinstallation(false);
+}
+
+#[test]
+fn reinstall_explicit_zygisk_with_apatch_empty_directory() {
+    verify_reinstallation(true);
+}
+
+fn verify_reinstallation(apatch: bool) {
+    let (_root, paths, mut journal, incoming) = super::super::install::tests::fixture();
+    let previous = paths.boot().unwrap();
+    journal.backend_choice = Some(BackendChoiceRecord {
+        inherited: false,
+        revision: 1,
+        request: choice(true, 0),
+        operation: OperationId(7),
+        requested_in_boot: previous,
+    });
+    let path = paths.persistent.join("operations.json");
+    journal::write_atomic(&path, &journal).unwrap();
+    let config = paths.root.join("data/system/vpnhide_config.json");
+    let original_config = fs::read(&config).unwrap();
+    let persistent_before = fs::read(&path).unwrap();
+    let original = paths.source();
+    assert!(original.starts_with(_root.path()));
+    fs::remove_dir_all(&original).unwrap();
+    if apatch {
+        fs::DirBuilder::new().mode(0o700).create(&original).unwrap();
+    }
+    fs::write(
+        paths.root.join("proc/sys/kernel/random/boot_id"),
+        "33333333-3333-3333-3333-333333333333",
+    )
+    .unwrap();
+    let running = File::open(incoming.join("vpnhide-core")).unwrap();
+    let retained = journal::read(&path).unwrap();
+    assert!(selected(&retained));
+    assert!(!switch_pending(&retained));
+    assert!(!retained.has_unknown());
+    let result = stage_update(&paths, &incoming, &running, &retained, uid());
+    assert_eq!(fs::read(&path).unwrap(), persistent_before);
+    assert_eq!(fs::read(&config).unwrap(), original_config);
+    result
+        .expect("reinstall must work after a removal and a boot with the previous explicit choice");
+    if apatch {
+        assert_eq!(fs::read_dir(&original).unwrap().count(), 0);
+    } else {
+        assert!(!original.exists());
+    }
+    for name in names() {
+        assert_eq!(
+            fs::read(incoming.join(LIVE).join(&name)).unwrap(),
+            fs::read(incoming.join("payloads/zygisk").join(name)).unwrap()
+        );
+    }
+    assert!(
+        !incoming
+            .join(vpnhide_protocol::zygisk_activation::FILE_NAME)
+            .exists()
+    );
+}
+
+#[test]
+fn reinstall_is_not_a_way_to_replace_an_unverified_source_or_infer_consent() {
+    for fault in [
+        "same-boot",
+        "no-choice",
+        "inherited",
+        "self-exposure",
+        "public-empty",
+        "untrusted-empty",
+        "foreign",
+        "remove-marker",
+        "broken",
+        "legacy",
+        "managed",
+        "stage",
+        "wrong-executable",
+        "symlink",
+    ] {
+        let (_root, paths, mut journal, incoming) = super::super::install::tests::fixture();
+        let mut request = choice(true, 0);
+        if fault == "inherited" {
+            request.acknowledged_warning = None;
+        }
+        journal.backend_choice = (fault != "no-choice").then(|| BackendChoiceRecord {
+            inherited: fault == "inherited",
+            revision: 1,
+            request,
+            operation: OperationId(7),
+            requested_in_boot: paths.boot().unwrap(),
+        });
+        let old = paths.source();
+        let preserved = _root.path().join("archived");
+        fs::rename(&old, &preserved).unwrap();
+        if fault != "same-boot" {
+            fs::write(
+                paths.root.join("proc/sys/kernel/random/boot_id"),
+                "33333333-3333-3333-3333-333333333333",
+            )
+            .unwrap();
+        }
+        match fault {
+            "self-exposure" => journal.note_zygisk_exposure(&paths.boot().unwrap()),
+            "public-empty" | "untrusted-empty" => {
+                fs::create_dir(&old).unwrap();
+                let mode = if fault == "public-empty" {
+                    0o755
+                } else {
+                    0o777
+                };
+                fs::set_permissions(&old, fs::Permissions::from_mode(mode)).unwrap();
+            }
+            "foreign" | "remove-marker" => {
+                fs::DirBuilder::new().mode(0o700).create(&old).unwrap();
+                let entry = if fault == "foreign" {
+                    "foreign.so"
+                } else {
+                    "remove"
+                };
+                fs::write(old.join(entry), []).unwrap();
+            }
+            "broken" => {
+                fs::create_dir(&old).unwrap();
+                fs::copy(preserved.join("module.prop"), old.join("module.prop")).unwrap();
+            }
+            "legacy" => {
+                fs::create_dir_all(paths.root.join("data/adb/modules/vpnhide_zygisk")).unwrap()
+            }
+            "managed" => fs::create_dir_all(paths.active()).unwrap(),
+            "stage" => fs::create_dir_all(paths.staged()).unwrap(),
+            "symlink" => symlink(&preserved, &old).unwrap(),
+            _ => {}
+        }
+        let state = paths.persistent.join("operations.json");
+        journal::write_atomic(&state, &journal).unwrap();
+        let content = fs::read(&state).unwrap();
+        let file = if fault == "wrong-executable" {
+            preserved.join("vpnhide-core")
+        } else {
+            incoming.join("vpnhide-core")
+        };
+        let result = stage_update(
+            &paths,
+            &incoming,
+            &File::open(file).unwrap(),
+            &journal,
+            uid(),
+        );
+        assert!(result.is_err(), "unexpected acceptance of {fault}");
+        assert!(!incoming.join(LIVE).exists(), "{fault}");
+        assert_eq!(fs::read(&state).unwrap(), content, "{fault}");
+    }
+}

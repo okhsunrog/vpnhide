@@ -252,6 +252,15 @@ grant. The manager promotes service and libraries together on reboot.
 The previous running module keeps its own files during staging. A concurrent
 directory switch refuses a pending manager update.
 
+After removal through the root manager, a later boot can retain an explicit
+Zygisk choice even when the old Core directory is gone. The installer accepts
+that absence or an empty, root-owned 0700 directory created by APatch. It
+rechecks the original state and identity before and after publishing the ABI
+pair from the incoming ZIP. A marker or any other content requires the usual
+installed-image checks. A pending choice, exposure in this boot, unresolved
+maintenance or another installation blocks this recovery path. The next boot
+still needs its own authorization.
+
 Magisk can [record a library load failure](https://github.com/topjohnwu/Magisk/blob/33bfff7ce750c27f157ddb4580e36bf842d6d95b/native/src/core/zygisk/daemon.rs#L203-L223)
 in `zygisk/unloaded`. Allow this empty, root-owned regular marker in a
 published installation so a failed load cannot prevent an update or exit.

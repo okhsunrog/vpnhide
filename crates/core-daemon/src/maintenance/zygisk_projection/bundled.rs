@@ -348,6 +348,15 @@ pub(crate) fn pending_entry(journal: &crate::journal::Journal, boot: &str) -> bo
             .is_some_and(|c| c.requested_in_boot == boot)
 }
 
+// APatch creates the module's private directory before invoking customize.sh.
+// Any content, including a marker, requires the full existing-image checks.
+fn empty_install_dir(dir: &File, uid: u32) -> io::Result<bool> {
+    let meta = dir.metadata()?;
+    Ok(meta.uid() == uid
+        && meta.mode() & 0o7777 == 0o700
+        && fs::read_dir(pinned(dir))?.next().is_none())
+}
+
 /// Called by the incoming ZIP's customization step. Both the service and
 /// discovery files belong to the same manager transaction. No prior libraries,
 /// activation files, APK state or policies are copied across installations.
@@ -367,13 +376,23 @@ pub(super) fn stage_update(
         return Err(invalid());
     }
     let source = paths.source();
-    let old = directory(&source)?;
-    require_recipient(&old, uid)?;
-    let before = ImageFence::inspect(&source, None, Abi::Arm64, uid)?;
-    if !before.published() || before.root != identity(&old)? {
-        return Err(invalid());
-    }
-    check_directory(&directory(&pinned(&old).join(LIVE))?, uid)?;
+    let existing = match directory(&source) {
+        Ok(old) => Some(old),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let before = match &existing {
+        Some(old) if !empty_install_dir(old, uid)? => {
+            require_recipient(old, uid)?;
+            let image = ImageFence::inspect(&source, None, Abi::Arm64, uid)?;
+            if !image.published() || image.root != identity(old)? {
+                return Err(invalid());
+            }
+            check_directory(&directory(&pinned(old).join(LIVE))?, uid)?;
+            Some(image)
+        }
+        _ => None,
+    };
     let staged = directory(incoming)?;
     let passive = ImageFence::inspect_layout(incoming, None, Abi::Arm64, uid, Layout::Passive)?;
     passive.require_running_owned(running, uid)?;
@@ -383,7 +402,6 @@ pub(super) fn stage_update(
     let recheck = || {
         absent(&paths.active())?;
         absent(&paths.staged())?;
-        before.require_unchanged_owned(&source, uid)?;
         let current = crate::journal::read(&paths.persistent.join("operations.json"))?;
         if current.backend_choice != journal.backend_choice
             || !selected(&current)
@@ -391,6 +409,32 @@ pub(super) fn stage_update(
             || switch_pending(&current)
         {
             return Err(invalid());
+        }
+        if let Some(before) = &before {
+            before.require_unchanged_owned(&source, uid)?;
+        } else {
+            // A manager uninstall can remove the previous installation without
+            // erasing the user's explicit choice. Only the new package supplies
+            // code, and the next service must obtain new boot-scoped authority.
+            if let Some(original) = &existing {
+                let now = directory(&source)?;
+                if identity(&now)? != identity(original)? || !empty_install_dir(&now, uid)? {
+                    return Err(invalid());
+                }
+            } else {
+                absent(&source)?;
+            }
+            let boot = paths.boot()?;
+            if pending_entry(&current, &boot)
+                || current.zygisk_exposed_in(&boot)
+                || current.maintenance_guard()
+                    != vpnhide_core_rpc::recovery::MaintenanceGuard::Clear
+                || !LegacyInventory::capture_owned(&paths.root, uid)?
+                    .modules
+                    .is_empty()
+            {
+                return Err(invalid());
+            }
         }
         Ok(())
     };

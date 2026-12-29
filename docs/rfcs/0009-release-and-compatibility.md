@@ -107,6 +107,11 @@ notifications.
   must not strand stale policy. Full removal includes owned settings, secrets
   and components, respects manager ownership and explains any reboot. Leave
   external providers and the user's kernel alone. The exact sequence is open.
+- **29 December decision.** Removing only Core through a root manager preserves
+  user settings for repair or reinstallation. Full erasure requires an explicit
+  action in VPN Hide. Keep Core free of an `uninstall.sh` handler. Reinstalling
+  with a [confirmed Zygisk choice](../core-maintenance.md#conditional-zygisk-directory)
+  uses the new ZIP's libraries without inheriting the previous boot's grant.
 
 ## Later work
 
