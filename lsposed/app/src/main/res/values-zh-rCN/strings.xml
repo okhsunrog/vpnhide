@@ -304,6 +304,16 @@
     <string name="legacy_import_failed">导入失败（%1$s）。请确认 VPN Hide Core 模块正在运行。</string>
     <!-- Full reset / leftover cleanup -->
     <string name="settings_reset_section">重置</string>
+    <string name="reset_appearance">重置界面设置</string>
+    <string name="reset_appearance_summary">恢复默认外观、系统语言和交互设置</string>
+    <string name="reset_appearance_prompt">要恢复默认主题、系统语言、动画、振动和角色标签吗？隐藏规则及其他设置将保留。</string>
+    <string name="reset_appearance_done">界面设置已重置。</string>
+    <string name="reset_appearance_failed">无法重置界面设置。</string>
+    <string name="reset_rules">重置隐藏规则</string>
+    <string name="reset_rules_summary">清空已选应用、隐藏列表和例外</string>
+    <string name="reset_rules_prompt">清除所有应用规则，包括已卸载应用的设置？自动隐藏和可选保护功能将恢复默认值。Core、所选后端、KPM 密钥和日志设置将保留。</string>
+    <string name="reset_rules_done">隐藏规则已重置。请重启受影响的应用。自动隐藏可能会重新添加已安装的 VPN 客户端。</string>
+    <string name="reset_settings_confirm">重置</string>
     <string name="reset_button">移除残留文件</string>
     <string name="reset_button_sub">删除 VPN Hide 留在设备上的所有配置、状态和目标文件</string>
     <string name="reset_title">移除残留文件</string>

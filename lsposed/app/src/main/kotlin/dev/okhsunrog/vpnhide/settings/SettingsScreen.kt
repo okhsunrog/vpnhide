@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
@@ -88,7 +87,6 @@ import dev.okhsunrog.vpnhide.CanonicalToggle
 import dev.okhsunrog.vpnhide.ConfigCoordinatorMode
 import dev.okhsunrog.vpnhide.ContactModal
 import dev.okhsunrog.vpnhide.DonateModal
-import dev.okhsunrog.vpnhide.FullResetDialog
 import dev.okhsunrog.vpnhide.LegacyImportDialog
 import dev.okhsunrog.vpnhide.LocalConfigWriteAccess
 import dev.okhsunrog.vpnhide.R
@@ -370,23 +368,6 @@ private fun UpdatesSettingsSection() {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun ResetSettingsSection(selfNeedsRestart: Boolean?) {
-    var open by remember { mutableStateOf(false) }
-    if (open) {
-        FullResetDialog(selfNeedsRestart = selfNeedsRestart == true, onDismiss = { open = false })
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        SettingsSectionHeader(stringResource(R.string.settings_reset_section))
-        PreferenceRow(
-            title = stringResource(R.string.reset_button),
-            subtitle = stringResource(R.string.reset_button_sub),
-            icon = Icons.Default.DeleteForever,
-            onClick = { open = true },
         )
     }
 }
@@ -1173,7 +1154,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
 
 // Settings headers use the shared non-bold, indented variant.
 @Composable
-private fun SettingsSectionHeader(text: String) {
+internal fun SettingsSectionHeader(text: String) {
     SectionHeader(
         text = text,
         bold = false,

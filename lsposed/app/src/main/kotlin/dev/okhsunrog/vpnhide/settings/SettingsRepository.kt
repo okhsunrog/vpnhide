@@ -2,6 +2,7 @@ package dev.okhsunrog.vpnhide.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -30,6 +31,19 @@ class SettingsRepository(
     private val context: Context,
 ) {
     companion object {
+        // Consent, developer switches and one-time prompts live in the same store.
+        internal fun resetAppearance(prefs: MutablePreferences) {
+            prefs.remove(Keys.DYNAMIC_COLOR)
+            prefs.remove(Keys.AMOLED)
+            prefs.remove(Keys.CONTRAST)
+            prefs.remove(Keys.SEED)
+            prefs.remove(Keys.CORNER_STYLE)
+            prefs.remove(Keys.THEME_MODE)
+            prefs.remove(Keys.ANIMATIONS)
+            prefs.remove(Keys.HAPTICS)
+            prefs.remove(Keys.FULL_PROTECTION_ROLE_LABELS)
+        }
+
         @Volatile private var processInstance: SettingsRepository? = null
 
         fun forProcess(context: Context): SettingsRepository =
@@ -104,6 +118,8 @@ class SettingsRepository(
             )
         }
 
+    suspend fun resetAppearance() = edit(Companion::resetAppearance)
+
     suspend fun setDynamicColor(value: Boolean) = edit { it[Keys.DYNAMIC_COLOR] = value }
 
     suspend fun setAmoled(value: Boolean) = edit { it[Keys.AMOLED] = value }
@@ -144,7 +160,7 @@ class SettingsRepository(
 
     suspend fun setLastNotifiedUpdateVersion(value: String) = edit { it[Keys.LAST_NOTIFIED_UPDATE_VERSION] = value }
 
-    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+    private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.uiSettingsStore.edit(block)
     }
 }

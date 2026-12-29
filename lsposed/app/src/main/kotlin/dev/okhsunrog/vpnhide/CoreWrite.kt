@@ -3,6 +3,7 @@ package dev.okhsunrog.vpnhide
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
 import uniffi.vpnhide_core_ffi.CoreCommand
 import uniffi.vpnhide_core_ffi.CoreReconcileAction
+import uniffi.vpnhide_core_ffi.previewPolicyReset
 
 internal sealed interface CoreWrite {
     data object Fields : CoreWrite
@@ -33,6 +34,12 @@ internal fun coreWrite(
             CoreRootEffect.ClearSuperkey -> {
                 require(intent.edits.all { it is CanonicalEdit.Toggle && it.field == CanonicalToggle.RememberSuperkey })
                 CoreCommand.ClearSuperkey(revision)
+            }
+
+            CoreRootEffect.ResetRules -> {
+                requireEffectOnlyMutation(mutation, intent)
+                require(mutation.protectAllDrafts)
+                CoreCommand.Import(revision, previewPolicyReset(intent.candidate.toCore()), false)
             }
 
             CoreRootEffect.FullReset -> {

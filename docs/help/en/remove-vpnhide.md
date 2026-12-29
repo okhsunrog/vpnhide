@@ -8,6 +8,19 @@ module in the root manager does not remove already loaded hooks; reboot when
 changing the installation/enabled state. Save a [backup](config-backup.md) first
 if you want to restore your selection later.
 
+## Reset settings without uninstalling
+
+Choose an action under **Settings → Reset**.
+
+- **Reset interface** restores the system language, default appearance, animations,
+  vibration and role labels. It works without Core and preserves hiding rules,
+  update consent and developer settings.
+- **Reset hiding rules** clears app selections (including uninstalled apps),
+  exceptions and per-app overrides. Optional protection and auto-hide return to
+  their defaults. VPN Hide keeps its self-test roles. Auto-hide may find VPN
+  clients again. Your backend choice, KPM key and logging settings stay in place.
+  Restart the affected apps.
+
 ## Remove the installation and leftover files
 
 1. Export your configuration if you may need it later.

@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
  * [LocalSettingsState] and recomposes the tree.
  */
 interface SettingsInteractor {
+    suspend fun resetAppearance()
+
     fun setDynamicColor(value: Boolean)
 
     fun setAmoled(value: Boolean)
@@ -69,6 +71,11 @@ class RepositorySettingsInteractor(
     private val repository: SettingsRepository,
     private val scope: CoroutineScope,
 ) : SettingsInteractor {
+    override suspend fun resetAppearance() {
+        repository.resetAppearance()
+        setAppLanguage("")
+    }
+
     override fun setDynamicColor(value: Boolean) = launch { repository.setDynamicColor(value) }
 
     override fun setAmoled(value: Boolean) = launch { repository.setAmoled(value) }

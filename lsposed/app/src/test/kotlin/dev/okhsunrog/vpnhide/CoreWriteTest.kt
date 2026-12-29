@@ -29,6 +29,34 @@ class CoreWriteTest {
         assertEquals(CoreWrite.Durable(CoreCommand.Import(7u, config.toCore(), true)), coreWrite(7, mutation, prepared.intent))
     }
 
+    @Test
+    fun `reset replaces all user rules from the fresh revision and keeps service settings`() {
+        val before =
+            CanonicalConfig(
+                debug = true,
+                debugSwitch = true,
+                apps = mapOf("absent" to CanonicalApp(ports = true, hidden = true)),
+                settings =
+                    CanonicalSettings(
+                        rememberSuperkey = true,
+                        optionalFeatures = setOf(OPTIONAL_FEATURE_FILESYSTEM_IFACE_PATHS),
+                        autoHideVpnServices = false,
+                        autoHideVpnName = true,
+                        autoHideExcludedPackages = setOf("excluded"),
+                        autoHiddenPackages = setOf("absent"),
+                    ),
+            )
+        val mutation = CanonicalMutation(emptyList(), protectAllDrafts = true, coupledEffects = listOf(CoreRootEffect.ResetRules))
+        val prepared = prepareConfigIntent(RootCanonicalRead.Available(before), mutation) as ConfigIntentPreparation.Prepared
+        val expected =
+            canonicalConfigWithSelfTarget(
+                CanonicalConfig(debug = true, debugSwitch = true, settings = CanonicalSettings(rememberSuperkey = true)),
+                "dev.okhsunrog.vpnhide",
+            )
+        assertEquals(CoreWrite.Durable(CoreCommand.Import(8u, expected.toCore(), false)), coreWrite(8, mutation, prepared.intent))
+        assertEquals(setOf("apps", "settings", "debug", "debugSwitch"), mutation.writes.map { it.segments.single() }.toSet())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `secret command cannot silently discard unrelated config intent`() {
         val mutation =

@@ -314,6 +314,16 @@
     <string name="legacy_import_failed">Import failed (%1$s). Make sure the VPN Hide Core module is running.</string>
     <!-- Full reset / leftover cleanup -->
     <string name="settings_reset_section">Reset</string>
+    <string name="reset_appearance">Reset interface</string>
+    <string name="reset_appearance_summary">Restore the default appearance, language and interactions</string>
+    <string name="reset_appearance_prompt">Restore the default theme, system language, animations, vibration and role labels? Hiding rules and other settings will stay as they are.</string>
+    <string name="reset_appearance_done">Interface settings reset.</string>
+    <string name="reset_appearance_failed">Could not reset interface settings.</string>
+    <string name="reset_rules">Reset hiding rules</string>
+    <string name="reset_rules_summary">Clear app selections, hidden apps and exceptions</string>
+    <string name="reset_rules_prompt">Clear all app rules, including saved rules for uninstalled apps? Auto-hide and optional protection will return to their defaults. Core, the selected backend, the KPM key and logging settings will stay in place.</string>
+    <string name="reset_rules_done">Hiding rules reset. Restart affected apps. Auto-hide can add installed VPN clients again.</string>
+    <string name="reset_settings_confirm">Reset</string>
     <string name="reset_button">Remove leftover files</string>
     <string name="reset_button_sub">Delete all config, state and target files VPN Hide left on the device</string>
     <string name="reset_title">Remove leftover files</string>

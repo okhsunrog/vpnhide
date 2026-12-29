@@ -123,6 +123,19 @@ pub fn encode_canonical_interchange(config: CoreCanonicalConfig) -> String {
     vpnhide_core_rpc::canonical::to_json_string(&normalized)
 }
 
+/// An ordinary replacement keeps logging intent and the device credential.
+/// Use the same defaults and managed target as a new installation.
+#[uniffi::export]
+pub fn preview_policy_reset(config: CoreCanonicalConfig) -> CoreCanonicalConfig {
+    let mut reset = vpnhide_core_rpc::CanonicalConfig {
+        debug: config.debug,
+        debug_switch: config.debug_switch,
+        ..Default::default()
+    };
+    reset.settings.remember_superkey = config.settings.remember_superkey;
+    policy::with_self_target(reset, policy::APP_PACKAGE).into()
+}
+
 #[uniffi::export]
 pub fn preview_self_target(
     config: CoreCanonicalConfig,

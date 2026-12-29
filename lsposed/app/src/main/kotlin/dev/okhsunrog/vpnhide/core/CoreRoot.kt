@@ -63,6 +63,8 @@ internal sealed class CoreRootEffect {
         val request: uniffi.vpnhide_core_ffi.CoreBackendChoiceRequest,
     ) : CoreRootEffect()
 
+    data object ResetRules : CoreRootEffect()
+
     data object FullReset : CoreRootEffect()
 }
 
