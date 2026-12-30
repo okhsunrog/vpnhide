@@ -322,6 +322,38 @@ mod tests {
     use vpnhide_core_rpc::{AppConfig, NativeRole, Runtime};
 
     #[test]
+    fn package_inventory_is_ready_before_installing_the_apk() {
+        let Some(dir) = crate::ports::isolated_fixture(false) else {
+            return;
+        };
+        crate::ports::tests::stub_package_manager(&dir);
+        let dump = dir.join("uids");
+        let config = CanonicalConfig::default();
+        let observe = || ProjectionInputs::new(&config).packages().cloned();
+        let system = "package:android uid:1000\npackage:com.example.target uid:10142\n";
+        fs::write(&dump, system).unwrap();
+        let initial = observe().unwrap();
+        assert_eq!(initial, PackageUidMap::from_pm().unwrap());
+        assert_eq!(initial.packages()["com.example.target"], [10142]);
+        assert!(!initial.packages().contains_key("dev.okhsunrog.vpnhide"));
+        fs::write(
+            &dump,
+            format!("{system}package:dev.okhsunrog.vpnhide uid:10153\n"),
+        )
+        .unwrap();
+        let after = observe().unwrap();
+        assert_eq!(after.packages()["dev.okhsunrog.vpnhide"], [10153]);
+        for bad in [
+            "",
+            "package:android.extra uid:10135\n",
+            "package:android uid:101000\n",
+        ] {
+            fs::write(&dump, bad).unwrap();
+            assert!(observe().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn typed_projection_matches_schema_one_for_every_recipient() {
         use vpnhide_activator as act;
         use vpnhide_core_rpc::{PortPolicy, PortProtocol, PortRule};

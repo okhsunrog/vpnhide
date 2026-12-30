@@ -12,6 +12,10 @@ earlier fixture details, measurements, limitations and section anchors.
 
 [Core](../crates/core-daemon/src/autonomous/coordinator.rs) owns admission,
 fixtures, worker identity, deadlines, evaluation, cleanup, retries and publication.
+When Core boots before the APK, the monitor waits for the worker's app
+directory before spending an attempt. A missing directory cannot leave a
+failed first run cached after installation. An actual launch failure still
+appears in the assessment.
 The app renders a retained assessment and can explicitly request Retry. Opening
 a screen, a state read, Agent Bridge inspection or an export does not start a
 suite. A real VPN, external connectivity and the APK's split-tunnel membership

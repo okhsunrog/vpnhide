@@ -531,6 +531,17 @@ impl Coordinator {
                 return Ok(last.clone());
             }
         }
+        // A ZIP-first boot has no Android worker yet. Don't cache a
+        // WorkerStart failure for a package that hasn't been installed.
+        // The existing monitor will admit the first run when the directory
+        // appears. Other I/O errors still go through normal reporting.
+        if inner
+            .app_dir
+            .as_deref()
+            .is_some_and(|dir| matches!(dir.try_exists(), Ok(false)))
+        {
+            return Err(DiagnosticError::Busy);
+        }
         if force
             || inner.last.as_ref().is_none_or(|last| {
                 last.stale
@@ -1940,13 +1951,40 @@ mod tests {
         assert_eq!(failure.cleanup_confirmed, Some(true));
     }
     #[test]
+    fn installing_the_apk_after_boot_admits_the_first_automatic_run() {
+        let state = state();
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("app");
+        let coordinator = Arc::new(Coordinator {
+            spawn: |_| Ok(()),
+            ..Default::default()
+        });
+        coordinator.configure(app.clone());
+        assert_eq!(
+            coordinator.request(state.clone(), false),
+            Err(DiagnosticError::Busy)
+        );
+        assert!(state.snapshot().autonomous_diagnostics.is_none());
+        assert_eq!(coordinator.inner.lock().unwrap().attempts, 0);
+
+        fs::create_dir(app).unwrap();
+        let run = coordinator.request(state.clone(), false).unwrap();
+        assert_eq!(run.session, 1);
+        assert_eq!(
+            coordinator.request(state, false).unwrap().session,
+            run.session
+        );
+    }
+
+    #[test]
     fn unprepared_managed_target_cannot_admit_a_false_clean_run() {
         let state = state();
         state
             .publisher
             .update(|snapshot| snapshot.config = Some(CanonicalConfig::default()));
         let coordinator = Arc::new(Coordinator::default());
-        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
         assert_eq!(coordinator.request(state, true), Err(DiagnosticError::Busy));
         assert!(coordinator.inner.lock().unwrap().active.is_none());
     }
@@ -1954,7 +1992,8 @@ mod tests {
     fn incomplete_identity_retains_only_stale_evidence_and_reads_do_not_restart_work() {
         let state = state();
         let coordinator = Arc::new(Coordinator::default());
-        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
         let snapshot = state.snapshot();
         let last = DiagnosticRun {
             kernel_filters: None,
@@ -2208,7 +2247,8 @@ mod tests {
             spawn: |_| Ok(()),
             ..Default::default()
         });
-        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
         let mut run = coordinator.request(state.clone(), true).unwrap();
         state
             .publisher
@@ -2354,7 +2394,8 @@ mod tests {
     fn uncertain_cleanup_holds_force_and_changed_context_admission() {
         let state = state();
         let coordinator = Arc::new(Coordinator::default());
-        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
         coordinator.inner.lock().unwrap().unidentified_cleanup = true;
         assert_eq!(
             coordinator.request(state.clone(), true),
@@ -2381,7 +2422,8 @@ mod tests {
             ..Default::default()
         });
         let state = state();
-        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
         let first = coordinator.request(state.clone(), false).unwrap();
         let fixture = TunFixture::create(first.session).unwrap();
         coordinator.queue_native_cleanup(&fixture.spec);
@@ -2415,7 +2457,8 @@ mod tests {
             spawn: |_| Err(std::io::Error::other("injected thread exhaustion")),
             ..Default::default()
         });
-        coordinator.configure(PathBuf::from("/nonexistent-app"));
+        let app_dir = tempfile::tempdir().unwrap();
+        coordinator.configure(app_dir.path().to_owned());
         assert_eq!(
             coordinator.request(state.clone(), true),
             Err(DiagnosticError::Disabled)

@@ -219,18 +219,16 @@ pub fn running_kernel_kpm_support() -> Result<(String, bool)> {
     Ok((release, supported))
 }
 
-/// Block until PackageManager lists this app — however long boot takes. Core calls this
-/// on its own boot thread, never on a request path.
+/// Core can boot before the APK is installed. Use the same readiness
+/// evidence here and when selecting and applying the bundled backend.
+fn package_manager_ready() -> bool {
+    pm_list_packages(&["list", "packages", "-U"])
+        .is_ok_and(|output| parse_pm_packages(&output).owner_ready())
+}
+
+/// Core calls this on its boot thread, never on a request path.
 pub fn wait_for_package_manager() {
-    // Ready = PackageManager answers with its own platform package. Waiting for this
-    // app's package instead would block forever when the app is not installed.
-    loop {
-        if let Ok(stdout) = pm_list_packages(&["list", "packages", "-U"])
-            && (pm_output_has_package(&stdout, "android")
-                || pm_output_has_package(&stdout, APP_PACKAGE))
-        {
-            return;
-        }
+    while !package_manager_ready() {
         thread::sleep(Duration::from_secs(1));
     }
 }
@@ -353,14 +351,12 @@ fn wait_for_pm_ready() -> Result<()> {
     let mut attempts = 0;
     loop {
         attempts += 1;
-        if let Ok(stdout) = pm_list_packages(&["list", "packages", "-U"])
-            && pm_output_has_package(&stdout, APP_PACKAGE)
-        {
+        if package_manager_ready() {
             return Ok(());
         }
         if attempts >= PM_READY_ATTEMPTS {
             return Err(
-                format!("PackageManager did not expose {APP_PACKAGE} within {attempts}s").into(),
+                format!("PackageManager inventory unavailable after {attempts} attempts").into(),
             );
         }
         thread::sleep(Duration::from_secs(1));
@@ -400,13 +396,6 @@ fn pm_list_users() -> Result<String> {
         return Err(format!("cmd package list users failed with status {}", out.status).into());
     }
     Ok(String::from_utf8(out.stdout)?)
-}
-
-fn pm_output_has_package(output: &str, package: &str) -> bool {
-    let expected = format!("package:{package}");
-    output
-        .lines()
-        .any(|line| line.split_whitespace().next() == Some(expected.as_str()))
 }
 
 pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {

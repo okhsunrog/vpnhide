@@ -652,14 +652,16 @@ fn absent_canonical_projects_to_empty_config_without_pm() {
 
 #[test]
 fn pm_ready_check_matches_literal_package_token() {
-    assert!(pm_output_has_package(
-        "package:dev.okhsunrog.vpnhide uid:10123\n",
-        APP_PACKAGE,
-    ));
-    assert!(!pm_output_has_package(
+    assert!(parse_pm_packages("package:dev.okhsunrog.vpnhide uid:10123\n").owner_ready());
+    assert!(parse_pm_packages("package:android uid:1000\n").owner_ready());
+    for bad in [
         "package:dev.okhsunrog.vpnhide.extra uid:10123\n",
-        APP_PACKAGE,
-    ));
+        "package:android.extra uid:1000\n",
+        "package:android uid:invalid\n",
+        "package:android uid:101000\n",
+    ] {
+        assert!(!parse_pm_packages(bad).owner_ready(), "{bad:?}");
+    }
 }
 
 #[test]

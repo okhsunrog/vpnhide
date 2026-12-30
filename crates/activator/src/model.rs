@@ -143,6 +143,16 @@ pub struct PackageUidMap {
 }
 
 impl PackageUidMap {
+    /// The platform package is present before the UI is installed. Keep
+    /// accepting the app itself on devices where the platform row is hidden.
+    pub(crate) fn owner_ready(&self) -> bool {
+        ["android", crate::APP_PACKAGE].iter().any(|name| {
+            self.uids_for(name)
+                .iter()
+                .any(|uid| *uid < crate::PER_USER_RANGE)
+        })
+    }
+
     pub fn packages(&self) -> &BTreeMap<String, Vec<u32>> {
         &self.packages
     }
@@ -207,7 +217,7 @@ impl PackageUidMap {
                     .values()
                     .flatten()
                     .any(|uid| uid / 100_000 != user)
-                || (user == 0 && !parsed.packages.contains_key(crate::APP_PACKAGE))
+                || (user == 0 && !parsed.owner_ready())
             {
                 return Err("PackageManager profile inventory incomplete".into());
             }
@@ -224,7 +234,7 @@ impl PackageUidMap {
 pub fn parse_pm_packages(output: &str) -> PackageUidMap {
     PackageUidMap {
         // A rejected oversized observation cannot authorize any UID. Production
-        // readiness validates the required own-package and per-profile coverage.
+        // readiness validates the owner and per-profile coverage.
         packages: vpnhide_native_policy::package_inventory::parse_uid_map(output)
             .unwrap_or_default(),
     }

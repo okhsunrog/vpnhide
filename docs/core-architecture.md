@@ -372,6 +372,10 @@ launches the worker with bounded restart policy. The worker takes singleton
 locks, loads state and supervises the [app socket](../crates/core-daemon/src/app_socket.rs).
 Startup waits for PackageManager, prepares the managed target, checks pending
 maintenance and native ownership, selects a backend and applies policy.
+The owner inventory can establish readiness with the platform package
+`android` before VPN Hide is installed. Boot and subsequent delivery use
+the same check. Only installed packages contribute UIDs. The existing
+package observer picks up a later APK installation.
 [Managed target preparation](../crates/core-daemon/src/server/self_target.rs)
 uses the writer's persist-only path when existing user choices are available
 or the legacy sources are empty. Unchanged settings skip the write. A pending
