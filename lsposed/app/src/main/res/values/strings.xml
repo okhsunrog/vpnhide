@@ -351,7 +351,7 @@
     <string name="dashboard_action_details">Details</string>
     <string name="dashboard_action_learn_more">Learn more</string>
     <string name="dashboard_issue_obsolete_modules">An obsolete VPN Hide 1.x module is still installed: %1$s. VPN Hide Core replaced it in 2.0, and its old boot scripts fight the core. Uninstall it in your root manager and reboot.</string>
-    <string name="dashboard_issue_module_reboot_to_activate">The %1$s module is installed but not active yet — reboot the device to activate it.</string>
+    <string name="dashboard_issue_module_reboot_to_activate">Restart your device to finish installing the %1$s module.</string>
     <string name="dashboard_issue_module_artifact_missing">The %1$s module installation is corrupted: %2$s is missing, so core has nothing to load. Reinstall the module ZIP from the latest release.</string>
     <string name="dashboard_issue_debug_logging_on">Debug logging is enabled. VPN Hide is writing verbose lines to logcat that anyone with root can read. Turn it off in Settings → For developers after you\'ve finished collecting a bug report.</string>
     <string name="dashboard_issue_agent_bridge_on">Agent control is enabled. VPN Hide is running a local debug bridge whose open port lets other apps on this device detect VPN Hide. Turn it off in Settings → For developers when you\'re done.</string>

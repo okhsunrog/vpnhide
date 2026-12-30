@@ -312,7 +312,7 @@
     <string name="dashboard_action_details">Подробности</string>
     <string name="dashboard_action_learn_more">Подробнее</string>
     <string name="dashboard_issue_obsolete_modules">Всё ещё установлен устаревший модуль VPN Hide 1.x: %1$s. В 2.0 его заменил VPN Hide Core, а старые загрузочные скрипты модуля конфликтуют с core. Удалите его в менеджере root и перезагрузитесь.</string>
-    <string name="dashboard_issue_module_reboot_to_activate">Модуль %1$s установлен, но ещё не активен — перезагрузите устройство, чтобы он заработал.</string>
+    <string name="dashboard_issue_module_reboot_to_activate">Перезагрузите устройство, чтобы завершить установку модуля %1$s.</string>
     <string name="dashboard_issue_module_artifact_missing">Установка модуля %1$s повреждена: отсутствует %2$s, и ядру VPN Hide нечего загружать. Переустановите ZIP модуля из последнего релиза.</string>
     <string name="dashboard_issue_debug_logging_on">Отладочные логи включены. VPN Hide пишет подробные строки в logcat, которые может прочитать любой с root-доступом. Выключите переключатель в Настройки → Для разработчиков после сбора отчёта об ошибке.</string>
     <string name="dashboard_issue_agent_bridge_on">Agent control включён. VPN Hide запускает локальный отладочный мост; по открытому порту другие приложения на устройстве могут обнаружить VPN Hide. Выключите его в Настройки → Для разработчиков, когда закончите.</string>

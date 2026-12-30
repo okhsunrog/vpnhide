@@ -37,6 +37,13 @@ data class BilingualItem(
 
 internal fun normalizeVersion(version: String): String = version.trim().removePrefix("v")
 
+/** A manager has already staged Core. Wait for reboot before offering another ZIP.
+ * The staged module.prop is not proof of the build that is running. */
+internal fun coreVersionForUpdate(
+    runningVersion: String?,
+    module: ModuleState?,
+): String? = runningVersion.takeUnless { module is ModuleState.Installed && module.pendingReboot }
+
 /** A development snapshot can share a base tag with a release lacking Core.
  * When RPC is incompatible either component can be older. Offer the pair
  * instead of directing the user to replace a potentially newer Core. */

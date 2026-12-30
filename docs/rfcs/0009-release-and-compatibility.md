@@ -67,8 +67,11 @@ under another module's ID.
 **30 December 2026 · Component checks.** Announce both builds in
 [`update-json/release.json`](../releasing.md#unified-distribution-and-legacy-feeds).
 The foreground caches successful announcements and recomputes the offer
-when the connected worker changes. WorkManager can read just the greeting
-on a cold start. A missing worker cannot rule out an APK update. Do not
+when the connected worker changes. A known staged Core waits for reboot
+before another standalone ZIP offer. A staged module's version does not
+identify the running worker. WorkManager reuses current module facts when
+available and reads only the greeting on a cold start. A missing worker
+cannot rule out an APK update. Do not
 offer a standalone Core downgrade or an incompatible ZIP to the running APK.
 The existing numeric tag and public pair remain discoverable by 1.x clients.
 The feed contains no device data and authorizes no installation.

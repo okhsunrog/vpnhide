@@ -341,7 +341,7 @@
     <string name="dashboard_action_details">详情</string>
     <string name="dashboard_action_learn_more">了解更多</string>
     <string name="dashboard_issue_obsolete_modules">仍安装着已废弃的 VPN Hide 1.x 模块：%1$s。2.0 中它已被 VPN Hide Core 取代，其旧的开机脚本会与核心冲突。请在 Root 管理器中卸载它并重启。</string>
-    <string name="dashboard_issue_module_reboot_to_activate">%1$s 模块已安装，但尚未启用 — 重启设备后生效。</string>
+    <string name="dashboard_issue_module_reboot_to_activate">请重启设备以完成 %1$s 模块的安装。</string>
     <string name="dashboard_issue_module_artifact_missing">%1$s 模块安装已损坏：缺少 %2$s，core 无可加载的内容。请从最新发行版重新安装该模块 ZIP。</string>
     <string name="dashboard_issue_debug_logging_on">调试日志已开启。VPN Hide 正在往 logcat 写详细日志，任何有 Root 的人都能读到。收集完 Bug 报告后，请在“设置 → 开发者”中把它关掉。</string>
     <string name="dashboard_issue_agent_bridge_on">Agent 控制已开启。VPN Hide 正在运行一个本地调试桥，它开放的端口会让设备上的其他应用检测到 VPN Hide。用完后请在“设置 → 开发者”中把它关掉。</string>

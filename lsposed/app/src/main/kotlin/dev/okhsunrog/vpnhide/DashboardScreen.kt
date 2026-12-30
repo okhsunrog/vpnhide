@@ -63,9 +63,10 @@ fun DashboardScreen(
     val state = display.state
     val loadError by DashboardCache.error.collectAsStateWithLifecycle()
     val feed by UpdateCheckCache.release.collectAsStateWithLifecycle()
+    val updatableCore = coreVersionForUpdate(display.core.runningVersion, state?.ports)
     val updateInfo =
-        remember(feed, display.core.runningVersion) {
-            feed?.offer(BuildConfig.VERSION_NAME, display.core.runningVersion)
+        remember(feed, updatableCore) {
+            feed?.offer(BuildConfig.VERSION_NAME, updatableCore)
         }
     var showContact by remember { mutableStateOf(false) }
     // Captured when the banner is tapped, not read live: a successful import

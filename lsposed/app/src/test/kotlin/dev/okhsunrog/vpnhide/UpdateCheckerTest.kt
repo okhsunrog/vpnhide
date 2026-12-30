@@ -88,6 +88,22 @@ class VersionsMismatchFullTest {
 
 class ComponentUpdateTest {
     @Test
+    fun `a pending reboot defers only Core until the manager promotes or cancels the installation`() {
+        val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":55}"""
+        requireNotNull(parsePublishedRelease(raw.toByteArray())).use { feed ->
+            val module = ModuleState.Installed(version = "2.0.2", active = true)
+            val staged = module.copy(pendingReboot = true)
+            val pending = coreVersionForUpdate("2.0.0", staged)
+            assertNull(feed.offer("2.0.1", pending))
+            assertNull(feed.notification("2.0.1", pending, null))
+            assertEquals(UpdateTarget.APK, feed.offer("2.0.0", pending)?.target)
+            assertEquals(UpdateTarget.CORE, feed.offer("2.0.1", coreVersionForUpdate("2.0.0", module))?.target)
+            assertNull(feed.offer("2.0.1", coreVersionForUpdate("2.0.2", module)))
+            assertNull(coreVersionForUpdate(null, module))
+        }
+    }
+
+    @Test
     fun `a failed feed is distinct from a successful check without an offer`() {
         val data = """{"release":"2.0.1","apk":"2.0.1","core":"2.0.0","rpc":55}""".toByteArray()
         val ok = TestFeed(200, data)

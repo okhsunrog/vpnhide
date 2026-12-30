@@ -101,8 +101,15 @@ class BackgroundUpdateCheckWorker(
                 } else {
                     readRunningCoreBuild(CorePaths.socket(applicationContext))
                 }
+            // Reuse a known reboot requirement without starting a root probe on a cold job.
+            val module =
+                DashboardCache.current.value
+                    ?.value
+                    ?.modules
+                    ?.ports
+                    ?.state
             val previous = runCatching { repository.lastNotifiedUpdateVersion() }.getOrElse { return@use }
-            val info = feed.notification(BuildConfig.VERSION_NAME, runningCore, previous) ?: return@use
+            val info = feed.notification(BuildConfig.VERSION_NAME, coreVersionForUpdate(runningCore, module), previous) ?: return@use
             if (showUpdateNotification(applicationContext, info)) {
                 // Finish the DataStore write before WorkManager can tear down the process.
                 runCatching { repository.setLastNotifiedUpdateVersion(info.notificationKey) }
