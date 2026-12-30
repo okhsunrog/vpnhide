@@ -60,9 +60,36 @@ struct Active {
     framework: Option<Arc<Mutex<FrameworkRun>>>,
     ports: Option<Arc<Mutex<PortsRun>>>,
 }
+
+/// User 0 in the package inventory used for the last Native projection.
+/// A Java-only run may have no such projection.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum WorkerPackage {
+    #[default]
+    Unobserved,
+    Absent,
+    Installed(u32),
+}
+
+impl WorkerPackage {
+    fn pending(self, dir: &Path) -> bool {
+        let owner = match fs::metadata(dir) {
+            Ok(owner) => owner.uid(),
+            // Report other I/O failures through the normal worker path.
+            Err(error) => return error.kind() == io::ErrorKind::NotFound,
+        };
+        match self {
+            Self::Unobserved => false,
+            Self::Absent => true,
+            Self::Installed(uid) => uid != owner,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     app_dir: Option<PathBuf>,
+    worker_package: WorkerPackage,
     next: u64,
     active: Option<Active>,
     last: Option<DiagnosticRun>,
@@ -425,6 +452,23 @@ impl Coordinator {
     pub fn configure(&self, app_dir: PathBuf) {
         self.inner.lock().expect("diagnostic coordinator").app_dir = Some(app_dir);
     }
+
+    pub(crate) fn projected_worker(&self, publisher: &crate::Publisher, uid: Option<u32>) {
+        let next = uid.map_or(WorkerPackage::Absent, WorkerPackage::Installed);
+        let mut inner = self.inner.lock().expect("diagnostic coordinator");
+        let previous = std::mem::replace(&mut inner.worker_package, next);
+        if previous != next && previous != WorkerPackage::Unobserved {
+            // A reinstalled APK may read the previous owner's result before
+            // the next run. Admission and completion both honor published stale.
+            publisher.update_if_changed(|snapshot| {
+                let Some(run) = &mut snapshot.autonomous_diagnostics else {
+                    return false;
+                };
+                !std::mem::replace(&mut run.stale, true)
+            });
+        }
+    }
+
     pub(crate) fn configured(&self) -> bool {
         self.inner
             .lock()
@@ -531,14 +575,12 @@ impl Coordinator {
                 return Ok(last.clone());
             }
         }
-        // A ZIP-first boot has no Android worker yet. Don't cache a
-        // WorkerStart failure for a package that hasn't been installed.
-        // The existing monitor will admit the first run when the directory
-        // appears. Other I/O errors still go through normal reporting.
+        // Android creates the data directory before registering the service.
+        // Wait for the ordinary package observer to project this owner first.
         if inner
             .app_dir
             .as_deref()
-            .is_some_and(|dir| matches!(dir.try_exists(), Ok(false)))
+            .is_some_and(|dir| inner.worker_package.pending(dir))
         {
             return Err(DiagnosticError::Busy);
         }
@@ -1967,13 +2009,33 @@ mod tests {
         assert!(state.snapshot().autonomous_diagnostics.is_none());
         assert_eq!(coordinator.inner.lock().unwrap().attempts, 0);
 
-        fs::create_dir(app).unwrap();
+        fs::create_dir(&app).unwrap();
+        let owner = fs::metadata(&app).unwrap().uid();
+        for uid in [None, Some(owner + 1)] {
+            coordinator.projected_worker(&state.publisher, uid);
+            assert_eq!(
+                coordinator.request(state.clone(), false),
+                Err(DiagnosticError::Busy)
+            );
+            assert_eq!(
+                coordinator.request(state.clone(), true),
+                Err(DiagnosticError::Busy)
+            );
+            assert!(state.snapshot().autonomous_diagnostics.is_none());
+            assert_eq!(coordinator.inner.lock().unwrap().attempts, 0);
+        }
+        coordinator.projected_worker(&state.publisher, Some(owner));
         let run = coordinator.request(state.clone(), false).unwrap();
         assert_eq!(run.session, 1);
+        coordinator.projected_worker(&state.publisher, Some(owner));
         assert_eq!(
-            coordinator.request(state, false).unwrap().session,
+            coordinator.request(state.clone(), false).unwrap().session,
             run.session
         );
+        let stale = || state.snapshot().autonomous_diagnostics.unwrap().stale;
+        assert!(!stale());
+        coordinator.projected_worker(&state.publisher, None);
+        assert!(stale());
     }
 
     #[test]

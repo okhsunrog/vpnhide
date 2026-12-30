@@ -53,10 +53,13 @@ fn parses_pm_package_uids_for_all_profiles() {
     let map = parse_pm_packages(
         "package:com.example.one uid:10123,1010123\n\
          package:com.example.two uid:10234\n\
+         package:com.example.work uid:1010234\n\
          package:bad.without.uid\n",
     );
     assert_eq!(map.uids_for("com.example.one"), &[10123, 1010123]);
     assert_eq!(map.uids_for("com.example.two"), &[10234]);
+    assert_eq!(map.owner_uid("com.example.one"), Some(10123));
+    assert_eq!(map.owner_uid("com.example.work"), None);
     assert!(map.uids_for("bad.without.uid").is_empty());
 }
 

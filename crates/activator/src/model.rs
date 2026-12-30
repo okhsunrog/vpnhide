@@ -146,11 +146,16 @@ impl PackageUidMap {
     /// The platform package is present before the UI is installed. Keep
     /// accepting the app itself on devices where the platform row is hidden.
     pub(crate) fn owner_ready(&self) -> bool {
-        ["android", crate::APP_PACKAGE].iter().any(|name| {
-            self.uids_for(name)
-                .iter()
-                .any(|uid| *uid < crate::PER_USER_RANGE)
-        })
+        self.owner_uid("android").is_some() || self.owner_uid(crate::APP_PACKAGE).is_some()
+    }
+
+    /// The diagnostic service runs in Android user 0, even when the same
+    /// package is also installed in a secondary profile.
+    pub fn owner_uid(&self, name: &str) -> Option<u32> {
+        self.uids_for(name)
+            .iter()
+            .copied()
+            .find(|uid| *uid < crate::PER_USER_RANGE)
     }
 
     pub fn packages(&self) -> &BTreeMap<String, Vec<u32>> {

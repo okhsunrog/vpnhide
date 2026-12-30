@@ -12,10 +12,15 @@ earlier fixture details, measurements, limitations and section anchors.
 
 [Core](../crates/core-daemon/src/autonomous/coordinator.rs) owns admission,
 fixtures, worker identity, deadlines, evaluation, cleanup, retries and publication.
-When Core boots before the APK, the monitor waits for the worker's app
-directory before spending an attempt. A missing directory cannot leave a
-failed first run cached after installation. An actual launch failure still
-appears in the assessment.
+When Core boots before the APK, Android can create its data directory
+before the diagnostic service is registered. The monitor waits for the
+directory. When Native resolves packages, the UID for VPN Hide in Android
+user 0 must match the directory owner before the test can start. The
+coordinator reuses the inventory from the normal policy pass. Waiting
+consumes no attempt. A changed worker UID invalidates the previous
+measurement, while an unrelated package change does not. Delivery and
+worker failures remain visible.
+
 The app renders a retained assessment and can explicitly request Retry. Opening
 a screen, a state read, Agent Bridge inspection or an export does not start a
 suite. A real VPN, external connectivity and the APK's split-tunnel membership

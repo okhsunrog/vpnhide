@@ -244,7 +244,10 @@ check and both Ports families. A failed or incomplete read leaves existing
 rules untouched. The affected component reports `PackageInventory`. The
 next observer pass retries that component even if `packages.list` never
 changes again. A repeated outage does not publish an applying/success cycle.
-Successful resolution ends the retry. See [observation inputs](../crates/core-daemon/src/runtime.rs).
+Successful resolution ends the retry. The `boot_status` file still describes
+the initial boot passes, so an earlier `PackageInventory` error can remain
+there after recovery. Check the published runtime for current delivery.
+See [observation inputs](../crates/core-daemon/src/runtime.rs).
 
 An installed app can return with a new UID while its saved role stays the
 same. For Zygisk the observer refreshes only a running recipient with a
@@ -375,7 +378,10 @@ maintenance and native ownership, selects a backend and applies policy.
 The owner inventory can establish readiness with the platform package
 `android` before VPN Hide is installed. Boot and subsequent delivery use
 the same check. Only installed packages contribute UIDs. The existing
-package observer picks up a later APK installation.
+package observer picks up a later APK installation. The direct Native
+plan supplies the [self-test coordinator](diagnostics.md#evidence-and-ownership)
+with the worker UID from the same package inventory, including absence.
+This observation is local to the current process.
 [Managed target preparation](../crates/core-daemon/src/server/self_target.rs)
 uses the writer's persist-only path when existing user choices are available
 or the legacy sources are empty. Unchanged settings skip the write. A pending

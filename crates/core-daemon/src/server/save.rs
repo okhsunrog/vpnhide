@@ -25,7 +25,11 @@ pub(super) enum Reconcile<'a> {
 }
 
 pub(super) enum NativePlan {
-    Deliver(NativeBackend, String),
+    Deliver {
+        backend: NativeBackend,
+        wire: String,
+        worker_uid: Option<u32>,
+    },
     Unavailable(ApplyError),
     OverCapacity(vpnhide_core_rpc::NativeCapacityReport),
 }
@@ -33,7 +37,7 @@ pub(super) enum NativePlan {
 impl NativePlan {
     pub(super) fn wire(self) -> Option<(NativeBackend, String)> {
         match self {
-            Self::Deliver(backend, wire) => Some((backend, wire)),
+            Self::Deliver { backend, wire, .. } => Some((backend, wire)),
             Self::Unavailable(_) | Self::OverCapacity(_) => None,
         }
     }
@@ -376,7 +380,11 @@ impl CoreState {
                     ),
                 });
             }
-            Ok(NativePlan::Deliver(backend, wire))
+            Ok(NativePlan::Deliver {
+                backend,
+                wire,
+                worker_uid: packages.owner_uid(vpnhide_migration_policy::APP_PACKAGE),
+            })
         };
         if let Some(staged) = fixed.filter(|&backend| Some(backend) != current) {
             project(staged)?;
@@ -436,9 +444,13 @@ impl CoreState {
                 Err(_) => NativePlan::Unavailable(ApplyError::Projection),
             };
             match &plan {
-                NativePlan::Deliver(backend, wire)
-                    if !repair && delivered.matches(&self.native_identity(*backend, wire)) =>
-                {
+                NativePlan::Deliver {
+                    backend,
+                    wire,
+                    worker_uid,
+                } if !repair && delivered.matches(&self.native_identity(*backend, wire)) => {
+                    self.diagnostics
+                        .projected_worker(&self.publisher, *worker_uid);
                     None
                 }
                 NativePlan::Unavailable(reason)
@@ -565,6 +577,12 @@ impl CoreState {
             status
         });
         let native = native.map(|plan| {
+            // The published Applying state keeps diagnostics out until this
+            // attempt finishes, including a failed delivery that needs reporting.
+            if let NativePlan::Deliver { worker_uid, .. } = &plan {
+                self.diagnostics
+                    .projected_worker(&self.publisher, *worker_uid);
+            }
             let status = self.reconcile_native(plan, ticket, revision);
             // Dispatch publishes its own confirmation with attempt metadata.
             // A refusal before dispatch must also finish the pending state.
@@ -629,7 +647,7 @@ impl CoreState {
             return ApplyState::Unavailable(ApplyError::NativeUnavailable);
         };
         let (owner, wire) = match plan {
-            NativePlan::Deliver(owner, wire) => (owner, wire),
+            NativePlan::Deliver { backend, wire, .. } => (backend, wire),
             NativePlan::Unavailable(reason) => return ApplyState::Unavailable(reason),
             NativePlan::OverCapacity(report) => {
                 return self.finish_direct_delivery(
