@@ -301,7 +301,14 @@ android {
     fingerprintFiles.sortedBy { it.relativeTo(rootProject.projectDir).path }.forEach {
         hookDigest.update(it.relativeTo(rootProject.projectDir).path.toByteArray())
         hookDigest.update(0.toByte())
-        hookDigest.update(it.readBytes())
+        // Release preparation edits this one literal even for a UI-only APK.
+        // Keep the rest of the build settings in the loaded hook identity.
+        if (it == buildFile) {
+            val apkVersionCode = Regex("""(?m)^([ \t]*versionCode = )[0-9]+$""")
+            hookDigest.update(it.readText().replace(apkVersionCode, "\$1<release>").toByteArray())
+        } else {
+            hookDigest.update(it.readBytes())
+        }
         hookDigest.update(0.toByte())
     }
     val hookSourceHash = hookDigest.digest().joinToString("") { "%02x".format(it) }

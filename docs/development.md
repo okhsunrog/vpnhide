@@ -203,6 +203,14 @@ reboot. Resident LSPosed/Zygisk changes can require a process/lifecycle boundary
 follow the reported state rather than assuming new APK bytes replaced live hooks.
 Never reboot automatically.
 
+For an APK-only release trial, change the literal `versionCode` in the
+disposable checkout as release preparation would. Overriding it from a Gradle
+init script alone misses changes to the fingerprint inputs. Compare the
+generated `BuildConfig.HOOK_SOURCE_SHA256` for both builds. A version bump and
+a Dashboard edit should preserve it. Edits to the hook sources, their shared
+inputs or other build settings should change it. The Dashboard still needs a
+current acknowledgement from this boot to skip a version warning.
+
 Bundled alternatives are passive payloads, not conflicting installed backends.
 Legacy or independently loaded runtimes still require recovery checks: do not
 blindly load a second backend or remove old modules/state before the replacement
