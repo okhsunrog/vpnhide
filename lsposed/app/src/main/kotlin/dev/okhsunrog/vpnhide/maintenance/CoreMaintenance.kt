@@ -5,6 +5,7 @@ import android.net.Uri
 import dev.okhsunrog.vpnhide.CanonicalConfigRepository
 import dev.okhsunrog.vpnhide.CoreReply
 import dev.okhsunrog.vpnhide.CoreSessions
+import dev.okhsunrog.vpnhide.readBoundedBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,19 +29,10 @@ internal object CoreMaintenance {
 
     private fun target(context: Context) =
         runCatching {
-            val bytes =
-                context.assets.open("maintenance/core-target.json").use { input ->
-                    val limit = coreReplacementEnvelopeLimit().toInt()
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(4096)
-                    while (output.size() <= limit) {
-                        val n = input.read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
-                        if (n < 0) break
-                        output.write(buffer, 0, n)
-                    }
-                    output.toByteArray()
-                }
-            coreReplacementTarget(bytes)
+            context.assets
+                .open("maintenance/core-target.json")
+                .use { it.readBoundedBytes(coreReplacementEnvelopeLimit().toInt()) }
+                ?.let(::coreReplacementTarget)
         }.getOrNull()
 
     fun stage(

@@ -81,6 +81,9 @@ enum DistributionAction {
     UpdateFeed {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
+        /// Retained APK version for a Core-only release.
+        #[arg(long)]
+        apk_version: Option<String>,
     },
 }
 #[derive(Subcommand)]
@@ -125,8 +128,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     root,
                     github_output,
                 } => vpnhide_artifact_model::distribution::github_output(&root, &github_output)?,
-                DistributionAction::UpdateFeed { repo } => {
-                    vpnhide_artifact_model::distribution::update_feed(&repo)?
+                DistributionAction::UpdateFeed { repo, apk_version } => {
+                    vpnhide_artifact_model::distribution::update_feed(
+                        &repo,
+                        apk_version.as_deref(),
+                    )?
                 }
             };
             return Ok(());

@@ -13,6 +13,8 @@ mod probe_frames;
 pub use probe_frames::*;
 mod maintenance;
 pub use maintenance::*;
+mod updates;
+pub use updates::*;
 mod telemetry;
 pub use telemetry::*;
 mod attachment_policy;

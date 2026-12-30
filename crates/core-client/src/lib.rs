@@ -133,6 +133,11 @@ impl CoreClient {
         Ok(self.channel().await?.epoch)
     }
 
+    /// A background update check needs only the already negotiated greeting.
+    pub async fn running_build(&self) -> Result<Option<Arc<str>>, ClientError> {
+        Ok(self.channel().await?.core_build)
+    }
+
     pub async fn current(&self) -> Result<Published, ClientError> {
         self.state_since(0, 0).await
     }

@@ -1,7 +1,6 @@
 package dev.okhsunrog.vpnhide.startup
 
 import android.content.Context
-import dev.okhsunrog.vpnhide.BuildConfig
 import dev.okhsunrog.vpnhide.CanonicalConfigRepository
 import dev.okhsunrog.vpnhide.ConfigCoordinatorMode
 import dev.okhsunrog.vpnhide.DashboardCache
@@ -50,7 +49,6 @@ internal sealed interface StartupSelfTargetState {
 
 internal class StartupCoordinator(
     private val appContext: Context,
-    private val appVersionName: String = BuildConfig.VERSION_NAME,
     private val owner: CoroutineScope = CanonicalConfigRepository.processScope,
     private val preparationDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
     private val availability: kotlinx.coroutines.flow.Flow<ConfigCoordinatorMode> = CanonicalConfigRepository.state.map { it.mode },
@@ -178,7 +176,7 @@ internal class StartupCoordinator(
     }
 
     fun ensureUpdateFresh(scope: CoroutineScope) {
-        UpdateCheckCache.ensureFresh(scope, appVersionName)
+        UpdateCheckCache.ensureFresh(scope)
     }
 
     /** Pull-to-refresh on the Dashboard: the one explicit re-check, plus the update check. */
@@ -187,7 +185,7 @@ internal class StartupCoordinator(
         selfNeedsRestart: Boolean,
     ) {
         retryDiagnosticsAndDashboard(appContext, selfNeedsRestart)
-        UpdateCheckCache.refresh(scope, appVersionName)
+        UpdateCheckCache.refresh(scope)
     }
 
     fun refreshProtection() {

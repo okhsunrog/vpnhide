@@ -152,6 +152,31 @@ fn cli_actions_distribution_excludes_internal_artifacts_and_updates_only_core_fe
             .unwrap()
             .ends_with("/v2.0.1/vpnhide-core.zip")
     );
+    let announcement = || {
+        vpnhide_artifact_model::release::Release::parse(
+            &fs::read(r.join("update-json/release.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    let first = announcement();
+    assert_eq!(first.release, "2.0.1");
+    assert_eq!(first.apk, "2.0.1");
+    assert_eq!(first.core, "2.0.0");
+    fs::write(r.join("VERSION"), b"2.0.2\n").unwrap();
+    fs::write(
+        r.join("core/module/module.prop"),
+        b"id=vpnhide_core\nversion=v2.0.2\nversionCode=20002\n",
+    )
+    .unwrap();
+    let with_apk = |apk| tool(r, &["distribution", "update-feed", "--apk-version", apk]);
+    assert!(!with_apk("../no").status.success());
+    assert_eq!(announcement(), first);
+    assert!(with_apk("2.0.1").status.success());
+    let second = announcement();
+    assert_eq!(second.release, "2.0.2");
+    assert_eq!(second.apk, first.apk);
+    assert_eq!(second.core, "2.0.2");
+    assert_eq!(second.rpc, first.rpc);
 }
 #[test]
 fn unavailable_signing_identity_never_generates_a_key_or_replaces_previous_output() {

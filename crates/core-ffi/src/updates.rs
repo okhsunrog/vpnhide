@@ -1,0 +1,144 @@
+//! The foreground and WorkManager share an immutable public announcement.
+use std::sync::Arc;
+use vpnhide_artifact_model::release::{self, Components, Release};
+
+#[derive(uniffi::Object)]
+pub struct PublishedRelease(Release);
+
+#[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateTarget {
+    Apk,
+    Core,
+    Both,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct AvailableUpdate {
+    pub target: UpdateTarget,
+    pub release: String,
+    pub apk_version: String,
+    pub core_version: String,
+    pub url: String,
+    pub notification_key: String,
+}
+
+#[uniffi::export]
+impl PublishedRelease {
+    /// A combined notification already included both downloads. If the
+    /// worker disconnects or one component updates, don't repeat the other.
+    pub fn notification(
+        &self,
+        apk: String,
+        running_core: Option<String>,
+        previous: Option<String>,
+    ) -> Option<AvailableUpdate> {
+        let update = self.offer(apk, running_core)?;
+        if let Some(key) = previous {
+            if key == update.notification_key {
+                return None;
+            }
+            if let Some((apk, core)) = key.strip_prefix("both/").and_then(|v| v.split_once('/'))
+                && match update.target {
+                    UpdateTarget::Apk => apk == update.apk_version,
+                    UpdateTarget::Core => core == update.core_version,
+                    UpdateTarget::Both => false,
+                }
+            {
+                return None;
+            }
+        }
+        Some(update)
+    }
+
+    pub fn offer(&self, apk: String, running_core: Option<String>) -> Option<AvailableUpdate> {
+        let feed = &self.0;
+        let scope = feed.offer(
+            &apk,
+            running_core.as_deref(),
+            vpnhide_core_rpc::PROTOCOL_VERSION,
+        )?;
+        let (target, key) = match scope {
+            Components::Apk => (UpdateTarget::Apk, feed.apk.clone()),
+            Components::Core => (UpdateTarget::Core, format!("core/{}", feed.core)),
+            Components::Both => (
+                UpdateTarget::Both,
+                format!("both/{}/{}", feed.apk, feed.core),
+            ),
+        };
+        Some(AvailableUpdate {
+            target,
+            release: feed.release.clone(),
+            apk_version: feed.apk.clone(),
+            core_version: feed.core.clone(),
+            url: feed.link(scope),
+            notification_key: key,
+        })
+    }
+}
+
+#[uniffi::export]
+pub fn parse_published_release(bytes: Vec<u8>) -> Option<Arc<PublishedRelease>> {
+    Some(Arc::new(PublishedRelease(Release::parse(&bytes).ok()?)))
+}
+
+#[uniffi::export]
+pub fn public_release_feed_url() -> String {
+    release::FEED.into()
+}
+
+#[uniffi::export]
+pub fn release_feed_limit() -> u32 {
+    release::MAX_FEED_BYTES as u32
+}
+
+#[uniffi::export]
+pub fn core_recovery_url(apk: String, needs_pair: bool) -> Option<String> {
+    release::recovery_url(&apk, needs_pair)
+}
+
+/// When the app process was started by WorkManager, do not start a state
+/// observer just to read the worker version. Never send local data to the feed.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn read_running_core_build(socket_path: String) -> Option<String> {
+    let client = vpnhide_core_client::CoreClient::connect(socket_path);
+    client
+        .running_build()
+        .await
+        .ok()
+        .flatten()
+        .map(|s| s.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unrelated_release_does_not_repeat_an_apk_notification() {
+        let check = |tag: &str| {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "release": tag, "apk": "2.0.1", "core": tag,
+                "rpc": vpnhide_core_rpc::PROTOCOL_VERSION
+            }))
+            .unwrap();
+            let feed = parse_published_release(bytes).unwrap();
+            feed.offer("2.0.0".into(), None).unwrap()
+        };
+        let first = check("2.0.1");
+        let second = check("2.0.2");
+        assert_eq!(first.target, UpdateTarget::Apk);
+        assert_eq!(first.notification_key, second.notification_key);
+        assert!(second.url.ends_with("/v2.0.2/vpnhide.apk"));
+    }
+
+    #[tokio::test]
+    async fn offline_core_needs_no_installation_or_state_fetch() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("offline");
+        assert_eq!(
+            read_running_core_build(socket.display().to_string()).await,
+            None
+        );
+        assert!(!socket.exists());
+    }
+}

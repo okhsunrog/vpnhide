@@ -5,6 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.UpdateTarget
+import uniffi.vpnhide_core_ffi.parsePublishedRelease
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
 
 class CoreRecoveryTest {
     @Test
@@ -39,98 +46,7 @@ class NormalizeVersionTest {
 
     @Test
     fun `preserves git-describe dev suffix`() {
-        // normalizeVersion is not responsible for stripping the dev suffix;
-        // baseVersion is.
         assertEquals("0.6.2-14-g1f2205e", normalizeVersion("0.6.2-14-g1f2205e"))
-    }
-}
-
-class CompareSemverTest {
-    @Test
-    fun `equal versions return zero`() {
-        assertEquals(0, compareSemver("0.6.2", "0.6.2"))
-        assertEquals(0, compareSemver("v0.6.2", "0.6.2"))
-    }
-
-    @Test
-    fun `newer major beats older`() {
-        assertTrue((compareSemver("1.0.0", "0.9.9") ?: 0) > 0)
-        assertTrue((compareSemver("0.9.9", "1.0.0") ?: 0) < 0)
-    }
-
-    @Test
-    fun `newer minor and patch compare correctly`() {
-        assertTrue((compareSemver("0.7.0", "0.6.9") ?: 0) > 0)
-        assertTrue((compareSemver("0.6.3", "0.6.2") ?: 0) > 0)
-        assertTrue((compareSemver("0.6.2", "0.6.3") ?: 0) < 0)
-    }
-
-    @Test
-    fun `missing trailing components treated as zero`() {
-        assertEquals(0, compareSemver("0.6", "0.6.0"))
-        assertTrue((compareSemver("0.6.1", "0.6") ?: 0) > 0)
-    }
-
-    @Test
-    fun `non-numeric input returns null for the caller to handle`() {
-        // Contract: compareSemver does not attempt to parse suffixes like
-        // -rc1 or git-describe dev suffixes. Callers must normalize first
-        // (e.g. via baseVersion) if they want those compared.
-        assertNull(compareSemver("abc", "0.6.2"))
-        assertNull(compareSemver("", "0.6.2"))
-    }
-}
-
-class BaseVersionTest {
-    @Test
-    fun `release version passes through unchanged`() {
-        assertEquals("0.6.2", baseVersion("0.6.2"))
-        assertEquals("1.0.0", baseVersion("1.0.0"))
-    }
-
-    @Test
-    fun `v prefix still stripped`() {
-        assertEquals("0.6.2", baseVersion("v0.6.2"))
-    }
-
-    @Test
-    fun `git-describe dev suffix is stripped`() {
-        // `git describe --tags` appends -<commits>-g<short-sha> when HEAD
-        // isn't on a tag. Strip it so a dev APK on top of release v0.6.2
-        // compares equal to module.prop version 0.6.2.
-        assertEquals("0.6.2", baseVersion("0.6.2-14-g1f2205e"))
-        assertEquals("0.6.2", baseVersion("v0.6.2-1-gabcdef0"))
-        assertEquals("1.0.0", baseVersion("1.0.0-42-gdeadbee"))
-    }
-
-    @Test
-    fun `dirty suffix alone is stripped`() {
-        // build-version.py emits `X.Y.Z-dirty` when HEAD is on a tag but
-        // the working tree has uncommitted changes.
-        assertEquals("0.6.2", baseVersion("0.6.2-dirty"))
-        assertEquals("0.6.2", baseVersion("v0.6.2-dirty"))
-    }
-
-    @Test
-    fun `dev suffix with dirty marker is stripped`() {
-        // Most common dev-build shape: -<commits>-g<sha>-dirty.
-        assertEquals("0.6.2", baseVersion("0.6.2-14-g1f2205e-dirty"))
-        assertEquals("1.0.0", baseVersion("v1.0.0-3-gdeadbee-dirty"))
-    }
-
-    @Test
-    fun `rc and other pre-release tags are preserved`() {
-        // Only the exact -N-gHASH shape is dev-build pollution. Pre-release
-        // markers like -rc1, -beta, -alpha.2 must survive so that real
-        // version comparisons between pre-releases stay meaningful.
-        assertEquals("0.6.2-rc1", baseVersion("0.6.2-rc1"))
-        assertEquals("0.6.2-beta", baseVersion("0.6.2-beta"))
-        assertEquals("0.6.2-alpha.2", baseVersion("0.6.2-alpha.2"))
-    }
-
-    @Test
-    fun `whitespace trimmed`() {
-        assertEquals("0.6.2", baseVersion("  0.6.2-14-g1f2205e  "))
     }
 }
 
@@ -170,43 +86,95 @@ class VersionsMismatchFullTest {
     }
 }
 
-class IsNewerVersionTest {
+class ComponentUpdateTest {
     @Test
-    fun `newer release beats older release`() {
-        assertTrue(isNewerVersion("0.6.3", "0.6.2"))
-        assertTrue(isNewerVersion("v0.6.3", "0.6.2"))
-        assertTrue(isNewerVersion("1.0.0", "0.9.9"))
+    fun `a failed feed is distinct from a successful check without an offer`() {
+        val data = """{"release":"2.0.1","apk":"2.0.1","core":"2.0.0","rpc":55}""".toByteArray()
+        val ok = TestFeed(200, data)
+        val feed =
+            fetchRelease {
+                assertEquals("https://raw.githubusercontent.com/okhsunrog/vpnhide/main/update-json/release.json", it)
+                ok
+            }
+        requireNotNull(feed).use { assertNull(it.offer("2.0.1", "2.0.0")) }
+        assertTrue(ok.closed)
+        assertFalse(ok.instanceFollowRedirects)
+        for (error in listOf(TestFeed(302, data), TestFeed(404, data), TestFeed(200, ByteArray(5000)), TestFeed(200, null))) {
+            assertNull(fetchRelease { error })
+            assertTrue(error.closed)
+        }
     }
 
     @Test
-    fun `equal releases are not newer`() {
-        assertFalse(isNewerVersion("0.6.2", "0.6.2"))
-        assertFalse(isNewerVersion("v0.6.2", "0.6.2"))
+    fun `one cached announcement follows both update orders across the bindings`() {
+        val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":55}"""
+        requireNotNull(parsePublishedRelease(raw.toByteArray())).use { feed ->
+            val initial = requireNotNull(feed.offer("2.0.0", "2.0.0"))
+            val notified = initial.notificationKey
+            assertNull(feed.notification("2.0.0", "2.0.0", notified))
+            assertNull(feed.notification("2.0.0", null, notified))
+            assertNull(feed.notification("2.0.1", "2.0.0", notified))
+            assertEquals(UpdateTarget.BOTH, feed.notification("2.0.0", "2.0.0", "2.0.1")?.target)
+            assertEquals(UpdateTarget.CORE, feed.notification("2.0.1", "2.0.0", "both/2.0.1/2.0.1")?.target)
+            assertEquals(UpdateTarget.BOTH, initial.target)
+            assertEquals("https://github.com/okhsunrog/vpnhide/releases/tag/v2.0.2", initial.url)
+            assertEquals("2.0.1", initial.apkVersion)
+            assertEquals("2.0.2", initial.coreVersion)
+            val onlyCore = requireNotNull(feed.offer("2.0.1", "2.0.0"))
+            assertEquals(UpdateTarget.CORE, onlyCore.target)
+            assertTrue(onlyCore.url.endsWith("/v2.0.2/vpnhide-core.zip"))
+            assertEquals(UpdateTarget.APK, feed.offer("2.0.0", "2.0.2")?.target)
+            assertEquals(UpdateTarget.APK, feed.offer("2.0.0", null)?.target)
+            assertNull(feed.offer("2.0.1", "2.0.2"))
+            assertNull(feed.offer("2.0.2-15-gfe12-dirty", "2.0.3"))
+            assertNull(feed.offer("2.0.1", null))
+        }
     }
 
     @Test
-    fun `older remote is not newer`() {
-        assertFalse(isNewerVersion("0.6.1", "0.6.2"))
+    fun `invalid announcements are not successful checks`() {
+        assertNull(parsePublishedRelease(byteArrayOf()))
+        assertNull(parsePublishedRelease("""{"tag_name":"v2.0.2","assets":[]}""".toByteArray()))
+        assertNull(parsePublishedRelease("""{"release":"../url","apk":"2.0.1","core":"2.0.2","rpc":55}""".toByteArray()))
     }
 
     @Test
-    fun `dev build on same release gets prompted for new release`() {
-        // The bug: without baseVersion() the comparator parses the dev
-        // suffix as garbage → returns null → caller treats as "no
-        // update" → dev builds never see release notifications.
-        assertTrue(isNewerVersion("0.6.3", "0.6.2-14-g1f2205e"))
-        assertTrue(isNewerVersion("0.6.3", "0.6.2-14-g1f2205e-dirty"))
+    fun `a response with no usable length remains bounded`() {
+        val bytes = byteArrayOf(1, 2, 3)
+        assertTrue(bytes.contentEquals(ByteArrayInputStream(bytes).readBoundedBytes(3)))
+        assertNull(ByteArrayInputStream(bytes).readBoundedBytes(2))
+        val stalled =
+            object : InputStream() {
+                override fun read(): Int = error("no one-byte reads")
+
+                override fun read(
+                    b: ByteArray,
+                    off: Int,
+                    len: Int,
+                ): Int = 0
+            }
+        assertNull(stalled.readBoundedBytes(6))
+    }
+}
+
+private class TestFeed(
+    private val status: Int,
+    private val payload: ByteArray?,
+) : HttpURLConnection(URL("https://example.invalid/")) {
+    var closed = false
+
+    override fun connect() = Unit
+
+    override fun disconnect() {
+        closed = true
     }
 
-    @Test
-    fun `dev build on current release is not offered that same release`() {
-        // Local is "0.6.2 + 14 commits" — remote 0.6.2 is not newer.
-        assertFalse(isNewerVersion("0.6.2", "0.6.2-14-g1f2205e"))
-    }
+    override fun usingProxy() = false
 
-    @Test
-    fun `dev build ahead of remote is not offered a downgrade`() {
-        // Local is building toward 0.6.3; remote is still on 0.6.2.
-        assertFalse(isNewerVersion("0.6.2", "0.6.3-1-gabcdef0"))
+    override fun getResponseCode() = status
+
+    override fun getInputStream(): InputStream {
+        check(status == 200)
+        return payload?.inputStream() ?: throw SocketTimeoutException()
     }
 }

@@ -1,10 +1,10 @@
 # Update feeds
 
-Only the unified Core has a current release update channel. After a release is
-published, `scripts/update-json.sh` generates `update-core.json` for the public
-`vpnhide-core.zip` asset. The release tag selects the download link.
-The version and versionCode come from `core/module/module.prop` so that an
-APK-only release can keep the previous Core version. Do not advertise a draft.
+After a stable pair is published, `scripts/update-json.sh` generates
+`update-core.json` for the root manager and `release.json` for the APK.
+The release tag selects the download location. Each component keeps its
+actual version. See [the publishing procedure](../docs/releasing.md#unified-distribution-and-legacy-feeds)
+before generating the feeds. Never advertise a draft.
 
 The existing kmod/KPM/Zygisk JSON files are frozen legacy compatibility data.
 They are not the 2.0 distribution and the generator no longer updates them.

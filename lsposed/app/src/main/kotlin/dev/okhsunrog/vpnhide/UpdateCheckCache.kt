@@ -8,74 +8,32 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.vpnhide_core_ffi.PublishedRelease
 
 /**
- * In-memory cache for the GitHub update-check result. Two jobs:
- *
- * 1. Avoid re-hitting the GitHub API on every Dashboard tab switch —
- *    previously each composition re-ran `checkForUpdate`, so toggling
- *    Dashboard ↔ Protection a few times burned through the 60/h
- *    anonymous API rate limit.
- * 2. Refresh quietly when the app comes back to the foreground after
- *    sitting in the background long enough (see [STALE_MS]). Users who
- *    keep the app minimized for a day still see a fresh state when
- *    they come back.
- *
- * This cache is purely reactive to app lifecycle. Optional background checks
- * live in [BackgroundUpdateChecks] and report through system notifications,
- * not through this in-memory state.
+ * Cache the published pair. The Dashboard re-evaluates it on every worker
+ * change without a new network call or a stale "update Core" banner.
  */
 internal object UpdateCheckCache {
-    /** 6 hours. Arbitrary — roughly matches how often a release cadence
-     * is meaningful. Not configurable on purpose; if you want newer,
-     * tap Refresh.
-     */
     private const val STALE_MS = 6L * 60 * 60 * 1000
-
-    private val _info = MutableStateFlow<UpdateInfo?>(null)
-    val info: StateFlow<UpdateInfo?> = _info.asStateFlow()
-
-    // `null` = never checked this session. Timestamps are wall-clock
-    // millis; drift doesn't matter — all we need is "was X hours ago".
+    private val latest = MutableStateFlow<PublishedRelease?>(null)
+    val release: StateFlow<PublishedRelease?> = latest.asStateFlow()
     private var lastCheckMs: Long? = null
     private var inflight: Job? = null
 
-    fun ensureFresh(
-        scope: CoroutineScope,
-        currentVersion: String,
-    ) {
+    fun ensureFresh(scope: CoroutineScope) {
         val last = lastCheckMs
-        val fresh = last != null && System.currentTimeMillis() - last < STALE_MS
-        if (fresh || inflight?.isActive == true) return
-        inflight = scope.launch { run(currentVersion) }
+        if (inflight?.isActive == true || (last != null && System.currentTimeMillis() - last in 0 until STALE_MS)) return
+        refresh(scope)
     }
 
-    fun refresh(
-        scope: CoroutineScope,
-        currentVersion: String,
-    ) {
+    fun refresh(scope: CoroutineScope) {
         inflight?.cancel()
-        inflight = scope.launch { run(currentVersion) }
-    }
-
-    private suspend fun run(currentVersion: String) {
-        when (val result = withContext(Dispatchers.IO) { checkForUpdate(currentVersion) }) {
-            is UpdateCheckResult.Available -> {
-                _info.value = result.info
+        inflight =
+            scope.launch {
+                val next = withContext(Dispatchers.IO) { fetchRelease() } ?: return@launch
+                latest.value = next
                 lastCheckMs = System.currentTimeMillis()
             }
-
-            UpdateCheckResult.UpToDate -> {
-                _info.value = null
-                lastCheckMs = System.currentTimeMillis()
-            }
-
-            // Transient failure: leave a previously-found update in place and
-            // DON'T advance lastCheckMs, so the next ensureFresh retries instead
-            // of caching the failure as a fresh "no update" for 6 hours.
-            UpdateCheckResult.Failed -> {
-                VpnHideLog.d(LogTags.UPDATE, "update check failed; keeping prior state, will retry")
-            }
-        }
     }
 }

@@ -1815,6 +1815,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uniffi",
+ "vpnhide_artifact_model",
  "vpnhide_build_contract",
  "vpnhide_checks",
  "vpnhide_core_client",

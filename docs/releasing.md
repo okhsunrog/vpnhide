@@ -28,7 +28,7 @@
    git push origin v0.6.2
    ```
 4. Wait for CI to finish the build. CI creates a **draft** GitHub release with only the public APK, unified Core ZIP and signed descriptor attached and release notes extracted from `CHANGELOG.md` — review it on the Releases page and click **Publish release** when you're happy.
-5. Generate the Core-only update feed pointing at the published unified ZIP:
+5. Once both installable files are public, generate the APK and root-manager update feeds.
    ```sh
    ./scripts/update-json.sh
    ```
@@ -81,12 +81,21 @@ producer metadata has no independent updateJson channel.
 
 Tag builds pass the URL of `main/update-json/update-core.json` to the Core packager.
 Branch and local builds omit `updateJson` by default.
-`scripts/update-json.sh` updates only `update-core.json` after publication.
-Run it at the release revision. It uses `VERSION` for the download tag and
-`core/module/module.prop` for Core's version and versionCode. In an APK-only
-release, the reuploaded ZIP must retain the previous Core metadata and signed
-bytes. The generator reads source metadata and cannot verify a published ZIP.
-The release tooling still needs independent component selection and verification.
+Run `scripts/update-json.sh` at the release revision **after** publication.
+It writes both files under `update-json/` for the same `VERSION` tag.
+
+- `update-core.json` gives the manager the version and versionCode from
+  `core/module/module.prop` and the link to the tag's full ZIP.
+- `release.json` announces `release`, `apk`, `core` (numeric X.Y.Z strings)
+  and `rpc` (the numeric protocol of the pair). The default APK version is
+  the tag. A Core-only release retaining APK 2.0.1 would pass
+  `--apk-version 2.0.1`. The APK and optional WorkManager job both use the
+  [shared comparison](../crates/artifact-model/src/release.rs). Only the known
+  repository, tag and asset names can form a download link. An announcement
+  grants no installation authority.
+
+The generator reads source metadata and cannot verify a published ZIP. The
+release tooling still needs independent component selection and verification.
 
 Existing `update-kmod-*`, `update-kpm` and `update-zygisk` files are frozen compatibility data
 for old installations and must not be rewritten to nonexistent 2.0 assets or

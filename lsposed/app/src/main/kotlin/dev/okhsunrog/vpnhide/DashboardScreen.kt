@@ -45,6 +45,8 @@ import dev.okhsunrog.vpnhide.ui.components.EnhancedOutlinedButton
 import dev.okhsunrog.vpnhide.ui.theme.AppColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.vpnhide_core_ffi.AvailableUpdate
+import uniffi.vpnhide_core_ffi.UpdateTarget
 import dev.okhsunrog.vpnhide.ui.components.SectionHeader as SharedSectionHeader
 
 @Composable
@@ -60,7 +62,11 @@ fun DashboardScreen(
     val display by DashboardCache.presentation.collectAsStateWithLifecycle()
     val state = display.state
     val loadError by DashboardCache.error.collectAsStateWithLifecycle()
-    val updateInfo by UpdateCheckCache.info.collectAsStateWithLifecycle()
+    val feed by UpdateCheckCache.release.collectAsStateWithLifecycle()
+    val updateInfo =
+        remember(feed, display.core.runningVersion) {
+            feed?.offer(BuildConfig.VERSION_NAME, display.core.runningVersion)
+        }
     var showContact by remember { mutableStateOf(false) }
     // Captured when the banner is tapped, not read live: a successful import
     // refreshes the dashboard (prompt → null) while the dialog is still showing
@@ -81,7 +87,7 @@ fun DashboardScreen(
         if (state == null && loadError == null) {
             DashboardCache.ensureLoaded(context, selfNeedsRestart)
         }
-        UpdateCheckCache.ensureFresh(scope, BuildConfig.VERSION_NAME)
+        UpdateCheckCache.ensureFresh(scope)
     }
 
     Column(
@@ -518,7 +524,7 @@ private fun DashboardLoadErrorCard(
 // ── Update & Changelog ──────────────────────────────────────────────────
 
 @Composable
-private fun UpdateAvailableCard(info: UpdateInfo) {
+private fun UpdateAvailableCard(info: AvailableUpdate) {
     val context = LocalContext.current
     EnhancedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -536,7 +542,7 @@ private fun UpdateAvailableCard(info: UpdateInfo) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = stringResource(R.string.update_available_subtitle, info.latestVersion),
+                    text = context.updateDescription(info),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 )
@@ -545,11 +551,11 @@ private fun UpdateAvailableCard(info: UpdateInfo) {
             EnhancedButton(
                 onClick = {
                     context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)),
+                        Intent(Intent.ACTION_VIEW, Uri.parse(info.url)),
                     )
                 },
             ) {
-                Text(stringResource(R.string.update_download))
+                Text(stringResource(if (info.target == UpdateTarget.BOTH) R.string.update_open_release else R.string.update_download))
             }
         }
     }

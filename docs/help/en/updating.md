@@ -10,6 +10,11 @@ a manual Core-only replacement. Keep the existing installation if that happens.
 
 ## How to update
 
+The Dashboard compares the APK and the running Core separately. A release
+can include an unchanged file. Update the component shown in the notice.
+When both are needed, open the release and install both files. Optional
+background checks only send notifications. They never install an update.
+
 - Install the newer APK over the old one.
 - For a Core update, install the **full Core ZIP** through your root manager's
   Modules screen, then reboot to activate the staged replacement.

@@ -64,6 +64,20 @@ under another module's ID.
 
 ## Updates and notifications
 
+**30 December 2026 · Component checks.** Announce both builds in
+[`update-json/release.json`](../releasing.md#unified-distribution-and-legacy-feeds).
+The foreground caches successful announcements and recomputes the offer
+when the connected worker changes. WorkManager can read just the greeting
+on a cold start. A missing worker cannot rule out an APK update. Do not
+offer a standalone Core downgrade or an incompatible ZIP to the running APK.
+The existing numeric tag and public pair remain discoverable by 1.x clients.
+The feed contains no device data and authorizes no installation.
+
+Compare first installation through a manager's confirmation screen with
+explicit root access for the APK in an isolated experiment. Product choice
+and retirement of the earlier managed updater remain open. No automatic
+installation on a periodic check.
+
 The APK owns optional network checks for both components and displays Android
 notifications. Reuse WorkManager, permission handling, settings and deduplication.
 Keep checking possible when the daemon is absent. A network failure does not

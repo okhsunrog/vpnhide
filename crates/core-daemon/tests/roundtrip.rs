@@ -58,6 +58,7 @@ async fn handshake_submit_get_and_state_since() {
         .unwrap()
         .unwrap();
     let build = option_env!("VPNHIDE_BUILD_VERSION").filter(|v| !matches!(*v, "" | "0.0.0"));
+    assert_eq!(client.running_build().await.unwrap().as_deref(), build);
     assert_eq!(reply.core_build.as_deref(), build);
     assert_eq!(reply.value.epoch, 4242);
     assert!(reply.value.snapshot.config.is_some());

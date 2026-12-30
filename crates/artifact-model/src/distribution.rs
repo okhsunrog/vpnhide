@@ -1,16 +1,16 @@
 //! Public distribution policy shared by the host CLI and update-feed generator.
 //! Internal producer ZIPs are inputs, never separate user installations.
-use crate::{archive::read_regular, invalid};
+use crate::{
+    archive::read_regular,
+    invalid,
+    release::{APK, CORE, DESCRIPTOR, Release, asset_url, release_number},
+};
 use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
-pub const PUBLIC_ASSETS: [&str; 3] = [
-    "vpnhide.apk",
-    "vpnhide-core.zip",
-    "vpnhide-core.descriptor.json",
-];
+pub const PUBLIC_ASSETS: [&str; 3] = [APK, CORE, DESCRIPTOR];
 pub fn select(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for name in PUBLIC_ASSETS {
@@ -45,17 +45,7 @@ pub fn github_output(root: &Path, output: &Path) -> io::Result<()> {
         .write_all(body.as_bytes())
 }
 
-fn release_number(version: &str) -> io::Result<&str> {
-    let mut parts = version.split('.');
-    if parts.clone().count() != 3
-        || parts.any(|p| !p.bytes().all(|b| b.is_ascii_digit()) || p.parse::<u32>().is_err())
-    {
-        return Err(invalid("expected MAJOR.MINOR.PATCH"));
-    }
-    Ok(version)
-}
-
-pub fn update_feed(repo: &Path) -> io::Result<()> {
+pub fn update_feed(repo: &Path, apk: Option<&str>) -> io::Result<()> {
     // A release always carries the pair. Only the component's versionCode
     // determines whether the root manager should offer its ZIP again.
     let bytes = read_regular(&repo.join("VERSION"), 256)?;
@@ -74,21 +64,31 @@ pub fn update_feed(repo: &Path) -> io::Result<()> {
     let label = field("version")?;
     let version = release_number(label.strip_prefix('v').unwrap_or(label))?;
     let code = field("versionCode")?.parse::<u32>().map_err(invalid)?;
-    let feed = serde_json::json!({
+    let announcement = Release {
+        release: release.into(),
+        apk: apk.unwrap_or(release).into(),
+        core: version.into(),
+        rpc: vpnhide_build_contract::RPC_VERSION,
+    };
+    announcement.validate()?;
+    let manager = serde_json::json!({
         "version": format!("v{version}"),
         "versionCode": code,
-        "zipUrl": format!("https://github.com/okhsunrog/vpnhide/releases/download/v{release}/vpnhide-core.zip"),
+        "zipUrl": asset_url(release, CORE),
         "changelog": "https://raw.githubusercontent.com/okhsunrog/vpnhide/main/update-json/changelog.md"
     });
     let parent = repo.join("update-json");
     fs::create_dir_all(&parent)?;
-    let mut staged = tempfile::NamedTempFile::new_in(&parent)?;
-    staged.write_all(&serde_json::to_vec_pretty(&feed).map_err(invalid)?)?;
+    write_feed(&parent, "update-core.json", &manager)?;
+    write_feed(&parent, "release.json", &announcement)
+}
+
+fn write_feed(parent: &Path, name: &str, value: &impl serde::Serialize) -> io::Result<()> {
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    staged.write_all(&serde_json::to_vec_pretty(value).map_err(invalid)?)?;
     staged.write_all(b"\n")?;
     staged.as_file().sync_all()?;
-    staged
-        .persist(parent.join("update-core.json"))
-        .map_err(|e| e.error)?;
+    staged.persist(parent.join(name)).map_err(|e| e.error)?;
     Ok(())
 }
 #[cfg(test)]
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(fs::read_to_string(o).unwrap(), expected);
     }
     #[test]
-    fn only_core_feed_changes_and_zero_padded_version_uses_decimal() {
+    fn both_feeds_leave_legacy_clients_alone_and_retain_zero_padded_versions() {
         let r = tempfile::tempdir().unwrap();
         let d = r.path().join("update-json");
         fs::create_dir(&d).unwrap();
@@ -187,7 +187,7 @@ mod tests {
         }
         fs::write(r.path().join("VERSION"), b"1.08.0\n").unwrap();
         core_properties(r.path(), "1.08.0", "10800");
-        update_feed(r.path()).unwrap();
+        update_feed(r.path(), None).unwrap();
         let feed: serde_json::Value =
             serde_json::from_slice(&fs::read(d.join("update-core.json")).unwrap()).unwrap();
         assert_eq!(feed["version"], "v1.08.0");
@@ -206,7 +206,7 @@ mod tests {
         ] {
             assert_eq!(fs::read(d.join(n)).unwrap(), b"frozen legacy feed");
         }
-        assert_eq!(fs::read_dir(d).unwrap().count(), 4);
+        assert_eq!(fs::read_dir(d).unwrap().count(), 5);
     }
     #[test]
     fn an_apk_only_release_keeps_the_core_code_and_links_the_published_pair() {
@@ -214,7 +214,11 @@ mod tests {
         let repo = r.path();
         fs::write(repo.join("VERSION"), b"2.0.1\n").unwrap();
         core_properties(repo, "2.0.0", "20000");
-        update_feed(repo).unwrap();
+        update_feed(repo, None).unwrap();
+        let announcement =
+            Release::parse(&fs::read(repo.join("update-json/release.json")).unwrap()).unwrap();
+        assert_eq!(announcement.apk, "2.0.1");
+        assert_eq!(announcement.core, "2.0.0");
         let path = repo.join("update-json/update-core.json");
         let feed = fs::read(&path).unwrap();
         let parsed: serde_json::Value = serde_json::from_slice(&feed).unwrap();
@@ -230,9 +234,37 @@ mod tests {
             ("2.0.2", "invalid"),
         ] {
             core_properties(repo, version, code);
-            assert!(update_feed(repo).is_err());
+            assert!(update_feed(repo, None).is_err());
             assert_eq!(fs::read(&path).unwrap(), feed);
         }
+    }
+
+    #[test]
+    fn core_only_release_advertises_the_original_apk_version() {
+        let r = tempfile::tempdir().unwrap();
+        let repo = r.path();
+        fs::write(repo.join("VERSION"), b"2.0.3\n").unwrap();
+        core_properties(repo, "2.0.3", "20003");
+        update_feed(repo, Some("2.0.1")).unwrap();
+        let bytes = fs::read(repo.join("update-json/release.json")).unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!({
+                "release":"2.0.3", "apk":"2.0.1", "core":"2.0.3",
+                "rpc":vpnhide_build_contract::RPC_VERSION
+            })
+        );
+        let saved = fs::read(repo.join("update-json/update-core.json")).unwrap();
+        assert!(update_feed(repo, Some("../other")).is_err());
+        assert_eq!(
+            fs::read(repo.join("update-json/release.json")).unwrap(),
+            bytes
+        );
+        assert_eq!(
+            fs::read(repo.join("update-json/update-core.json")).unwrap(),
+            saved
+        );
     }
 
     #[test]
@@ -248,7 +280,7 @@ mod tests {
             "18446744073709551615.0.0",
         ] {
             fs::write(r.path().join("VERSION"), value).unwrap();
-            assert!(update_feed(r.path()).is_err());
+            assert!(update_feed(r.path(), None).is_err());
             assert!(!r.path().join("update-json").exists());
         }
     }

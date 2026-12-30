@@ -375,12 +375,14 @@
 
     <!-- Update -->
     <string name="update_available_title">Update available</string>
-    <string name="update_available_subtitle">Version %1$s is available</string>
+    <string name="update_available_apk">VPN Hide %1$s</string>
+    <string name="update_available_core">VPN Hide Core %1$s</string>
+    <string name="update_available_pair">VPN Hide %1$s and Core %2$s</string>
+    <string name="update_open_release">Open release</string>
     <string name="update_download">Download</string>
     <string name="update_notification_channel_name">Updates</string>
     <string name="update_notification_channel_description">VPN Hide release notifications</string>
     <string name="update_notification_title">Update available</string>
-    <string name="update_notification_body">Version %1$s is available. Tap to download.</string>
     <string name="background_update_prompt_title">Check for updates automatically?</string>
     <string name="background_update_prompt_body">VPN Hide can check GitHub once a day and notify you when a new version is available. Android may delay background checks to save battery.</string>
     <string name="background_update_prompt_enable">Enable</string>

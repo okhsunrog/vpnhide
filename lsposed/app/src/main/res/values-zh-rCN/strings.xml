@@ -365,12 +365,14 @@
 
     <!-- Update -->
     <string name="update_available_title">有可用更新</string>
-    <string name="update_available_subtitle">%1$s 版本可用</string>
+    <string name="update_available_apk">VPN Hide %1$s</string>
+    <string name="update_available_core">VPN Hide Core %1$s</string>
+    <string name="update_available_pair">VPN Hide %1$s 和 Core %2$s</string>
+    <string name="update_open_release">查看发布页</string>
     <string name="update_download">下载</string>
     <string name="update_notification_channel_name">更新</string>
     <string name="update_notification_channel_description">VPN Hide 发行通知</string>
     <string name="update_notification_title">有可用更新</string>
-    <string name="update_notification_body">%1$s 版本可用。点按下载。</string>
     <string name="background_update_prompt_title">自动检查更新？</string>
     <string name="background_update_prompt_body">VPN Hide 可以每天检查一次 GitHub，有新版本时通知你。为省电，Android 可能会推迟后台检查。</string>
     <string name="background_update_prompt_enable">开启</string>
