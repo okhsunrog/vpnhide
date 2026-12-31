@@ -26,8 +26,17 @@ a screen, a state read, Agent Bridge inspection or an export does not start a
 suite. A real VPN, external connectivity and the APK's split-tunnel membership
 are not prerequisites. Network facts in a debug capture have a different purpose.
 
-The existing monitor defers the first automatic measurement until Android
-reports `sys.boot_completed=1`. Manual requests during startup return Busy.
+[Core startup](../crates/core-daemon/src/main.rs) requests the first automatic
+run after successful boot policy delivery and then starts the monitor. When
+the Ports writer is enabled, [boot delivery](../crates/core-daemon/src/boot.rs)
+includes a second application 30 seconds after the first. This restores rules
+if `netd` rebuilt its chains. The RPC server can respond during that interval.
+The [cold-start measurements](archive/2026-12-31-java-hook-coverage.md#первый-запуск-после-загрузки-android)
+separate this wait from the time spent running checks.
+
+Automatic and explicit requests both require `sys.boot_completed=1`. An
+explicit request before Android is ready returns Busy. Once ready, a request
+can run before the second Ports pass if the other admission checks pass.
 [Android publishes DeviceIdleController](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/DeviceIdleController.java#2695)
 before connecting it to ActivityManager and BatteryStats. Waiting only for the
 Binder service can therefore leave an incomplete temporary exemption when
