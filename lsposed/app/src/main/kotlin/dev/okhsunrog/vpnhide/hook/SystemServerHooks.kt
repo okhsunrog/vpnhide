@@ -1456,7 +1456,21 @@ internal class SystemServerHooks {
     // Find the NetworkRequest on the NRI by type — field name varies, and some
     // versions hold a list of requests (take the first). Flattened to a field
     // sequence over the class hierarchy to keep nesting shallow.
-    private fun extractNetworkRequest(nri: Any): android.net.NetworkRequest? =
+    private fun extractNetworkRequest(nri: Any): android.net.NetworkRequest? {
+        // Mainline can declare fields whose types are absent on the host Android version.
+        val callbackRequest = runCatching {
+            XposedHelpers.callMethod(nri, "getNetworkRequestForCallback") as? android.net.NetworkRequest
+        }.getOrNull()
+        if (callbackRequest != null) return callbackRequest
+
+        return try {
+            extractNetworkRequestFromFields(nri)
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
+    private fun extractNetworkRequestFromFields(nri: Any): android.net.NetworkRequest? =
         generateSequence(nri.javaClass as Class<*>?) { it.superclass }
             .takeWhile { it != Any::class.java }
             .flatMap { it.declaredFields.asSequence() }
