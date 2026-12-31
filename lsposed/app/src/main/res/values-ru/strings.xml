@@ -97,6 +97,7 @@
     <string name="dashboard_see_checks">Подробнее в результатах проверок</string>
     <string name="dashboard_incomplete">Не всё проверено</string>
     <string name="dashboard_updating">Обновляем данные о компонентах…</string>
+    <string name="dashboard_awaiting_first_check">Ждём первый результат проверки от Core</string>
     <string name="dashboard_see_setup">Проверьте состояние компонентов ниже</string>
     <string name="dashboard_ports_problem">Проверьте применение правил портов</string>
     <string name="dashboard_checks">Проверки</string>

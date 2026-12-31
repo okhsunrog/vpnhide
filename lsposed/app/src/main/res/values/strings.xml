@@ -145,6 +145,7 @@
     <string name="dashboard_see_checks">Open Checks for details</string>
     <string name="dashboard_incomplete">Some checks are inconclusive</string>
     <string name="dashboard_updating">Updating component status…</string>
+    <string name="dashboard_awaiting_first_check">Waiting for the first check result from Core</string>
     <string name="dashboard_see_setup">Check the component status below</string>
     <string name="dashboard_ports_problem">Port rules need attention</string>
     <string name="dashboard_checks">Checks</string>

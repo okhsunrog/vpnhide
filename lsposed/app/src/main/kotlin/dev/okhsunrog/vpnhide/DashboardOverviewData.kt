@@ -1,6 +1,7 @@
 package dev.okhsunrog.vpnhide
 
 import androidx.annotation.StringRes
+import dev.okhsunrog.vpnhide.diagnostics.AutonomousAvailability
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
@@ -16,6 +17,7 @@ internal enum class DashboardHeadline(
     Leaked(R.string.dashboard_leak, R.string.dashboard_see_checks),
     Incomplete(R.string.dashboard_incomplete, R.string.dashboard_see_checks),
     Running(R.string.dashboard_hero_checking_title, R.string.autonomous_running),
+    AwaitingFirstCheck(R.string.dashboard_protection_not_verified, R.string.dashboard_awaiting_first_check),
     Unavailable(R.string.dashboard_hero_could_not_check_title, R.string.dashboard_see_checks),
     Refreshing(R.string.dashboard_hero_checking_title, R.string.dashboard_updating),
     NeedsSetup(R.string.dashboard_hero_attention_title, R.string.dashboard_see_setup),
@@ -32,35 +34,28 @@ internal fun dashboardHeadline(
     native: Setup?,
     noTargets: Boolean,
     setupIssue: Boolean,
+    availability: AutonomousAvailability,
 ): DashboardHeadline =
     when {
         measurement?.verdict == CoreDiagnosticVerdict.LEAKED -> DashboardHeadline.Leaked
-
         core.health == CoreHealth.Connecting -> DashboardHeadline.Refreshing
-
         core.health != CoreHealth.Ready -> DashboardHeadline.NeedsSetup
-
         java == null -> DashboardHeadline.Refreshing
-
         java is LsposedState.NeedsReboot -> DashboardHeadline.Reboot
-
         java !is LsposedState.Active || !native.readyForDashboard() -> DashboardHeadline.NeedsSetup
-
-        core.ports == CorePortsHealth.Failed ||
-            (core.portsTargets != null && core.portsTargets > 0 && core.ports != CorePortsHealth.Applied) -> DashboardHeadline.Ports
-
+        core.showPorts && core.ports != CorePortsHealth.Applied -> DashboardHeadline.Ports
         setupIssue -> DashboardHeadline.NeedsSetup
-
+        availability == AutonomousAvailability.NoRun -> DashboardHeadline.AwaitingFirstCheck
         measurement?.phase == CoreAssessmentPhase.RUNNING -> DashboardHeadline.Running
-
         measurement?.phase != CoreAssessmentPhase.FINISHED || measurement.cleanupConfirmed == false -> DashboardHeadline.Unavailable
-
         measurement.verdict != CoreDiagnosticVerdict.PROVEN -> DashboardHeadline.Incomplete
-
         noTargets -> DashboardHeadline.Ready
-
         else -> DashboardHeadline.Hidden
     }
+
+// A failed removal is still actionable after the last target goes away.
+internal val CoreDashboardData.showPorts: Boolean
+    get() = ports == CorePortsHealth.Failed || (portsTargets ?: 0) > 0
 
 // A partial hook mask alone is structural detail. A failed feature and
 // observed leaks are surfaced independently, as specified by RFC 0008.

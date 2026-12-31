@@ -63,6 +63,10 @@ does not imply that a VPN address appeared in the list.
 ## Dashboard
 
 The summary uses the current assessment and matching component information.
+While a connected Core has yet to publish its first run (`NoRun`), a ready
+setup shows a neutral waiting message. The progress indicator starts when a
+run is active. Setup errors and required restarts take priority. Interrupted
+checks and stale results still carry no confirmation.
 Its Checks row counts verified results out of applicable checks. Open it for
 the existing details and explicit Retry. For ready components the Java and Core
 tiles show the framework and Native verdicts respectively. Both use the same

@@ -60,6 +60,7 @@ internal fun DashboardOverview(
             current?.setup,
             noTargets = state?.messages?.any { it.reason == DashboardIssue.NoTargets.toReason() } == true,
             setupIssue = pending || state?.messages?.any { it.severity == DashboardMessageSeverity.ERROR } == true,
+            availability = snapshot.availability,
         )
     val heartbeat = snapshot.run?.zygisk?.takeIf { snapshot.current }
     val javaStatus =
@@ -171,7 +172,7 @@ internal fun DashboardOverview(
                                 )
                             }
                         }
-                        if (core.ports == CorePortsHealth.Failed || (core.portsTargets ?: 0) > 0) {
+                        if (core.showPorts) {
                             Text(
                                 stringResource(
                                     R.string.dashboard_core_ports,
@@ -199,10 +200,11 @@ private fun OverviewHeading(
 ) {
     val ok = headline == DashboardHeadline.Hidden || headline == DashboardHeadline.Ready
     val busy = headline == DashboardHeadline.Running || headline == DashboardHeadline.Refreshing
+    val neutral = busy || headline == DashboardHeadline.AwaitingFirstCheck
     val (icon, tint, background) =
         when {
             ok -> Triple(Icons.Default.VerifiedUser, successText(), StatusColors.successContainer())
-            busy -> Triple(Icons.Default.Info, StatusColors.neutralHeader(), StatusColors.neutralContainer())
+            neutral -> Triple(Icons.Default.Info, StatusColors.neutralHeader(), StatusColors.neutralContainer())
             headline == DashboardHeadline.Leaked -> Triple(Icons.Default.Warning, StatusColors.errorHeader(), StatusColors.errorContainer())
             else -> Triple(Icons.Default.Warning, StatusColors.warningHeader(), StatusColors.warningContainer())
         }

@@ -138,6 +138,7 @@
     <string name="dashboard_see_checks">点按“检查”查看详情</string>
     <string name="dashboard_incomplete">部分检查尚无结论</string>
     <string name="dashboard_updating">正在更新组件状态…</string>
+    <string name="dashboard_awaiting_first_check">正在等待 Core 返回首次检查结果</string>
     <string name="dashboard_see_setup">请查看下方组件状态</string>
     <string name="dashboard_ports_problem">请检查端口规则的应用状态</string>
     <string name="dashboard_checks">检查</string>

@@ -1,5 +1,6 @@
 package dev.okhsunrog.vpnhide
 
+import dev.okhsunrog.vpnhide.diagnostics.AutonomousAvailability
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
@@ -56,7 +57,16 @@ class DashboardOverviewDataTest {
         native: Setup? = Setup.SETUP_READY,
         empty: Boolean = false,
         issue: Boolean = false,
-    ) = dashboardHeadline(run, core, java, native, empty, issue)
+        availability: AutonomousAvailability = AutonomousAvailability.Published,
+    ) = dashboardHeadline(run, core, java, native, empty, issue, availability)
+
+    @Test fun `waiting for the first publication after a reboot is not a failed check`() {
+        val first = AutonomousAvailability.NoRun
+        assertEquals(DashboardHeadline.AwaitingFirstCheck, status(run = null, availability = first))
+        assertEquals(DashboardHeadline.NeedsSetup, status(run = null, availability = first, issue = true))
+        assertEquals(DashboardHeadline.Reboot, status(run = null, availability = first, java = LsposedState.NeedsReboot(null)))
+        assertEquals(DashboardHeadline.Unavailable, status(run = null, availability = AutonomousAvailability.IncompletePublication))
+    }
 
     @Test fun `only joined active layers with a current complete run can present success`() {
         assertEquals(DashboardHeadline.Hidden, status())
