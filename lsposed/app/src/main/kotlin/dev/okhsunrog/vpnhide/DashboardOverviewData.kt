@@ -3,8 +3,11 @@ package dev.okhsunrog.vpnhide
 import androidx.annotation.StringRes
 import dev.okhsunrog.vpnhide.diagnostics.AutonomousAvailability
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
+import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup
+import uniffi.vpnhide_core_ffi.CoreRequiredCheck
 import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
 
@@ -25,26 +28,39 @@ internal enum class DashboardHeadline(
     Ports(R.string.dashboard_hero_attention_title, R.string.dashboard_ports_problem),
 }
 
+/** The current kernel can still expose paths until the requested hooks load.
+ * Preserve the measurements in details. Any unrelated leak keeps priority. */
+internal fun CoreNativeFilesystemSetup.showPathReboot(measurement: CoreDiagnosticAssessment?): Boolean {
+    val enabling = this == CoreNativeFilesystemSetup.PENDING_ENABLE
+    if (!enabling && this != CoreNativeFilesystemSetup.PENDING_DISABLE) return false
+    if (measurement?.verdict != CoreDiagnosticVerdict.LEAKED) return true
+    if (!enabling) return false
+    val leaks = measurement.checks.filter { it.outcome == CoreCheckOutcome.Leaked }
+    return leaks.isNotEmpty() &&
+        leaks.all { it.check == CoreRequiredCheck.SYS_INTERFACES || it.check == CoreRequiredCheck.FILESYSTEM }
+}
+
 /** Do not promote a successful scoped test to overall readiness on its own.
  * The caller passes only current evidence and joined Java metadata. */
-internal fun dashboardHeadline(
+internal fun CoreDashboardData.dashboardHeadline(
     measurement: CoreDiagnosticAssessment?,
-    core: CoreDashboardData,
     java: LsposedState?,
     native: Setup?,
     noTargets: Boolean,
     setupIssue: Boolean,
     availability: AutonomousAvailability,
+    pathReboot: Boolean,
 ): DashboardHeadline =
     when {
-        measurement?.verdict == CoreDiagnosticVerdict.LEAKED -> DashboardHeadline.Leaked
-        core.health == CoreHealth.Connecting -> DashboardHeadline.Refreshing
-        core.health != CoreHealth.Ready -> DashboardHeadline.NeedsSetup
+        measurement?.verdict == CoreDiagnosticVerdict.LEAKED && !pathReboot -> DashboardHeadline.Leaked
+        health == CoreHealth.Connecting -> DashboardHeadline.Refreshing
+        health != CoreHealth.Ready -> DashboardHeadline.NeedsSetup
         java == null -> DashboardHeadline.Refreshing
         java is LsposedState.NeedsReboot -> DashboardHeadline.Reboot
         java !is LsposedState.Active || !native.readyForDashboard() -> DashboardHeadline.NeedsSetup
-        core.showPorts && core.ports != CorePortsHealth.Applied -> DashboardHeadline.Ports
+        portsNeedAttention -> DashboardHeadline.Ports
         setupIssue -> DashboardHeadline.NeedsSetup
+        pathReboot -> DashboardHeadline.Reboot
         availability == AutonomousAvailability.NoRun -> DashboardHeadline.AwaitingFirstCheck
         measurement?.phase == CoreAssessmentPhase.RUNNING -> DashboardHeadline.Running
         measurement?.phase != CoreAssessmentPhase.FINISHED || measurement.cleanupConfirmed == false -> DashboardHeadline.Unavailable
@@ -56,6 +72,9 @@ internal fun dashboardHeadline(
 // A failed removal is still actionable after the last target goes away.
 internal val CoreDashboardData.showPorts: Boolean
     get() = ports == CorePortsHealth.Failed || (portsTargets ?: 0) > 0
+
+private val CoreDashboardData.portsNeedAttention: Boolean
+    get() = showPorts && ports != CorePortsHealth.Applied
 
 // A partial hook mask alone is structural detail. A failed feature and
 // observed leaks are surfaced independently, as specified by RFC 0008.

@@ -30,7 +30,6 @@ import uniffi.vpnhide_core_ffi.CoreBackendPreference
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
-import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup
 
 private enum class OverviewLayer { Java, Core }
 
@@ -49,18 +48,16 @@ internal fun DashboardOverview(
     val choice = update.state?.backendChoice?.takeIf { update.current }
     val measurement = snapshot.assessment?.takeIf { snapshot.current }
     val java = state?.lsposed
-    val pending =
-        current?.filesystem == CoreNativeFilesystemSetup.PENDING_ENABLE ||
-            current?.filesystem == CoreNativeFilesystemSetup.PENDING_DISABLE
+    val pathReboot = current?.filesystem?.showPathReboot(measurement) == true
     val headline =
-        dashboardHeadline(
+        core.dashboardHeadline(
             measurement,
-            core,
             java,
             current?.setup,
             noTargets = state?.messages?.any { it.reason == DashboardIssue.NoTargets.toReason() } == true,
-            setupIssue = pending || state?.messages?.any { it.severity == DashboardMessageSeverity.ERROR } == true,
+            setupIssue = state?.messages?.any { it.severity == DashboardMessageSeverity.ERROR } == true,
             availability = snapshot.availability,
+            pathReboot = pathReboot,
         )
     val heartbeat = snapshot.run?.zygisk?.takeIf { snapshot.current }
     val javaStatus =
@@ -98,7 +95,7 @@ internal fun DashboardOverview(
                 LayerDisplay(coreHealthResource(core.health))
             }
 
-            choice?.stage == CoreBackendChoiceStage.PENDING_RESTART -> {
+            pathReboot || choice?.stage == CoreBackendChoiceStage.PENDING_RESTART -> {
                 LayerDisplay(R.string.backend_choice_pending)
             }
 
@@ -119,7 +116,7 @@ internal fun DashboardOverview(
     EnhancedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OverviewHeading(headline, measurement)
-            ChecksRow(measurement, onOpenDiagnostics)
+            ChecksRow(measurement, pathReboot, onOpenDiagnostics)
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LayerTile(
                     R.string.dashboard_java,
@@ -231,6 +228,7 @@ private fun OverviewHeading(
 @Composable
 private fun ChecksRow(
     measurement: CoreDiagnosticAssessment?,
+    pathReboot: Boolean,
     onClick: () -> Unit,
 ) {
     val tally = measurement?.tally()
@@ -242,6 +240,7 @@ private fun ChecksRow(
         }
     val color =
         when {
+            pathReboot -> StatusColors.warningHeader()
             measurement?.verdict == CoreDiagnosticVerdict.LEAKED -> StatusColors.errorHeader()
             measurement?.phase != CoreAssessmentPhase.FINISHED -> MaterialTheme.colorScheme.onSurfaceVariant
             measurement.verdict == CoreDiagnosticVerdict.PROVEN -> successText()

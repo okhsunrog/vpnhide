@@ -72,6 +72,12 @@ implementation inside Core and app selection in Hiding. A passing test with
 no user targets shows readiness for setup. Keep the UI provisional until the
 maintainer reviews the release design.
 
+**31 December 2026 · Pending path hooks.** Use the existing reboot warning
+on the Dashboard while kmod or KPM waits to enable path hiding, including
+when the only measured leaks are the optional sysfs and filesystem checks.
+Keep the original outcomes in the self-test. A different leak, an installation
+failure or a leak after activation cannot be explained by that pending change.
+
 **Direct policy, 29 December 2026.** The maintainer approved merging
 the [1.3.1 layer verdicts](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/LayerStatus.kt)
 with current Core measurements and a process-specific Zygisk heartbeat.

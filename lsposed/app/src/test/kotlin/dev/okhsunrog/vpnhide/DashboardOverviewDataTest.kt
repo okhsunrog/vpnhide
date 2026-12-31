@@ -4,8 +4,12 @@ import dev.okhsunrog.vpnhide.diagnostics.AutonomousAvailability
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
+import uniffi.vpnhide_core_ffi.CoreCheckAssessment
+import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreRequiredCheck
+import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup as Paths
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
 import uniffi.vpnhide_core_ffi.CoreZygiskHookStatus as Hooks
 
@@ -58,7 +62,34 @@ class DashboardOverviewDataTest {
         empty: Boolean = false,
         issue: Boolean = false,
         availability: AutonomousAvailability = AutonomousAvailability.Published,
-    ) = dashboardHeadline(run, core, java, native, empty, issue, availability)
+        paths: Paths = Paths.DISABLED,
+    ) = core.dashboardHeadline(run, java, native, empty, issue, availability, paths.showPathReboot(run))
+
+    private fun leaking(vararg checks: CoreRequiredCheck) =
+        complete.copy(
+            verdict = CoreDiagnosticVerdict.LEAKED,
+            checks = checks.map { CoreCheckAssessment(it, CoreCheckOutcome.Leaked, false, emptyList()) },
+        )
+
+    @Test fun `path changes need a reboot until the kernel applies the setting`() {
+        val run = leaking(CoreRequiredCheck.SYS_INTERFACES, CoreRequiredCheck.FILESYSTEM)
+        assertEquals(DashboardHeadline.Reboot, status(run, native = Setup.PARTIAL_HOOKS, paths = Paths.PENDING_ENABLE))
+        assertEquals(DashboardHeadline.Reboot, status(leaking(CoreRequiredCheck.FILESYSTEM), paths = Paths.PENDING_ENABLE))
+        assertEquals(DashboardHeadline.Reboot, status(paths = Paths.PENDING_DISABLE))
+        assertEquals(DashboardHeadline.Reboot, status(run = null, paths = Paths.PENDING_ENABLE))
+        assertEquals(DashboardHeadline.Leaked, status(run, paths = Paths.ENABLED))
+        assertEquals(DashboardHeadline.Leaked, status(run, paths = Paths.SETUP_ERROR))
+        assertEquals(DashboardHeadline.Leaked, status(run, paths = Paths.PENDING_DISABLE))
+    }
+
+    @Test fun `pending path activation cannot explain unrelated or unattributed leaks`() {
+        for (check in listOf(CoreRequiredCheck.IOCTL_FLAGS, CoreRequiredCheck.FRAMEWORK_CALLBACKS, CoreRequiredCheck.PORTS)) {
+            val mixed = leaking(CoreRequiredCheck.SYS_INTERFACES, CoreRequiredCheck.FILESYSTEM, check)
+            assertEquals(DashboardHeadline.Leaked, status(mixed, paths = Paths.PENDING_ENABLE))
+            assertEquals(DashboardHeadline.Leaked, status(leaking(check), paths = Paths.PENDING_ENABLE))
+        }
+        assertEquals(DashboardHeadline.Leaked, status(leaking(), paths = Paths.PENDING_ENABLE))
+    }
 
     @Test fun `waiting for the first publication after a reboot is not a failed check`() {
         val first = AutonomousAvailability.NoRun

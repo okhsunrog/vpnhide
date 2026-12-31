@@ -74,6 +74,10 @@ row reduction as the overall verdict, restricted to their own checks. Ports
 contributes to the overall result only. Component setup, pending restart and
 delivery problems remain visible. A complete self-test on a subset does
 not override a missing layer, failed delivery or pending setup.
+When the kernel reports that path hiding is waiting for a reboot, the heading,
+Core tile and tally use warning colors. During activation this can explain
+leaks only in `SysInterfaces` and `Filesystem`. Any additional leak retains
+its normal priority. Details, reports and the actual counts stay unchanged.
 When no user target is selected, successful setup prompts the user to choose
 apps in Hiding. VPN Hide's diagnostic target is excluded.
 

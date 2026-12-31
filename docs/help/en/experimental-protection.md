@@ -23,7 +23,11 @@ reboot-gated.
   syscalls and path aliases can bypass it — and takes effect after you **restart
   the selected apps**.
 
-The Dashboard shows when the kernel needs a reboot. With Zygisk, the setting
+If the kernel needs a reboot, the Dashboard shows a yellow warning. Until
+you reboot, the two path checks may still detect the VPN. Other leaks
+still appear in red.
+
+With Zygisk, the setting
 shows what apps will use when they start. If an app was already open, stop it
 and open it again.
 
