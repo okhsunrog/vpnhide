@@ -199,7 +199,10 @@ teardown still affect the run. Earlier qualified leaks survive late failures.
 The network list result includes `getNetworkForType(TYPE_VPN)`. The worker
 must actually get the issued handle in Raw. Once the test source is present
 in Protected, even a different non-null handle is observable. Android refusing
-the call is different from replying with null. `getNetworkInfo(TYPE_VPN)`
+the call is different from replying with null. Duplicate handles in
+`getAllNetworks()` prevent confirmation of the list alone. Core preserves
+visible VPN handles, the by-type observation and all independent checks.
+`getNetworkInfo(TYPE_VPN)`
 reports the legacy connection state and remains a separate check.
 
 On Android 12 and later the capabilities control also requires a real

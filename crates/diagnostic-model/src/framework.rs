@@ -279,11 +279,10 @@ impl FrameworkObservation {
             && crate::framework_callbacks::observations_bounded(&self.callbacks)
             && crate::framework_pending::observations_bounded(&self.pending_intents)
             && crate::framework_packages::observations_bounded(&self.package_visibility)
-            && self.networks.value().is_none_or(|v| {
-                v.len() <= 256
-                    && v.iter().all(|&h| h != 0)
-                    && v.iter().collect::<std::collections::BTreeSet<_>>().len() == v.len()
-            })
+            && self
+                .networks
+                .value()
+                .is_none_or(|v| v.len() <= 256 && !v.contains(&0))
             && [&self.vpn_properties, &self.ordinary_properties]
                 .iter()
                 .all(|v| {
@@ -301,6 +300,16 @@ impl FrameworkObservation {
                     .is_none_or(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             })
     }
+
+    // getAllNetworks can repeat a handle in a valid worker message. Keep the
+    // original list for leak detection and scope the failed control to Networks.
+    fn has_duplicate_networks(&self) -> bool {
+        self.networks.value().is_some_and(|handles| {
+            let mut seen = std::collections::BTreeSet::new();
+            handles.iter().any(|handle| !seen.insert(handle))
+        })
+    }
+
     pub fn unavailable() -> Self {
         Self {
             networks: Sample::Error(ProbeError::Unsupported),
@@ -697,7 +706,13 @@ pub fn evaluate_framework(
     }
     for query in network_queries(raw, protected) {
         let scope = Scope::Check(query.check);
-        if let Some(phase) = [prepared, revoked].into_iter().find(|e| !(query.quiet)(e)) {
+        if query.check == V::Networks
+            && let Some(phase) = phases
+                .iter()
+                .find(|e| e.observation.has_duplicate_networks())
+        {
+            result.fail(scope, Some(phase.envelope.phase), F::InvalidEnvelope);
+        } else if let Some(phase) = [prepared, revoked].into_iter().find(|e| !(query.quiet)(e)) {
             let reason = if query.check == V::Networks
                 && phase.observation.network_for_type.value().is_none()
             {
@@ -1795,6 +1810,51 @@ mod tests {
                 .contains(&FrameworkControlFailure::ProductionPathNotObserved)
         );
     }
+    #[test]
+    fn duplicate_network_handles_only_invalidate_the_list_in_the_affected_phase() {
+        let valid = callback_phases();
+        let mut expected = evaluate_framework(&valid, true);
+        assert!(expected.proven.contains(&FrameworkCheck::Networks));
+        expected
+            .proven
+            .retain(|&check| check != FrameworkCheck::Networks);
+        for index in 0..4 {
+            let mut evidence = valid.clone();
+            let phase = evidence[index].envelope.phase;
+            let Sample::Value(handles) = &mut evidence[index].observation.networks else {
+                unreachable!()
+            };
+            handles.push(11);
+            let mut result = evaluate_framework(&evidence, true);
+            let failure = FrameworkFailure {
+                scope: FrameworkFailureScope::Check(FrameworkCheck::Networks),
+                phase: Some(phase),
+                reason: FrameworkControlFailure::InvalidEnvelope,
+            };
+            assert!(result.failures.contains(&failure), "{phase:?}");
+            result.failures.retain(|&f| f != failure);
+            assert_eq!(result, expected, "{phase:?}");
+        }
+    }
+
+    #[test]
+    fn duplicate_network_handles_preserve_list_by_type_and_unrelated_leaks() {
+        use FrameworkCheck::{Capabilities, Networks};
+        for (handles, by_type) in [(vec![101, 102, 101], None), (vec![11, 102, 11], Some(11))] {
+            let mut evidence = phases();
+            let protected = &mut evidence[2].observation;
+            protected.networks = Sample::Value(handles);
+            protected.network_for_type = Sample::Value(by_type);
+            protected.vpn_capabilities = Sample::Value(Some(caps(true)));
+            let result = evaluate_framework(&evidence, true);
+            assert_eq!(result.leaked, [Networks, Capabilities]);
+            assert_eq!(result.proven, [FrameworkCheck::LinkProperties]);
+            let interrupted = evaluate_framework(&evidence[..3], false);
+            assert!(interrupted.leaked.contains(&Networks));
+            assert!(interrupted.leaked.contains(&Capabilities));
+        }
+    }
+
     #[test]
     fn network_queries_require_only_their_own_controls_at_every_phase() {
         use FrameworkCheck::*;

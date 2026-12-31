@@ -550,7 +550,19 @@ mod tests {
             FrameworkWorkerPhase::Revoked,
             FrameworkWorkerPhase::Finished,
         ] {
-            let request = request(&run, phase);
+            let mut request = request(&run, phase);
+            if phase == FrameworkWorkerPhase::Revoked {
+                // The worker submits its Protected list while requesting Revoked.
+                use vpnhide_diagnostic_model::Sample;
+                for invalid in [vec![0, 152], (1..=257).collect()] {
+                    request.previous.as_mut().unwrap().networks = Sample::Value(invalid);
+                    assert_eq!(
+                        run.step_with(request.clone(), &store, |_| true),
+                        Err(DiagnosticError::Malformed)
+                    );
+                }
+                request.previous.as_mut().unwrap().networks = Sample::Value(vec![11, 152, 11]);
+            }
             let result = run.step_with(request.clone(), &store, |_| true).unwrap();
             assert_eq!(run.step_with(request, &store, |_| true).unwrap(), result);
             assert_eq!(run.envelope.expires_boot_ms, expiry);
