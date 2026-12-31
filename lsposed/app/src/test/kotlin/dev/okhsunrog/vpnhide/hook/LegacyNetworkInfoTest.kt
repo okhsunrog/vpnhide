@@ -28,6 +28,28 @@ class LegacyNetworkInfoTest {
         )
 
     @Test
+    fun `active VPN info follows the visible network while type queries stay disconnected`() {
+        for (state in listOf("CONNECTED", "DISCONNECTED")) {
+            val vpn = Info(17, state)
+            for (type in listOf(0, 1, 9)) {
+                val visible = Info(type, "CONNECTED")
+                assertSame(visible, activeNetworkInfo(vpn, Info::type, { false }) { visible })
+            }
+            assertNull(activeNetworkInfo(vpn, Info::type, { false }) { null })
+            assertNull(activeNetworkInfo(vpn, Info::type, { false }) { vpn })
+            assertEquals(Info(17, "DISCONNECTED"), normalize(vpn))
+        }
+    }
+
+    @Test
+    fun `active lookups do not invent a network or turn a blocked VPN into a connection`() {
+        for (original in listOf(null, Info(1, "CONNECTED"), Info(0, "BLOCKED"), Info(17, "BLOCKED"))) {
+            val result = activeNetworkInfo(original, Info::type, { it.state == "BLOCKED" }) { error("unexpected lookup") }
+            assertSame(original?.takeUnless { it.type == 17 }, result)
+        }
+    }
+
+    @Test
     fun `normalizing another VPN element cannot credit an unchanged tagged fixture`() {
         val tagged = Info(17, "CONNECTED")
         val other = Info(17, "CONNECTED")

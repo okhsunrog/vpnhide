@@ -565,7 +565,14 @@ internal class SystemServerHooks {
         if (!isTargetCallerOrUid(HookIds.Hook.LSPOSED_CONNECTIVITY_RESULT, explicitUid)) return
         try {
             val original = param.result
-            val sanitized = sanitizedValue(original)
+            val sanitized =
+                if (original is NetworkInfo && param.method.name in ACTIVE_INFO_METHODS) {
+                    activeNetworkInfo(original, NetworkInfo::getType, { it.detailedState == NetworkInfo.DetailedState.BLOCKED }) {
+                        visibleNetworkInfo(param.thisObject, explicitUid ?: effectiveCallerUid())
+                    }
+                } else {
+                    sanitizedValue(original)
+                }
             if (sanitized !== original) {
                 param.result = sanitized
                 LsposedStats.record(explicitUid ?: effectiveCallerUid(), HookIds.Hook.LSPOSED_CONNECTIVITY_RESULT)
@@ -574,6 +581,19 @@ internal class SystemServerHooks {
             HookLog.e("VpnHide: ConnectivityService result sanitize error: ${t.message}")
         }
     }
+
+    // Ask Android for the same handle getActiveNetwork() would expose. Keep
+    // Binder identity and UID filtering, including on ROMs with no usable cover.
+    private fun visibleNetworkInfo(
+        service: Any,
+        uid: Int,
+    ): NetworkInfo? =
+        runCatching {
+            val network = coverNetworkFor(service, uid) ?: return null
+            withConnectivitySanitizeBypassed {
+                XposedHelpers.callMethod(service, "getNetworkInfoForUid", network, uid, false) as? NetworkInfo
+            }
+        }.onFailure { HookLog.e("VpnHide: active NetworkInfo lookup failed: ${it.javaClass.simpleName}") }.getOrNull()
 
     // ==================================================================
     //  system_server hooks — per-UID Binder filtering
@@ -771,7 +791,8 @@ internal class SystemServerHooks {
 
     /**
      * Hook NetworkInfo.writeToParcel — disguise VPN NetworkInfo for target callers.
-     * Creates a copy with type changed from VPN to WIFI, writes the copy.
+     * The parcel fallback preserves the inactive VPN type. Active network
+     * lookups are resolved earlier, while the queried method is still known.
      */
     @Suppress("DEPRECATION")
     private fun hookNIWriteToParcel() {
@@ -1337,8 +1358,7 @@ internal class SystemServerHooks {
     ): Boolean {
         val requestedType = if (method in LEGACY_TYPE_INFO_METHODS) param.args.getOrNull(0) as? Int else null
         if (requestedType != ConnectivityManager.TYPE_VPN && method != "getAllNetworkInfo") return false
-        // Handle VPN type queries, including null and non-target replies,
-        // so none accidentally falls through to the generic VPN-to-WIFI conversion.
+        // Keep legacy type and enumeration replies independent of active lookups.
         if (!isTargetCallerOrUid(HookIds.Hook.LSPOSED_CONNECTIVITY_RESULT)) return true
         val uid = effectiveCallerUid()
         try {
@@ -1496,6 +1516,7 @@ internal class SystemServerHooks {
         // Result methods that take a legacy connectivity type as arg 0 and may be
         // queried with TYPE_VPN to probe for an active VPN (issue #85).
         private val LEGACY_TYPE_INFO_METHODS = setOf("getNetworkInfo", "getNetworkInfoForType")
+        private val ACTIVE_INFO_METHODS = setOf("getActiveNetworkInfo", "getActiveNetworkInfoForUid")
 
         // Result methods whose first argument is the queried Network — a VPN one
         // is answered null for a target (nullVpnHandleResult). getNetworkInfo(int)

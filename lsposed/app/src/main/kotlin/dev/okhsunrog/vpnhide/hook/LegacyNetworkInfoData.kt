@@ -1,5 +1,18 @@
 package dev.okhsunrog.vpnhide.hook
 
+/** An active-network lookup describes the network behind the visible handle.
+ * The disconnected VPN entry belongs only to legacy type and list queries. */
+internal inline fun <T> activeNetworkInfo(
+    original: T?,
+    typeOf: (T) -> Int,
+    blocked: (T) -> Boolean,
+    visibleInfo: () -> T?,
+): T? {
+    if (original == null || typeOf(original) != 17) return original
+    if (blocked(original)) return null
+    return visibleInfo()?.takeUnless { typeOf(it) == 17 }
+}
+
 /**
  * A legacy type query describes support/state, not the existence of a Network
  * handle. Keep absent/unchanged replies by identity, including OEM nulls.

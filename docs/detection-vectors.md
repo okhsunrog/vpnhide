@@ -338,6 +338,7 @@ summary:
 |---|---|---|
 | VPN transport flag | `NetworkCapabilities.hasTransport(TRANSPORT_VPN)` | strip `TRANSPORT_VPN`, add `NET_CAPABILITY_NOT_VPN`, clear `TransportInfo` |
 | Active network is VPN | `getActiveNetwork()` / `Network.writeToParcel` | swap the VPN `Network` handle for the cover network AOSP resolves behind the VPN for that uid (its declared underlying, else the uid's default) |
+| Legacy active network | `getActiveNetworkInfo()` / `getActiveNetworkInfoForUid()` | replace a VPN reply with Android's UID-filtered information for the same visible network. Preserve non-VPN and null replies. If blocked or no replacement is available, return null. |
 | Network enumeration | `getAllNetworks()` | drop VPN handles from the array |
 | Legacy VPN type state | `getNetworkInfo(TYPE_VPN)` / `getAllNetworkInfo()` | retain inactive VPN entries; replace active entries with the platform's absent-network state (`DISCONNECTED` or policy `BLOCKED`); preserve original `null` |
 | Legacy VPN handle | `getNetworkForType(TYPE_VPN)` | return `null` (no connected VPN handle) |
