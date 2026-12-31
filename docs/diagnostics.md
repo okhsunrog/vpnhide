@@ -1,6 +1,6 @@
 # Autonomous diagnostics
 
-**Implementation reference** for [diagnostic contract 16](../crates/diagnostic-model/src/run.rs).
+**Implementation reference** for [diagnostic contract 17](../crates/diagnostic-model/src/run.rs).
 The [Core publication](core-architecture.md#current-delivery-and-remaining-dependencies)
 supplies current Native and Ports states independently of retained commands.
 The [product decision](rfcs/0008-self-test-and-dashboard.md) also describes changes
@@ -167,10 +167,9 @@ See [kernel comparison](archive/2026-11-29-native-twin-qualification.md),
 
 ### Android network observations
 
-RPC54 retains the typed event fields, the result of the by-type network lookup
-and the presence of VPN transport information. Install the corresponding APK
-and Core together. Framework fixture version 7 requires the Java module to be
-reloaded at boot after changing the fixture source.
+RPC56 adds the legacy active-network reply to the existing worker observations.
+Install the corresponding APK and Core together. Reboot to load the Java
+module with framework fixture version 8.
 
 [The worker](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/FrameworkFixtureWorker.kt)
 queries Android directly. In Raw it must see a test VPN network
@@ -202,8 +201,15 @@ in Protected, even a different non-null handle is observable. Android refusing
 the call is different from replying with null. Duplicate handles in
 `getAllNetworks()` prevent confirmation of the list alone. Core preserves
 visible VPN handles, the by-type observation and all independent checks.
-`getNetworkInfo(TYPE_VPN)`
-reports the legacy connection state and remains a separate check.
+`getNetworkInfo(TYPE_VPN)` reports the legacy connection state and remains
+a separate check. An inactive VPN entry is normal for that query.
+
+[DefaultNetwork](../crates/diagnostic-model/src/framework_default.rs) compares
+`getActiveNetworkInfo()` with the modern handle and its capabilities. Both APIs
+see the same controlled VPN in Raw and should describe the ordinary test Wi-Fi
+in Protected. A VPN type in the protected active reply exposes the test VPN,
+even if marked disconnected. Other disagreements or missing evidence cannot
+confirm this row. The test needs no real Wi-Fi, VPN or extra callback window.
 
 On Android 12 and later the capabilities control also requires a real
 [VpnTransportInfo](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-12.0.0_r1/framework/src/android/net/VpnTransportInfo.java)

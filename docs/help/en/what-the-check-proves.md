@@ -25,6 +25,9 @@ See [Result meanings](check-result-meanings.md).
 The network list, capabilities and link properties have separate results.
 The list check also asks Android for a VPN network by type. The capabilities
 check looks for a VPN-specific object even when the flags look ordinary.
+The default network check compares the active network reported by the
+legacy and modern Android APIs. An inactive VPN in the list of supported
+network types is normal.
 The test checks the NOT_VPN flag and the routes on two test networks.
 For each of these networks it compares callback data with direct responses
 from Android. A mismatch means the answers disagree. The details distinguish

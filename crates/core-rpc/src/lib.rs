@@ -749,6 +749,7 @@ mod tests {
                     CapabilityFields, FrameworkObservation, FrameworkWorkerPhase, LinkFields,
                 },
                 framework_callbacks::{CallbackEvent, CallbackObservation, CallbackRegistration},
+                framework_legacy::LegacyNetworkInfo,
             };
             let caps = CapabilityFields {
                 vpn_transport: false,
@@ -768,6 +769,12 @@ mod tests {
             observation.ordinary_capabilities = Sample::Value(Some(caps));
             observation.ordinary_properties = Sample::Value(Some(links.clone()));
             observation.active_network.capabilities = Sample::Value(Some(caps));
+            observation.active_network.info = Sample::Value(Some(LegacyNetworkInfo {
+                network_type: 17,
+                state: "DISCONNECTED".into(),
+                detailed_state: "DISCONNECTED".into(),
+                fixture: false,
+            }));
             observation.callbacks.push(CallbackObservation {
                 registration: CallbackRegistration::Default,
                 events: vec![

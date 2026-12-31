@@ -19,12 +19,13 @@ internal enum class FixtureTransaction {
     LEGACY_TYPE,
     LEGACY_ENUM,
     ACTIVE_NETWORK,
+    ACTIVE_INFO,
     CALLBACK,
     PENDING_INTENT,
     OTHER,
 }
 
-internal const val FRAMEWORK_FIXTURE_PROTOCOL = 7
+internal const val FRAMEWORK_FIXTURE_PROTOCOL = 8
 
 internal data class FixtureWorker(
     val uid: Int,

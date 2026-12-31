@@ -73,6 +73,8 @@ internal class FrameworkFixtureHooks {
         }
         listOf(
             "getActiveNetwork",
+            "getActiveNetworkInfo",
+            "getNetworkInfoForUid",
             "getAllNetworks",
             "getNetworkForType",
             "getNetworkCapabilities",
@@ -221,6 +223,7 @@ internal class FrameworkFixtureHooks {
                 "getAllNetworks" to FixtureTransaction.NETWORKS,
                 "getNetworkForType" to FixtureTransaction.NETWORK_FOR_TYPE,
                 "getActiveNetwork" to FixtureTransaction.ACTIVE_NETWORK,
+                "getActiveNetworkInfo" to FixtureTransaction.ACTIVE_INFO,
                 "getNetworkInfo" to FixtureTransaction.LEGACY_TYPE,
                 "getAllNetworkInfo" to FixtureTransaction.LEGACY_ENUM,
                 "getNetworkCapabilities" to FixtureTransaction.CAPABILITIES,
@@ -251,6 +254,10 @@ internal class FrameworkFixtureHooks {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable() || param.thisObject !== receiver) return
                 val active = current() ?: return
+                if (name == "getActiveNetworkInfo" || name == "getNetworkInfoForUid") {
+                    injectActiveInfo(name, param, active)
+                    return
+                }
                 if (name == "getActiveNetwork") {
                     injectActiveNetwork(param, active)
                     return
@@ -300,6 +307,26 @@ internal class FrameworkFixtureHooks {
                 }
             }
         }
+
+    // Both API generations see the same detached pair. Only a lookup for the
+    // ordinary handle by this UID can supply the replacement's NetworkInfo.
+    private fun injectActiveInfo(
+        name: String,
+        param: XC_MethodHook.MethodHookParam,
+        active: State,
+    ) {
+        if (scope.get()?.transaction != FixtureTransaction.ACTIVE_INFO) return
+        val objects = active.objects
+        if (name == "getNetworkInfoForUid") {
+            if (param.args.firstOrNull() == objects.ordinary && param.args.getOrNull(1) == active.authority.worker.uid) {
+                param.result = objects.copyInfo(objects.ordinaryInfo)
+            }
+        } else if (param.args.isEmpty()) {
+            val vpn = active.authority.injectsVpn()
+            param.result = objects.copyInfo(if (vpn) objects.vpnInfo else objects.ordinaryInfo)
+            if (vpn) record("active_info_source", FixtureTransaction.ACTIVE_INFO)
+        }
+    }
 
     private fun injectActiveNetwork(
         param: XC_MethodHook.MethodHookParam,
@@ -579,6 +606,7 @@ internal class FrameworkFixtureHooks {
                     FixtureTransaction.NETWORK_FOR_TYPE,
                     FixtureTransaction.LEGACY_ENUM,
                     FixtureTransaction.ACTIVE_NETWORK,
+                    FixtureTransaction.ACTIVE_INFO,
                     FixtureTransaction.CALLBACK,
                     FixtureTransaction.PENDING_INTENT,
                     FixtureTransaction.OTHER,
@@ -612,7 +640,12 @@ internal class FrameworkFixtureHooks {
     private val scopeKey = "vpnhide.framework.fixture.previous.${System.identityHashCode(this)}"
     private val timedFixtureCalls = setOf(FixtureTransaction.LEGACY_TYPE, FixtureTransaction.LEGACY_ENUM, FixtureTransaction.ACTIVE_NETWORK)
     private val networkSourceTransactions =
-        setOf(FixtureTransaction.ACTIVE_NETWORK, FixtureTransaction.CALLBACK, FixtureTransaction.PENDING_INTENT)
+        setOf(
+            FixtureTransaction.ACTIVE_NETWORK,
+            FixtureTransaction.ACTIVE_INFO,
+            FixtureTransaction.CALLBACK,
+            FixtureTransaction.PENDING_INTENT,
+        )
 }
 
 private fun FixtureAuthority.injectsVpn(): Boolean = phase == FixturePhase.RAW || phase == FixturePhase.PROTECTED

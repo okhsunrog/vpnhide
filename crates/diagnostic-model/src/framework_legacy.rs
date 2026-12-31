@@ -12,7 +12,7 @@ pub struct LegacyNetworkInfo {
     pub fixture: bool,
 }
 impl LegacyNetworkInfo {
-    fn bounded(&self) -> bool {
+    pub(crate) fn bounded(&self) -> bool {
         self.state.len() <= 32
             && self.detailed_state.len() <= 32
             && self
@@ -21,7 +21,7 @@ impl LegacyNetworkInfo {
                 .chain(self.detailed_state.bytes())
                 .all(|b| b.is_ascii_uppercase() || b == b'_')
     }
-    fn positive(&self) -> bool {
+    pub(crate) fn positive(&self) -> bool {
         self.network_type == 17
             && self.fixture
             && self.state == "CONNECTED"

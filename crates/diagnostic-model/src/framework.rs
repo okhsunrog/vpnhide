@@ -9,7 +9,7 @@ use crate::{
     framework_pending::{PendingObservation, PendingSource},
 };
 use serde::{Deserialize, Serialize};
-pub const FRAMEWORK_PROTOCOL: u32 = 7;
+pub const FRAMEWORK_PROTOCOL: u32 = 8;
 pub const FRAMEWORK_LEASE_MS: u64 = 25_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -356,6 +356,7 @@ pub enum FrameworkControlFailure {
     MissingCapabilityControl,
     MissingTransportInfoControl,
     NetworkForTypeUnavailable,
+    ActiveNetworkMismatch,
     CallbackMismatch,
     ProbeUnavailable,
     CleanupUnconfirmed,
@@ -954,34 +955,108 @@ mod tests {
         phases
     }
 
-    #[test]
-    fn active_network_needs_an_independent_cover_and_preserves_observed_leaks() {
+    fn active_phases() -> Vec<FrameworkPhaseEvidence> {
         use crate::framework_legacy::LegacyCallWindow;
 
-        let make = || {
-            let mut evidence = legacy_phases();
-            for (index, phase) in evidence.iter_mut().enumerate() {
-                let active = matches!(index, 1 | 2);
-                let raw = index == 1;
-                phase.acknowledgement.active_network = ActiveNetworkSource {
-                    calls: 1,
-                    started_boot_ns: 3_100,
-                    original_handle: active.then_some(11),
-                    replaced: index == 2,
-                };
-                phase.observation.active_network = ActiveNetworkObservation {
-                    window: Some(LegacyCallWindow {
-                        started_boot_ns: 3_000,
-                        finished_boot_ns: 3_200,
-                    }),
-                    handle: Sample::Value(Some(if raw { 101 } else { 11 })),
-                    capabilities: Sample::Value(Some(caps(raw))),
-                };
+        let mut evidence = legacy_phases();
+        for (index, phase) in evidence.iter_mut().enumerate() {
+            let active = matches!(index, 1 | 2);
+            let raw = index == 1;
+            phase.acknowledgement.active_network = ActiveNetworkSource {
+                calls: 1,
+                started_boot_ns: 3_100,
+                original_handle: active.then_some(11),
+                replaced: index == 2,
+                info_source: active,
+            };
+            phase.observation.active_network = ActiveNetworkObservation {
+                window: Some(LegacyCallWindow {
+                    started_boot_ns: 3_000,
+                    finished_boot_ns: 3_200,
+                }),
+                handle: Sample::Value(Some(if raw { 101 } else { 11 })),
+                capabilities: Sample::Value(Some(caps(raw))),
+                info: Sample::Value(Some(crate::framework_legacy::LegacyNetworkInfo {
+                    network_type: if raw { 17 } else { 1 },
+                    state: "CONNECTED".into(),
+                    detailed_state: "CONNECTED".into(),
+                    fixture: raw,
+                })),
+            };
+        }
+        evidence
+    }
+
+    #[test]
+    fn active_info_must_describe_the_visible_network_even_if_vpn_type_is_disconnected() {
+        use super::FrameworkCheck::*;
+        for connected in [true, false] {
+            let mut evidence = active_phases();
+            // Both the raw VPN and the inactive VPN type entry contradict an
+            // active Wi-Fi handle. The by-type query itself remains correct.
+            evidence[2].observation.active_network.info = evidence[if connected { 1 } else { 2 }]
+                .observation
+                .legacy
+                .type_info
+                .clone();
+            let verdict = evaluate_framework(&evidence, true);
+            assert_eq!(verdict.leaked, [DefaultNetwork]);
+            assert!(!verdict.proven.contains(&DefaultNetwork));
+            for other in [LegacyTypeVpn, LegacyEnumeration, Capabilities, Networks] {
+                assert!(verdict.proven.contains(&other));
             }
-            evidence
+            evidence[2].observation.active_network.capabilities =
+                Sample::Error(ProbeError::Timeout);
+            assert_eq!(
+                evaluate_framework(&evidence[..3], false).leaked,
+                [DefaultNetwork]
+            );
+            evidence[2].acknowledgement.active_network.info_source = false;
+            assert!(evaluate_framework(&evidence, true).leaked.is_empty());
+        }
+    }
+
+    #[test]
+    fn active_info_controls_stay_local_and_cannot_erase_a_modern_handle_leak() {
+        use FrameworkCheck::DefaultNetwork;
+        let valid = active_phases();
+        let mut other = evaluate_framework(&valid, true).proven;
+        assert!(other.contains(&DefaultNetwork));
+        other.retain(|c| *c != DefaultNetwork);
+        for index in 0..4 {
+            for missing in [Sample::Value(None), Sample::Error(ProbeError::Timeout)] {
+                let mut evidence = valid.clone();
+                evidence[index].observation.active_network.info = missing;
+                let result = evaluate_framework(&evidence, true);
+                assert!(result.leaked.is_empty());
+                assert_eq!(result.proven, other);
+                evidence[2].observation.active_network.handle = Sample::Value(Some(101));
+                assert_eq!(evaluate_framework(&evidence, true).leaked, [DefaultNetwork]);
+            }
+            let mut evidence = valid.clone();
+            evidence[index].acknowledgement.active_network.info_source ^= true;
+            assert_eq!(evaluate_framework(&evidence, true).proven, other);
+        }
+
+        let mut mismatch = valid;
+        let Sample::Value(Some(info)) = &mut mismatch[2].observation.active_network.info else {
+            unreachable!()
         };
+        info.network_type = 0;
+        let result = evaluate_framework(&mismatch, true);
+        assert!(result.leaked.is_empty());
+        assert_eq!(result.proven, other);
+        assert!(result.failures.contains(&FrameworkFailure {
+            scope: FrameworkFailureScope::Check(DefaultNetwork),
+            phase: None,
+            reason: FrameworkControlFailure::ActiveNetworkMismatch,
+        }));
+    }
+
+    #[test]
+    fn active_network_needs_an_independent_cover_and_preserves_observed_leaks() {
         let check = FrameworkCheck::DefaultNetwork;
-        let evidence = make();
+        let evidence = active_phases();
         let passes = evaluate_framework(&evidence, true);
         assert!(passes.proven.contains(&check));
         assert!(
@@ -989,12 +1064,12 @@ mod tests {
                 .contains(&crate::RequiredCheck::FrameworkDefaultNetwork)
         );
         assert!(!evaluate_framework(&evidence, false).proven.contains(&check));
-        let mut real_vpn = make();
+        let mut real_vpn = active_phases();
         for phase in &mut real_vpn[1..=2] {
             phase.acknowledgement.active_network.original_handle = Some(104);
         }
         assert!(evaluate_framework(&real_vpn, true).proven.contains(&check));
-        let mut offline = make();
+        let mut offline = active_phases();
         for (index, phase) in offline.iter_mut().enumerate() {
             phase.acknowledgement.active_network.original_handle =
                 matches!(index, 1 | 2).then_some(102);
@@ -1005,7 +1080,7 @@ mod tests {
         assert!(evaluate_framework(&offline, true).proven.contains(&check));
         offline[2].observation.active_network.handle = Sample::Value(Some(11));
         assert!(!evaluate_framework(&offline, true).proven.contains(&check));
-        let mut missing_flag = make();
+        let mut missing_flag = active_phases();
         for (index, phase) in missing_flag.iter_mut().enumerate() {
             if index != 1 {
                 phase.observation.active_network.handle = Sample::Value(Some(102));
@@ -1024,7 +1099,7 @@ mod tests {
         assert!(!result.proven.contains(&check));
         assert!(result.proven.contains(&FrameworkCheck::Capabilities));
         for change in 0..10 {
-            let mut evidence = make();
+            let mut evidence = active_phases();
             match change {
                 0 => evidence[1].acknowledgement.active_network.original_handle = None,
                 1 => evidence[2].acknowledgement.active_network.replaced = false,
@@ -1044,7 +1119,7 @@ mod tests {
             assert!(!result.proven.contains(&check), "change={change}");
             assert!(result.proven.contains(&FrameworkCheck::Networks));
         }
-        let mut leaked = make();
+        let mut leaked = active_phases();
         leaked[2].acknowledgement.active_network.replaced = false;
         leaked[2].observation.active_network.handle =
             leaked[1].observation.active_network.handle.clone();

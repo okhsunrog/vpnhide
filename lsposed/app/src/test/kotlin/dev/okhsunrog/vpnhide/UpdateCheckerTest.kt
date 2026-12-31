@@ -13,6 +13,9 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 
+// Exercise the installed client against an independently constructed release announcement.
+internal const val TEST_FEED_RPC = 56
+
 class CoreRecoveryTest {
     @Test
     fun `only a public Core release offers a direct ZIP and RPC mismatch offers both files`() {
@@ -93,7 +96,7 @@ class ComponentUpdateTest {
     fun `a candidate finds stable once and no candidate enters the feed`() {
         val rc = "2.0.0-rc.1"
         val stable = "2.0.0"
-        val raw = """{"release":"2.0.0","apk":"2.0.0","core":"2.0.0","rpc":55}"""
+        val raw = """{"release":"2.0.0","apk":"2.0.0","core":"2.0.0","rpc":$TEST_FEED_RPC}"""
         assertNull(parsePublishedRelease(raw.replace(stable, rc).toByteArray()))
         requireNotNull(parsePublishedRelease(raw.toByteArray())).use { feed ->
             val both = requireNotNull(feed.notification(rc, rc, null))
@@ -109,7 +112,7 @@ class ComponentUpdateTest {
 
     @Test
     fun `a pending reboot defers only Core until the manager promotes or cancels the installation`() {
-        val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":55}"""
+        val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":$TEST_FEED_RPC}"""
         requireNotNull(parsePublishedRelease(raw.toByteArray())).use { feed ->
             val module = ModuleState.Installed(version = "2.0.2", active = true)
             val staged = module.copy(pendingReboot = true)
@@ -125,7 +128,7 @@ class ComponentUpdateTest {
 
     @Test
     fun `a failed feed is distinct from a successful check without an offer`() {
-        val data = """{"release":"2.0.1","apk":"2.0.1","core":"2.0.0","rpc":55}""".toByteArray()
+        val data = """{"release":"2.0.1","apk":"2.0.1","core":"2.0.0","rpc":$TEST_FEED_RPC}""".toByteArray()
         val ok = TestFeed(200, data)
         val feed =
             fetchRelease {
@@ -143,7 +146,7 @@ class ComponentUpdateTest {
 
     @Test
     fun `one cached announcement follows both update orders across the bindings`() {
-        val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":55}"""
+        val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":$TEST_FEED_RPC}"""
         requireNotNull(parsePublishedRelease(raw.toByteArray())).use { feed ->
             val initial = requireNotNull(feed.offer("2.0.0", "2.0.0"))
             val notified = initial.notificationKey
@@ -171,7 +174,7 @@ class ComponentUpdateTest {
     fun `invalid announcements are not successful checks`() {
         assertNull(parsePublishedRelease(byteArrayOf()))
         assertNull(parsePublishedRelease("""{"tag_name":"v2.0.2","assets":[]}""".toByteArray()))
-        assertNull(parsePublishedRelease("""{"release":"../url","apk":"2.0.1","core":"2.0.2","rpc":55}""".toByteArray()))
+        assertNull(parsePublishedRelease("""{"release":"../url","apk":"2.0.1","core":"2.0.2","rpc":$TEST_FEED_RPC}""".toByteArray()))
     }
 
     @Test

@@ -123,12 +123,14 @@ internal class FrameworkFixtureChannel {
             )
         }
 
-    private fun encodeActiveNetwork(evidence: FixtureActiveNetworkEvidence) =
+    private fun encodeActiveNetwork(snapshot: FixtureEvidenceSnapshot) =
         buildJsonObject {
+            val evidence = snapshot.activeNetwork
             put("calls", evidence.calls)
             put("started_boot_ns", evidence.startedNs)
             put("original_handle", evidence.originalHandle)
             put("replaced", evidence.replaced)
+            put("info_source", "active_info_source" in snapshot.flags)
         }
 
     private fun encodeCallbacks(evidence: FixtureEvidenceSnapshot) =
@@ -213,7 +215,7 @@ internal class FrameworkFixtureChannel {
                 },
             )
             put("legacy", encodeLegacy(evidence))
-            put("active_network", encodeActiveNetwork(evidence.activeNetwork))
+            put("active_network", encodeActiveNetwork(evidence))
             put("callbacks", encodeCallbacks(evidence))
             put("pending_intents", encodePendingIntents(evidence))
             put("package_visibility", encodePackageVisibility(evidence))

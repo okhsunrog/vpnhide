@@ -26,7 +26,8 @@ Keep reading journal schemas 1–23. Reopen state work for concrete failures.
 The [direct Zygisk policy experiment](docs/rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment)
 keeps the one-module layout. RPC54 removes per-process loader receipts and
 their diagnostic fingerprint fields. RPC55 adds the explicit removal request.
-Install the RPC55 APK and Core together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
+RPC56 adds the legacy active-network observation. Install its APK and Core
+together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
 Earlier experimental pairs with the same RPC number could still be incompatible. Follow the
 [development policy](docs/development.md#rpc-during-local-development)
 before separate distribution.
@@ -154,7 +155,7 @@ Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collec
 - [x] Compared the 1.3.1 Java hook groups and autonomous self-test. The eight hook groups remain. The [network checks](docs/diagnostics.md#android-network-observations) now isolate three synchronous outcomes and cover NOT_VPN, LinkProperties routes and matching callbacks within the existing rows.
 - [x] Include the by-type handle ([144](https://github.com/okhsunrog/vpnhide/pull/144)) and `VpnTransportInfo` in the existing network list and capability checks. A missing control from the app is distinct from registration in system_server.
 - [x] [Pixel RPC53 comparison](docs/archive/2026-12-28-android-network-self-test.md) with and without routed VPN, and offline. The separate legacy active-network probe saw 31 matches and 27 missing pairs. The host model catches the contradiction in [368](https://github.com/okhsunrog/vpnhide/issues/368).
-- [ ] Reproduce the legacy active-network discrepancy on an affected setup before deciding how to cover it in Core. The autonomous default-network test and callback comparison do not read `getActiveNetworkInfo`.
+- [x] Compare `getActiveNetworkInfo()` and the modern active network in [DefaultNetwork](docs/diagnostics.md#android-network-observations). Reproduced the contradiction in [368](https://github.com/okhsunrog/vpnhide/issues/368) with a controlled VPN response on Pixel 7 Pro. The reporting device's original response remains unknown.
 - [x] [Self-test settings](docs/diagnostics.md#read-models-and-captures) now track VPN Hide's own role and the optional interface path checks. Ordinary edits to other apps and logging preserve measurements when delivery succeeds.
 - [ ] Retain last complete results, expose specific admission failures and check fixture address conflicts. Test Android restriction, controls missing, real leaks, late timeout and ordinary user edits on every consumer.
 

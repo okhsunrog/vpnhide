@@ -648,6 +648,7 @@
     <string name="autonomous_reason_transport_info">Android did not return VpnTransportInfo for the test VPN</string>
     <string name="autonomous_reason_network_for_type">Could not verify the test network lookup via getNetworkForType(TYPE_VPN)</string>
     <string name="autonomous_reason_callback_mismatch">The callback and direct query disagree for the same network</string>
+    <string name="autonomous_reason_active_network_mismatch">Android APIs disagree about the active network</string>
     <string name="autonomous_reason_probe_unavailable">Test response unavailable</string>
     <string name="autonomous_reason_hook_not_observed">Filter activation was not observed</string>
     <string name="autonomous_reason_timeout">Time limit exceeded</string>

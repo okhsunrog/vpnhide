@@ -618,6 +618,7 @@
     <string name="autonomous_reason_transport_info">Android 未返回测试 VPN 的 VpnTransportInfo</string>
     <string name="autonomous_reason_network_for_type">无法验证通过 getNetworkForType(TYPE_VPN) 查询测试网络的结果</string>
     <string name="autonomous_reason_callback_mismatch">同一网络的回调与直接查询结果不一致</string>
+    <string name="autonomous_reason_active_network_mismatch">Android 接口返回的当前网络信息不一致</string>
     <string name="autonomous_reason_probe_unavailable">未获得测试响应</string>
     <string name="autonomous_reason_hook_not_observed">未观测到过滤器生效</string>
     <string name="autonomous_reason_timeout">超过执行时限</string>

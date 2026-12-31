@@ -119,7 +119,7 @@ private fun observeFramework(
         ordinaryProperties.linkSample(task),
         ordinaryCapabilities.hashSample(),
         ordinaryProperties.hashSample(),
-        observeActiveNetwork(manager),
+        observeActiveNetwork(manager, task),
         legacy.typeWindow,
         legacy.enumerationWindow,
         legacy.type,
@@ -174,15 +174,21 @@ private fun Result<Network?>.handleSample(): CoreOptionalHandleSample =
         { CoreOptionalHandleSample.Error(CoreProbeError.Unsupported) },
     )
 
-private fun observeActiveNetwork(manager: ConnectivityManager): CoreActiveNetworkObservation {
+@Suppress("DEPRECATION")
+private fun observeActiveNetwork(
+    manager: ConnectivityManager,
+    task: CoreFrameworkTask,
+): CoreActiveNetworkObservation {
     val start = SystemClock.elapsedRealtimeNanos()
     val active = runCatching { manager.activeNetwork }
     val finish = SystemClock.elapsedRealtimeNanos()
     val capabilities = active.mapCatching { manager.getNetworkCapabilities(requireNotNull(it)) }
+    val info = runCatching { manager.activeNetworkInfo?.legacyObservation(task.vpnMarker) }
     return CoreActiveNetworkObservation(
         CoreLegacyCallWindow(start.toULong(), finish.toULong()),
         active.handleSample(),
         capabilities.capabilitySample(),
+        info.infoSample(),
     )
 }
 
@@ -210,13 +216,16 @@ private fun observeLegacyFramework(
     return LegacyFrameworkSamples(
         CoreLegacyCallWindow(legacyTypeStarted.toULong(), legacyTypeFinished.toULong()),
         CoreLegacyCallWindow(legacyEnumerationStarted.toULong(), legacyEnumerationFinished.toULong()),
-        legacyType.fold({ CoreLegacyInfoSample.Value(it) }, { CoreLegacyInfoSample.Error(CoreProbeError.Unsupported) }),
+        legacyType.infoSample(),
         legacyInfos.fold({ CoreLegacyInfosSample.Value(it) }, { CoreLegacyInfosSample.Error(CoreProbeError.Unsupported) }),
         legacyOrdinary.fold({
             CoreLegacyOrdinarySample.Value(CoreLegacyOrdinary(it.count.toUInt(), it.sha256, it.fixturePresent))
         }, { CoreLegacyOrdinarySample.Error(CoreProbeError.Unsupported) }),
     )
 }
+
+private fun Result<CoreLegacyNetworkInfo?>.infoSample() =
+    fold({ CoreLegacyInfoSample.Value(it) }, { CoreLegacyInfoSample.Error(CoreProbeError.Unsupported) })
 
 private fun Parcelable.frameworkHash(): String {
     val parcel = Parcel.obtain()

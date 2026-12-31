@@ -309,6 +309,7 @@ pub struct CoreActiveNetworkObservation {
     pub window: Option<CoreLegacyCallWindow>,
     pub handle: CoreOptionalHandleSample,
     pub capabilities: CoreCapabilitySample,
+    pub info: CoreLegacyInfoSample,
 }
 impl From<CoreFrameworkObservation> for model::FrameworkObservation {
     fn from(v: CoreFrameworkObservation) -> Self {
@@ -328,6 +329,7 @@ impl From<CoreFrameworkObservation> for model::FrameworkObservation {
                 window: v.active_network.window.map(Into::into),
                 handle: v.active_network.handle.into(),
                 capabilities: v.active_network.capabilities.into(),
+                info: v.active_network.info.into(),
             },
             legacy: vpnhide_diagnostic_model::framework_legacy::LegacyObservation {
                 type_window: v.legacy_type_window.map(Into::into),
@@ -383,6 +385,7 @@ simple_enum!(
     MissingCapabilityControl,
     MissingTransportInfoControl,
     NetworkForTypeUnavailable,
+    ActiveNetworkMismatch,
     CallbackMismatch,
     ProbeUnavailable,
     CleanupUnconfirmed
@@ -523,6 +526,7 @@ mod tests {
             active_network: CoreActiveNetworkObservation {
                 window: None,
                 handle: CoreOptionalHandleSample::Value { value: None },
+                info: CoreLegacyInfoSample::Value { value: None },
                 capabilities: CoreCapabilitySample::Error {
                     error: CoreProbeError::Unsupported,
                 },
@@ -567,6 +571,7 @@ mod tests {
             },
         };
         let mapped: model::FrameworkObservation = value.into();
+        assert_eq!(mapped.active_network.info, Sample::Value(None));
         assert_eq!(mapped.network_for_type, Sample::Value(Some(42)));
         assert!(
             mapped

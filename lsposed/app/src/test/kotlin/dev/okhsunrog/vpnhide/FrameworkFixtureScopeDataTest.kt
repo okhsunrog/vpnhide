@@ -104,8 +104,8 @@ class FrameworkFixtureScopeDataTest {
             golden.replace("10123", "\"10123\""),
             golden.replace("\"prepared\"", "\"raw\""),
             golden.replace("1610612737", "2147483648"),
-            golden.replace("\"version\": 7", "\"extra\": true, \"version\": 7"),
-            golden.replace("\"version\": 7", "\"version\": 6"),
+            golden.replace("\"version\": 8", "\"extra\": true, \"version\": 8"),
+            golden.replace("\"version\": 8", "\"version\": 7"),
             golden.replace("\"vpn_transport_info\": true", "\"vpn_transport_info\": \"true\""),
             golden.replace("com.android.settings", "com/android/settings"),
         )) {

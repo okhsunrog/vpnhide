@@ -1,5 +1,6 @@
 package dev.okhsunrog.vpnhide.maintenance
 
+import dev.okhsunrog.vpnhide.TEST_FEED_RPC
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -52,7 +53,7 @@ class CoreDownloadTest {
     @Test
     fun `first install can resolve a newer Core even if the dashboard never loaded`() {
         val paired = CoreSource.Paired(ZIP)
-        val raw = """{"release":"2.0.4","apk":"2.0.1","core":"2.0.4","rpc":55}""".toByteArray()
+        val raw = """{"release":"2.0.4","apk":"2.0.1","core":"2.0.4","rpc":$TEST_FEED_RPC}""".toByteArray()
         val selected = paired.forInstall("2.0.1", null) { parsePublishedRelease(raw) }
         assertTrue(selected is CoreSource.Update)
         assertEquals("2.0.4", (selected as CoreSource.Update).version)

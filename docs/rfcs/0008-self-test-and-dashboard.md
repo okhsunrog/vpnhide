@@ -100,8 +100,14 @@ The by-type network handle and the class of transport information are also
 observable independently of transport flags. Include them in the existing
 network list and capabilities checks. Compare the [1.3.1 handle check](https://github.com/okhsunrog/vpnhide/pull/144)
 and the [earliest transport check](https://github.com/okhsunrog/vpnhide/commit/7658092c).
-Missing test data cannot count as hidden. The comparison between legacy
-active network information and the modern handle remains a separate question.
+Missing test data cannot count as hidden.
+
+**Active network consistency, 31 December 2026.** Include
+`getActiveNetworkInfo()` in the existing default-network check using the same
+controlled pair. Preserve the inactive VPN type entry for
+[type queries and enumeration](https://github.com/okhsunrog/vpnhide/pull/337).
+An active reply identifying a VPN contradicts the visible Wi-Fi even when
+that VPN entry is disconnected. Keep other mismatches distinct from exposure.
 
 ## Triggers and controls
 
