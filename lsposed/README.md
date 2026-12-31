@@ -8,8 +8,9 @@ The APK also serves as the **target management UI** for the entire vpnhide proje
 It edits the canonical config at `/data/system/vpnhide_config.json` through the
 **VPN Hide Core** module (`vpnhide-core.zip`, required): the app connects to
 core's socket (`core-ffi`, UniFFI) and core writes the file and delivers it to the
-native backend and Ports. The app runs no `su` and no root shell; all root reads
-are core's typed diagnostic probes. LSPosed itself reads the same JSON directly
+native backend and Ports. Runtime reads use Core's typed diagnostic probes.
+[Installing Core](../docs/core-maintenance.md#installation-from-the-apk) defaults
+to confirmation in the root manager. Only the optional direct method uses `su`. LSPosed itself reads the same JSON directly
 from `system_server`.
 
 Zero presence in the target app's process -- only "System Framework" is needed in the LSPosed scope.
@@ -105,7 +106,7 @@ for Studio/debugger work. That variant can be much larger and may make the first
 launch after updating the Xposed module slow enough to hit Android's process
 start timeout.
 
-The build cross-compiles the app-native crates under `crates/` for `aarch64-linux-android` and `armeabi-v7a` via cargo-ndk, bundling the core-ffi client `libvpnhide_core_ffi.so` into the APK's `jniLibs/`. The app runs no root process; core does the root work. This is driven by the `buildAppNative` Gradle `Exec` task in `app/build.gradle.kts` (wired into `preBuild`) — no manual `cargo` invocation needed, and the core-ffi Kotlin bindings are generated at build time from the crate. See [../docs/development.md](../docs/development.md#prerequisites) for the full prereq list.
+The build cross-compiles the app-native crates under `crates/` for `aarch64-linux-android` and `armeabi-v7a` via cargo-ndk, bundling the core-ffi client `libvpnhide_core_ffi.so` into the APK's `jniLibs/`. This is driven by the `buildAppNative` Gradle `Exec` task in `app/build.gradle.kts` (wired into `preBuild`) — no manual `cargo` invocation needed, and the core-ffi Kotlin bindings are generated at build time from the crate. See [../docs/development.md](../docs/development.md#prerequisites) for the full prereq list.
 
 ## License
 

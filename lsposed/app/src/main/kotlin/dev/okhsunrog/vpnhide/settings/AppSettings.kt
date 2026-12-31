@@ -1,6 +1,8 @@
 package dev.okhsunrog.vpnhide.settings
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /** Corner treatment applied across the design system's shapes. */
 enum class CornerStyle {
@@ -16,6 +18,15 @@ enum class ThemeMode {
     System,
     Light,
     Dark,
+}
+
+@Serializable
+enum class CoreInstallMethod {
+    @SerialName("root_manager")
+    ROOT_MANAGER,
+
+    @SerialName("direct_root")
+    DIRECT_ROOT,
 }
 
 /**
@@ -45,8 +56,10 @@ data class AppSettings(
     val fullProtectionRoleLabels: Boolean = true,
     /** Whether the user has explicitly accepted or declined daily background update checks. */
     val backgroundUpdateChecksConfigured: Boolean = false,
-    /** Check GitHub Releases in the background and notify when a newer APK is available. */
+    /** Check both component versions in the background. */
     val backgroundUpdateChecksEnabled: Boolean = false,
+    /** UI preference only. Selecting a method never requests root or starts an install. */
+    val coreInstallMethod: CoreInstallMethod = CoreInstallMethod.ROOT_MANAGER,
     /** Expose UI-equivalent state/control through the debug host bridge for agent-driven development. */
     val agentControlEnabled: Boolean = false,
     /** Whether the user has opened Settings at least once (gates the gear hint). */

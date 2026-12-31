@@ -16,8 +16,8 @@ When both are needed, open the release and install both files. Optional
 background checks only send notifications. They never install an update.
 
 - Install the newer APK over the old one.
-- For a Core update, install the **full Core ZIP** through your root manager's
-  Modules screen, then reboot to activate the staged replacement.
+- For a Core update, use **Update Core** or install the full ZIP in your
+  root manager. Reboot after installation succeeds.
 - Follow the Dashboard's compatibility and running-version information.
 
 A compatible client/UI APK update does not itself require reinstalling Core.
@@ -47,10 +47,10 @@ The APK and Core can have different version numbers. If they connect, that
 difference alone requires no action. Tap Core on the Dashboard to see the
 running version. The installed version can differ while an update is pending.
 
-If the app cannot connect because the protocols differ, open the latest
-release and install the APK and full Core ZIP together. If you are testing a
-development build, use the ZIP supplied with that APK. The public release
-may use a different protocol.
+If the protocols differ, update the component indicated by the app. If you
+already installed Core, restart your phone first. For development builds,
+use the ZIP supplied with the APK. The public release may use a different
+protocol.
 
 A change to Core's RPC or journal version alone does not require rebuilding
 a kernel with Built-in.
@@ -75,14 +75,21 @@ does not replace that integration.
 
 ## Updating through the app
 
-With a current compatible Core connection and an authenticated target embedded
-in the APK, the Dashboard offers **Choose Core update ZIP**. Select the matching
-full Core ZIP. Core checks the signature, exact package and staged result before
-reporting that a restart is needed. You decide when to reboot; the app never
-reboots the phone automatically. A prepared update is not yet the running Core.
-If confirmation is lost, check the same update's status instead of starting
-another installation. Unconfigured developer builds do not offer this action.
+For a Core-only update, tap **Update Core** on the Dashboard. VPN Hide
+downloads and checks the package. By default, you confirm in the manager
+without giving VPN Hide root access. Restart after a successful installation.
 
-Without Core or with incompatible APK/Core RPC versions, use the root manager's
-Modules screen as described above; the app has no su installer. The unified
-missing-Core bootstrap/handoff is still being implemented.
+Change the method above the button or in **Settings → Updates → Core
+installation method**. The app remembers your choice. **Directly with root**
+requires a root grant for VPN Hide in your manager. Tap **Update Core with
+root** to start installation. If access is denied, grant it and try again or
+choose **Via root manager**. You can revoke the grant in your manager.
+
+If you cancel, you can start again later. If the result is unclear, check
+the Modules screen before repeating the installation. Keep VPN Hide installed
+and avoid force-stopping it while the manager reads the ZIP.
+
+If the manager is hidden or unsupported, tap **Download ZIP**. Open the
+downloaded file in the manager. The release tag can be newer than the app
+version when only Core changed. If verification fails, discard the rejected
+file and download a fresh matching pair from the official release.

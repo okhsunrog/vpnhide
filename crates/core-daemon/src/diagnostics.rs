@@ -1,6 +1,6 @@
 //! `collect_diagnostics`: the fixed set of root probes the app may ask for.
 //!
-//! The app runs no root process. Every root read it needs is a [`DiagnosticProbe`]; each maps
+//! Each privileged diagnostic read starts with a [`DiagnosticProbe`] and maps
 //! to a `vpnhide-core probe …|observe …` child (Rust, see `device_probes`), a fixed `logcat -d`
 //! invocation, or a parent-owned kernel/KPM observation. KPM credentials remain in the
 //! daemon; isolated snapshot children consume typed nonsecret telemetry over stdin.

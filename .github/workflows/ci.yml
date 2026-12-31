@@ -1137,7 +1137,7 @@ jobs:
           mkdir -p lsposed/app/src/main/assets/maintenance
           cp .artifacts/core/vpnhide-core.descriptor.json lsposed/app/src/main/assets/maintenance/core-target.json
           echo "VPNHIDE_BUILD_SEQUENCE=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))" >> "$GITHUB_ENV"
-      - name: No root process in the app
+      - name: Only the direct Core installer may invoke root in the app
         run: sh lsposed/tests/check_no_root_exec.sh
 
       - name: ktlint

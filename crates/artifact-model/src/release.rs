@@ -134,6 +134,12 @@ pub(crate) fn asset_url(tag: &str, asset: &str) -> String {
     format!("{RELEASES}/download/v{tag}/{asset}")
 }
 
+/// Component-only upgrades require a new signed descriptor. On first
+/// installation the descriptor comes from the signed APK itself.
+pub fn upgrade_descriptor_url(tag: &str) -> Option<String> {
+    (number(tag)? >= [2, 0, 0]).then(|| asset_url(tag, DESCRIPTOR))
+}
+
 /// Repair without a socket must still work without contacting the feed.
 /// Development builds and legacy releases have no known public Core pair.
 pub fn recovery_url(apk: &str, needs_pair: bool) -> Option<String> {

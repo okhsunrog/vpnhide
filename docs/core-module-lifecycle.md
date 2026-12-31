@@ -71,11 +71,14 @@ update the live `module.prop` while staging; pin executable/catalog identities a
 verify staged bytes independently. Interrupted/unknown effects keep durable holds.
 Do not remove old modules before the verified replacement is ready.
 
-The existing-Core replacement command now uses the durable writer, bounded
+The APK can [hand a verified ZIP to the manager](core-maintenance.md#installation-from-the-apk)
+without a Core connection. For an older incompatible Core, offer that repair.
+For a newer incompatible Core, point to the matching APK. Neither method
+automatically reboots the device.
+
+The earlier Core replacement command uses the durable writer, bounded
 manager dispatch, staged readback, guarded legacy retirement and post-boot
-running-image verification. PendingRestart confirms only the prepared package;
-there is no automatic reboot. Missing-Core/incompatible-RPC bootstrap/manager
-handoff remains incomplete. See [maintenance](core-maintenance.md).
+running-image verification. PendingRestart confirms only the prepared package.
 Compatible client/UI-only APK changes need not imply a Core reinstall; actual
 Java hook, runtime and contract changes have separate lifecycle requirements.
 A UI-only APK change requires no device reboot. Updating hooks already loaded

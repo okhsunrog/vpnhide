@@ -16,13 +16,14 @@ flowchart TD
     Core --> Test[Self-test coordinator]
     Test --> Android[Android diagnostics process]
     Test --> Child[Core collector for kernel backends]
-    Manager[Root manager] --> Supervisor[Core supervisor]
+    UI -->|verified ZIP via confirmation or direct install| Manager[Root manager]
+    Manager --> Supervisor[Core supervisor]
     Supervisor --> Core
 ```
 
 | Owner | Owns | Entry points |
 |---|---|---|
-| APK | UI preferences, drafts, Android APIs, notifications, user interaction and network update checks | [Kotlin guide](../lsposed/AGENTS.md), [client](../crates/core-client/src/lib.rs) |
+| APK | UI preferences, drafts, Android APIs, notifications, update checks and user-initiated Core downloads | [Kotlin guide](../lsposed/AGENTS.md), [client](../crates/core-client/src/lib.rs), [installation](core-maintenance.md#installation-from-the-apk) |
 | Core worker | Privileged decisions, durable settings, selected Native family, delivery, Ports, recovery, diagnostics and reports | [startup](../crates/core-daemon/src/main.rs), [boot](../crates/core-daemon/src/boot.rs), [writer](../crates/core-daemon/src/command_engine.rs) |
 | Supervisor | Worker lifetime, bounded restart, narrowly supported same-boot replacement | [service](../crates/core-daemon/src/service.rs), [lifecycle](core-module-lifecycle.md) |
 | Root manager | Module installation, staging and promotion on reboot | [maintenance](core-maintenance.md) |

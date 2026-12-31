@@ -91,7 +91,12 @@ internal sealed interface CoreDiagnostics {
         val dmesgCleared: Boolean,
     ) : CoreDiagnostics
 
-    /** Core is not reachable, speaks another protocol, or the request was refused. */
+    data class Incompatible(
+        val core: UInt,
+        val app: UInt,
+    ) : CoreDiagnostics
+
+    /** Core is not reachable or the request was refused. */
     data class Failed(
         val status: String,
         val detail: String,
@@ -101,7 +106,7 @@ internal sealed interface CoreDiagnostics {
     fun results(count: Int): List<CoreProbeResult> =
         when (this) {
             is Collected -> results
-            is Failed -> List(count) { CoreProbeResult.Unavailable }
+            is Incompatible, is Failed -> List(count) { CoreProbeResult.Unavailable }
         }
 }
 
@@ -147,9 +152,8 @@ private class FfiCoreRootTransport(
 }
 
 /**
- * The app's only route to root: core runs the probes and effects. The APK runs no `su` and
- * no root process. Attach once with the app context; until then every call fails as
- * unreachable.
+ * Core runs all runtime probes and effects. Attach once with the app context.
+ * Until then every call fails as unreachable.
  */
 internal object CoreRoot {
     @Volatile private var transport: CoreRootTransport? = null
@@ -178,7 +182,7 @@ internal object CoreRoot {
             } catch (e: CoreException.PermissionDenied) {
                 return CoreDiagnostics.Failed("permission_denied", e.message.orEmpty())
             } catch (e: CoreException.ProtocolSkew) {
-                return CoreDiagnostics.Failed("protocol_skew", e.message.orEmpty())
+                return CoreDiagnostics.Incompatible(e.coreProtocol, e.appProtocol)
             } catch (e: Throwable) {
                 return CoreDiagnostics.Failed("unreachable", e.message.orEmpty())
             }

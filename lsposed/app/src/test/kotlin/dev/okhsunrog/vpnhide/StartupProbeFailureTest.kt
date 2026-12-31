@@ -24,11 +24,14 @@ internal class StartupProbeFailureTest {
     }
 
     @Test
-    fun `a protocol skew is the version-mismatch gate, not a missing core`() {
-        val detail = "protocol skew: core=5, app=6 — update the lagging component"
+    fun `an older APK must never offer to overwrite the newer worker`() {
         assertEquals(
-            SelfTargetFailureKind.CoreVersionMismatch to "protocol_skew: $detail",
-            startupProbeFailure(CoreDiagnostics.Failed("protocol_skew", detail)),
+            SelfTargetFailureKind.CoreVersionMismatch to "protocol_skew: core=6, app=5",
+            startupProbeFailure(CoreDiagnostics.Incompatible(6u, 5u)),
+        )
+        assertEquals(
+            SelfTargetFailureKind.OlderCore to "protocol_skew: core=5, app=6",
+            startupProbeFailure(CoreDiagnostics.Incompatible(5u, 6u)),
         )
     }
 

@@ -121,16 +121,20 @@ impl VerifiedDescriptor {
             Ok(())
         }
     }
+    pub fn require_compatible(&self, rpc: u32, journal: u32) -> Result<(), TrustError> {
+        let d = &self.0;
+        if d.rpc != rpc || !(d.journal_min..=d.journal_max).contains(&journal) {
+            return Err(TrustError::Compatibility);
+        }
+        Ok(())
+    }
     pub fn admit(&self, target: &Target, floor: &AcceptedFloor) -> Result<(), TrustError> {
         floor.validate()?;
         let d = &self.0;
         if d.source_commit != target.source_commit || d.package_sha256 != target.package_sha256 {
             return Err(TrustError::WrongTarget);
         }
-        if d.rpc != target.rpc || !(d.journal_min..=d.journal_max).contains(&target.current_journal)
-        {
-            return Err(TrustError::Compatibility);
-        }
+        self.require_compatible(target.rpc, target.current_journal)?;
         // Equal sequence is idempotent only for the exact previously accepted
         // package. A rerun cannot silently replace bytes at the same generation.
         floor.require_successor(&AcceptedFloor {

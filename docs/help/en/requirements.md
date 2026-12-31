@@ -1,7 +1,8 @@
 # Requirements and compatibility
 
-VPN Hide requires **root** for its core module (the app itself needs no root grant). Enable the layers needed for the ways your target app
-detects VPNs; Java + Native is the usual starting point, not an all-or-nothing requirement.
+**Root** is required for VPN Hide Core. With the default installation method,
+the app needs no root grant. Only direct installation requires one.
+Most users start with Java and Native. You can enable individual layers.
 
 | Component | Requires |
 |---|---|

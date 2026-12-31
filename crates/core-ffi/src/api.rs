@@ -192,10 +192,6 @@ pub enum CoreCommand {
         base_revision: u64,
         request: crate::CoreBackendChoiceRequest,
     },
-    StageCoreReplacement {
-        base_revision: u64,
-        request: crate::CoreReplacementRequest,
-    },
     RecoverActivation {
         base_revision: u64,
     },
@@ -255,15 +251,6 @@ impl From<CoreCommand> for rpc::CoreCommand {
                 base_revision,
                 request,
             } => Self::StageBackendChoice {
-                base: rpc::BaseRef {
-                    revision: base_revision,
-                },
-                request: request.into(),
-            },
-            CoreCommand::StageCoreReplacement {
-                base_revision,
-                request,
-            } => Self::StageCoreReplacement {
                 base: rpc::BaseRef {
                     revision: base_revision,
                 },

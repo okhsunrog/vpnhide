@@ -1,13 +1,18 @@
 #!/bin/sh
-# The 2.0 app runs no root process: core-daemon is the only one, and the app reaches it
-# over the typed core-ffi client (collect_diagnostics / root_effect / config edits). Fail
-# if app source spawns `su` or any other process.
+# Privileged reads and settings go through Core. Only an explicit direct install
+# may invoke the fixed manager command. Allow one exact call, not a whole file.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$ROOT/lsposed/app/src/main"
+installer="$SRC/kotlin/dev/okhsunrog/vpnhide/maintenance/RootCoreInstaller.kt"
+allowed='                ProcessBuilder("su", "-c", installCommand(manager, archive.file))'
+if [ "$(grep -Fxc "$allowed" "$installer")" != 1 ]; then
+  echo "Expected exactly one verified Core installer entry point" >&2
+  exit 1
+fi
 fail=0
 check() {
-  if grep -rnE --include='*.kt' --include='*.java' -e "$1" "$SRC"; then
+  if grep -rHE --include='*.kt' --include='*.java' -e "$1" "$SRC" | grep -Fvx "$installer:$allowed"; then
     echo "app source must not $2" >&2
     fail=1
   fi
@@ -21,4 +26,4 @@ check 'suExec' 'keep a su helper'
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
-echo "OK app runs no root process"
+echo "OK only the direct Core installer can launch a process"

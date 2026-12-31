@@ -11,6 +11,21 @@ import org.junit.Test
 
 class AppearanceResetTest {
     @Test
+    fun `only an explicit local selection enables direct root installation`() {
+        val prefs = mutablePreferencesOf()
+        val key = stringPreferencesKey("core_install_method")
+        assertEquals(CoreInstallMethod.ROOT_MANAGER, AppSettings().coreInstallMethod)
+        assertEquals(CoreInstallMethod.ROOT_MANAGER, SettingsRepository.installMethod(prefs))
+        prefs[key] = "unknown"
+        assertEquals(CoreInstallMethod.ROOT_MANAGER, SettingsRepository.installMethod(prefs))
+        prefs[key] = "DIRECT_ROOT"
+        SettingsRepository.resetAppearance(prefs)
+        assertEquals(CoreInstallMethod.DIRECT_ROOT, SettingsRepository.installMethod(prefs))
+        prefs[key] = "ROOT_MANAGER"
+        assertEquals(CoreInstallMethod.ROOT_MANAGER, SettingsRepository.installMethod(prefs))
+    }
+
+    @Test
     fun `reset clears only appearance and interaction without changing consent or tools`() {
         val prefs =
             mutablePreferencesOf(

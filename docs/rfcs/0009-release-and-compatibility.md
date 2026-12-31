@@ -76,10 +76,24 @@ offer a standalone Core downgrade or an incompatible ZIP to the running APK.
 The existing numeric tag and public pair remain discoverable by 1.x clients.
 The feed contains no device data and authorizes no installation.
 
-Compare first installation through a manager's confirmation screen with
-explicit root access for the APK in an isolated experiment. Product choice
-and retirement of the earlier managed updater remain open. No automatic
-installation on a periodic check.
+**31 December 2026 · Core installation.** Keep both
+[installation methods](../core-maintenance.md#installation-from-the-apk)
+for initial setup, repair and compatible Core updates. Use one primary action.
+Default to confirmation in the root manager without granting VPN Hide root.
+Offer direct installation through the selected manager's CLI as an explicit
+opt-in. Show the choice alongside the action and in Settings → Updates.
+Remember it in the APK. Never probe root on startup, choose a method based
+on the presence of a grant, or switch methods automatically. Choosing a
+method does not start installation. Ask which manager to use if ambiguous.
+
+Both methods require the same authenticated download. No local ZIP picker.
+If the manager cannot be reached, offer a manual download for installation in
+the manager. Never offer an unverified workaround for a rejected package.
+Opening the manager or completing a CLI call cannot confirm a running Core.
+Check module state on return and the running build on reconnection.
+Remove new submissions from the old APK updater. Retain the existing wire
+contract and recovery for previously admitted work. Review further retirement
+separately. Revisit the two choices after field feedback. No new usage tracking.
 
 The APK owns optional network checks for both components and displays Android
 notifications. Reuse WorkManager, permission handling, settings and deduplication.
@@ -93,11 +107,10 @@ APK installation and the root manager's full ZIP installation as needed. Keep
 the previous working setup until the replacement is safely prepared. Updating
 both need not be physically atomic. A user must be able to interrupt, reconnect
 and complete either order without relying on a compatible RPC to repair that RPC.
-The current managed Zygisk updater restriction is a release risk.
+Keep restrictions of the earlier managed updater confined to that path.
 
-Further automatic Core installation, single-APK bootstrap, cross-RPC live
-replacement and a new background update engine are not 2.0 prerequisites.
-Existing managed updater code needs a separate keep/retire decision. Core is
+Bundling Core inside the APK, cross-RPC live replacement and a new background
+update engine are not 2.0 prerequisites. Core is
 the source for operational health. Whether and how it signals the APK about
 persistent problems is open. Do not turn temporary recovery into a stream of
 notifications.

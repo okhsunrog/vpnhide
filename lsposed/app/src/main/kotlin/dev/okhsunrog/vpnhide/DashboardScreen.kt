@@ -35,7 +35,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.okhsunrog.vpnhide.maintenance.CoreInstallButton
 import dev.okhsunrog.vpnhide.maintenance.CoreMaintenanceCard
+import dev.okhsunrog.vpnhide.maintenance.CoreSource
+import dev.okhsunrog.vpnhide.maintenance.coreSource
 import dev.okhsunrog.vpnhide.migration.LegacyImportPrompt
 import dev.okhsunrog.vpnhide.settings.LocalSettingsInteractor
 import dev.okhsunrog.vpnhide.settings.LocalSettingsState
@@ -474,7 +477,12 @@ private fun SectionHeader(
 internal fun CoreDownloadButton(
     url: String,
     needsPair: Boolean,
+    canInstall: Boolean = !needsPair,
 ) {
+    if (canInstall && !needsPair) {
+        CoreInstallButton(CoreSource.Paired(url))
+        return
+    }
     val uriHandler = LocalUriHandler.current
     EnhancedOutlinedButton(onClick = { runCatching { uriHandler.openUri(url) } }) {
         Text(
@@ -527,6 +535,7 @@ private fun DashboardLoadErrorCard(
 @Composable
 private fun UpdateAvailableCard(info: AvailableUpdate) {
     val context = LocalContext.current
+    val source = info.coreSource()
     EnhancedCard(
         modifier = Modifier.fillMaxWidth(),
         color = StatusColors.infoContainer(),
@@ -549,14 +558,19 @@ private fun UpdateAvailableCard(info: AvailableUpdate) {
                 )
             }
             Spacer(Modifier.width(12.dp))
-            EnhancedButton(
-                onClick = {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(info.url)),
-                    )
-                },
-            ) {
-                Text(stringResource(if (info.target == UpdateTarget.BOTH) R.string.update_open_release else R.string.update_download))
+            if (source == null) {
+                EnhancedButton(
+                    onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.url))) }
+                    },
+                ) {
+                    Text(stringResource(if (info.target == UpdateTarget.BOTH) R.string.update_open_release else R.string.update_download))
+                }
+            }
+        }
+        if (source != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                CoreInstallButton(source)
             }
         }
     }

@@ -12,8 +12,12 @@
 ## 步骤
 
 1. **安装应用**，使用配套发布中的 APK。
-2. 在 root 管理器的模块页面**安装 `vpnhide-core.zip`**，保持 Core 启用。APK 与 Core 通信，
-   自身不请求 root。
+2. 点按**安装 Core**。如果需要选择，请指定正在使用的 Root 管理器。在管理器中确认安装，
+   并保持 Core 启用。默认方式无需向 VPN Hide 授予 Root 权限。
+   如需直接安装，请点按按钮上方的安装方式，选择**使用 Root 权限直接安装**，
+   在管理器中向 VPN Hide 授予 Root 权限，然后点按**使用 Root 安装 Core**。
+   也可以从发布页面下载完整的
+   `vpnhide-core.zip`，然后在管理器的模块页面手动安装。
 3. **由 Core 自动选择 Native。**通用 ZIP 已包含 payload。见[后端选择](choosing-native.md)
    和[KPM 要求](kpm-install.md)。
 4. 在 LSPosed / Vector 中**启用 Java 层**，将 **System Framework** 加入 VPN Hide 作用域。

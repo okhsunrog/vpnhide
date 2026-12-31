@@ -23,10 +23,12 @@ import androidx.work.WorkerParameters
 import dev.okhsunrog.vpnhide.core.CorePaths
 import dev.okhsunrog.vpnhide.settings.AppSettings
 import dev.okhsunrog.vpnhide.settings.SettingsRepository
+import dev.okhsunrog.vpnhide.startup.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import uniffi.vpnhide_core_ffi.AvailableUpdate
+import uniffi.vpnhide_core_ffi.UpdateTarget
 import uniffi.vpnhide_core_ffi.readRunningCoreBuild
 import java.util.concurrent.TimeUnit
 
@@ -127,8 +129,11 @@ private fun showUpdateNotification(
     val localized = ContextCompat.getContextForLanguage(context)
     ensureUpdateNotificationChannel(localized)
     val intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse(info.url))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (info.target == UpdateTarget.CORE) {
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse(info.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
     val pendingIntent =
         PendingIntent.getActivity(
             context,

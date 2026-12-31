@@ -22,8 +22,8 @@ import kotlinx.coroutines.flow.map
  * Single DataStore for all UI/appearance preferences.
  *
  * Lives separately from the canonical config's `debugSwitch` (a stealth-sensitive
- * runtime flag owned by the config coordinator and read off the cold-start
- * critical path): these are purely cosmetic and safe to observe reactively.
+ * runtime flag owned by the config coordinator). These local preferences are
+ * available before Core is installed or reachable.
  */
 private val Context.uiSettingsStore: DataStore<Preferences> by preferencesDataStore(name = "ui_settings")
 
@@ -31,6 +31,13 @@ class SettingsRepository(
     private val context: Context,
 ) {
     companion object {
+        internal fun installMethod(prefs: Preferences): CoreInstallMethod =
+            if (prefs[Keys.CORE_INSTALL_METHOD] == CoreInstallMethod.DIRECT_ROOT.name) {
+                CoreInstallMethod.DIRECT_ROOT
+            } else {
+                CoreInstallMethod.ROOT_MANAGER
+            }
+
         // Consent, developer switches and one-time prompts live in the same store.
         internal fun resetAppearance(prefs: MutablePreferences) {
             prefs.remove(Keys.DYNAMIC_COLOR)
@@ -67,6 +74,7 @@ class SettingsRepository(
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
         val FULL_PROTECTION_ROLE_LABELS = booleanPreferencesKey("full_protection_role_labels")
         val BACKGROUND_UPDATE_CHECKS = booleanPreferencesKey("background_update_checks")
+        val CORE_INSTALL_METHOD = stringPreferencesKey("core_install_method")
         val AGENT_CONTROL = booleanPreferencesKey("agent_control_enabled")
         val SETTINGS_HINT_SEEN = booleanPreferencesKey("settings_hint_seen")
 
@@ -103,6 +111,7 @@ class SettingsRepository(
                 backgroundUpdateChecksConfigured = Keys.BACKGROUND_UPDATE_CHECKS in p,
                 backgroundUpdateChecksEnabled =
                     p[Keys.BACKGROUND_UPDATE_CHECKS] ?: defaults.backgroundUpdateChecksEnabled,
+                coreInstallMethod = installMethod(p),
                 agentControlEnabled = p[Keys.AGENT_CONTROL] ?: defaults.agentControlEnabled,
                 settingsHintSeen = p[Keys.SETTINGS_HINT_SEEN] ?: defaults.settingsHintSeen,
                 suppressChangelog =
@@ -139,6 +148,8 @@ class SettingsRepository(
     suspend fun setFullProtectionRoleLabels(value: Boolean) = edit { it[Keys.FULL_PROTECTION_ROLE_LABELS] = value }
 
     suspend fun setBackgroundUpdateChecksEnabled(value: Boolean) = edit { it[Keys.BACKGROUND_UPDATE_CHECKS] = value }
+
+    suspend fun setCoreInstallMethod(value: CoreInstallMethod) = edit { it[Keys.CORE_INSTALL_METHOD] = value.name }
 
     suspend fun setAgentControlEnabled(value: Boolean) = edit { it[Keys.AGENT_CONTROL] = value }
 

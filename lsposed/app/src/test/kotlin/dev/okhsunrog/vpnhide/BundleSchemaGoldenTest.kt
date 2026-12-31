@@ -20,6 +20,7 @@ import dev.okhsunrog.vpnhide.debug.VPNHIDE_STATE_SCHEMA
 import dev.okhsunrog.vpnhide.debug.VpnHideState
 import dev.okhsunrog.vpnhide.debug.toJson
 import dev.okhsunrog.vpnhide.diagnostics.PortsAttemptInfo
+import dev.okhsunrog.vpnhide.settings.CoreInstallMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,7 +104,7 @@ internal fun sampleBundleState(): VpnHideState {
     return VpnHideState(
         generatedAt = "2026-08-22T12:00:00+0300",
         captureKind = "debug",
-        app = AppInfo("dev.okhsunrog.vpnhide", "1.2.5 (10205)"),
+        app = AppInfo("dev.okhsunrog.vpnhide", "1.2.5 (10205)", CoreInstallMethod.DIRECT_ROOT),
         device = DeviceInfo("Google", "Pixel 8 Pro", "17", 36, listOf("arm64-v8a"), pageSizeBytes = 4096L),
         selfNeedsRestart = false,
         gate = null,

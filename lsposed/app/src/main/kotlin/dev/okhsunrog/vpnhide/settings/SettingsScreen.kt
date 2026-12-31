@@ -361,6 +361,8 @@ private fun UpdatesSettingsSection() {
             title = stringResource(R.string.settings_background_update_checks),
             subtitle = stringResource(R.string.settings_background_update_checks_sub),
             icon = Icons.Default.Update,
+            index = 0,
+            count = 2,
             checked = settings.backgroundUpdateChecksEnabled,
             onCheckedChange = { enabled ->
                 interactor.setBackgroundUpdateChecksEnabled(enabled)
@@ -369,6 +371,7 @@ private fun UpdatesSettingsSection() {
                 }
             },
         )
+        CoreInstallPreference()
     }
 }
 

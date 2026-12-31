@@ -86,7 +86,7 @@ fi
 include_str_hits="$(grep -rnE --include='*.rs' 'include_str!\("[^"]*\.sh"\)' "$ROOT/crates" || true)"
 [ -z "$include_str_hits" ] || bad "core must not embed shell scripts: $include_str_hits"
 
-# Core is the only root process: the app must spawn none.
+# The APK may only start the explicitly selected, verified Core installer.
 sh "$ROOT/lsposed/tests/check_no_root_exec.sh" || fail=1
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -s sh -e SC2034 "$MOD/service.sh" "$MOD/customize.sh" || fail=1

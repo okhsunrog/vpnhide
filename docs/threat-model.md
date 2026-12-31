@@ -52,8 +52,11 @@ app boundary, invalidate policy assumptions or disable the hooks entirely.
 
 The user controls the device, approves root access and installs trusted builds
 of vpnhide and its dependencies. Trust includes the kernel/ROM, root manager,
-selected native backend, VPN Hide Core (the only root process vpnhide adds),
-LSPosed when used, and the picker app. Compromising any of these can undermine the
+selected native backend, VPN Hide Core, LSPosed when used, and the picker app.
+The default [Core installation method](core-maintenance.md#installation-from-the-apk)
+needs no APK root grant. Direct mode uses an app-level grant for one fixed
+installer command. A grant can persist in the root manager even after switching
+methods. Revoke it there if no longer needed. Compromising any of these can undermine the
 result; vpnhide does not isolate them from one another as hostile principals.
 
 | Boundary | Enforcement and limits |

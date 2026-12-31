@@ -104,8 +104,12 @@ hook installation. Keep their optimizer boundary in `proguard-rules.pro`.
   probe). CoreSession owns current config, native selection and diagnostic evidence; do not
   derive a competing authority from a retained root snapshot. Need new detail on the Dashboard/Hiding path? Add a section to
   core's root snapshot (`crates/core-daemon/src/device_probes/root_snapshot.rs`);
-  don't add another root read that races the snapshot. The app runs no `su`
-  (CI: `tests/check_no_root_exec.sh`). No foreign-VPN readiness listener remains.
+  don't add another root read that races the snapshot. No foreign-VPN readiness listener remains.
+- **Core installation** — use the same verified download for both methods.
+  The only APK process launch allowed by `tests/check_no_root_exec.sh` is
+  `RootCoreInstaller` after the user chooses direct mode and taps Install or
+  Update. Keep root probes, arbitrary ZIPs, background installation and automatic
+  retries out of this path. See [0009](../docs/rfcs/0009-release-and-compatibility.md#updates-and-notifications).
 - **`core/CoreRoot`** — bounded generated `CoreDiagnosticProbe` reads, logcat
   commands and debug leases over the shared core session. Privileged mutations
   use generated `CoreCommand` through the config coordinator. A new root read is

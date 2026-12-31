@@ -58,7 +58,8 @@ class CoreRootTest {
                 },
             )
             val result = CoreRoot.collect(listOf(CoreDiagnosticProbe.RootSnapshot(true)))
-            assertEquals(SelfTargetFailureKind.CoreVersionMismatch, startupProbeFailure(result)?.first)
+            assertEquals(CoreDiagnostics.Incompatible(13u, 14u), result)
+            assertEquals(SelfTargetFailureKind.OlderCore, startupProbeFailure(result)?.first)
         }
 
     @Test

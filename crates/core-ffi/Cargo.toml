@@ -1,6 +1,6 @@
 # The app's in-process core client (core-2.0): the Rust `CoreClient` (tarpc over the
 # app-owned UDS) behind UniFFI with typed async domain commands and publications.
-# Shipped in every APK build type; the app runs no root process of its own.
+# Shipped in every APK build type. No privileged runtime code is linked here.
 [package]
 name = "vpnhide_core_ffi"
 version = "0.0.0"
@@ -38,6 +38,7 @@ vpnhide_core_client = { version = "0.1.0", path = "../core-client" }
 vpnhide_core_rpc = { path = "../core-rpc" }
 vpnhide_native_policy = { path = "../native-policy" }
 vpnhide_artifact_model = { version = "0.1.0", path = "../artifact-model" }
+vpnhide_build_contract = { version = "0.1.0", path = "../build-contract" }
 
 [dev-dependencies]
 tempfile = "3"

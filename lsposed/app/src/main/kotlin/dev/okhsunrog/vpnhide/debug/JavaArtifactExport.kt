@@ -26,6 +26,10 @@ internal suspend fun collectJavaArtifacts(
     try {
         CoreRoot.attach(context.applicationContext)
         when (val reply = CoreRoot.collect(listOf(CoreProbe.JavaHookArtifacts(includeFiles)))) {
+            is CoreDiagnostics.Incompatible -> {
+                JavaArtifacts(emptyList(), "Java collection unavailable: core=${reply.core}, app=${reply.app}")
+            }
+
             is CoreDiagnostics.Failed -> {
                 JavaArtifacts(emptyList(), "Java collection unavailable: ${reply.status}: ${reply.detail.take(1024)}")
             }

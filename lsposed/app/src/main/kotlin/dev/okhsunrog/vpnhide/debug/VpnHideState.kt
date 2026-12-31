@@ -21,6 +21,8 @@ import dev.okhsunrog.vpnhide.hooksInMask
 import dev.okhsunrog.vpnhide.lsposedHooksActiveThisBoot
 import dev.okhsunrog.vpnhide.nativeLegacyInventory
 import dev.okhsunrog.vpnhide.nativeStatusSnapshot
+import dev.okhsunrog.vpnhide.settings.CoreInstallMethod
+import dev.okhsunrog.vpnhide.settings.SettingsRepository
 import dev.okhsunrog.vpnhide.snapshotRuntimeCheckable
 import dev.okhsunrog.vpnhide.snapshotShellUid
 import kotlinx.serialization.Serializable
@@ -53,7 +55,7 @@ import kotlinx.serialization.json.JsonElement
  *    names, which also made them unmovable between packages.
  * 1: initial.
  */
-internal const val VPNHIDE_STATE_SCHEMA: Int = 25
+internal const val VPNHIDE_STATE_SCHEMA: Int = 26
 
 /**
  * What to include in a captured [VpnHideState]. The ONE source of truth for the
@@ -160,6 +162,8 @@ internal data class BeforeCaptureInfo(
 internal data class AppInfo(
     val packageName: String,
     val version: String,
+    /** Current local preference. It does not identify a previous installer or a root grant. */
+    val preferredCoreInstallMethod: CoreInstallMethod? = null,
 )
 
 @Serializable
@@ -302,7 +306,15 @@ internal fun buildVpnHideState(
     return VpnHideState(
         generatedAt = generatedAt,
         captureKind = captureKind,
-        app = AppInfo(context.packageName, appVersionText(context)),
+        app =
+            AppInfo(
+                context.packageName,
+                appVersionText(context),
+                SettingsRepository
+                    .forProcess(context)
+                    .uiState.state.value.settings
+                    ?.coreInstallMethod,
+            ),
         device =
             DeviceInfo(
                 manufacturer = Build.MANUFACTURER,

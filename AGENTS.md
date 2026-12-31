@@ -114,8 +114,9 @@ Monorepo for hiding VPN interfaces from selected Android apps. Runtime component
   cannot replace those checks.
 - **Keep host and privileged dependencies separate.** The common host CLI may
   depend on portable contract/format libraries, not the root daemon or the whole
-  device runtime. Do not weaken the production no-shell/no-su boundaries,
-  module-scaffold checks or authorization to make host tests convenient. Host
+  device runtime. Privileged state and runtime operations stay in Core. The
+  sole APK process exception is the user-selected [direct Core install](docs/core-maintenance.md#installation-from-the-apk).
+  Keep the exact launcher guard, module-scaffold checks and authorization. Host
   fixture runners and manager-owned installer shims are separate from Android
   runtime orchestration.
 

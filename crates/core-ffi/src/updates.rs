@@ -19,6 +19,7 @@ pub struct AvailableUpdate {
     pub apk_version: String,
     pub core_version: String,
     pub url: String,
+    pub core_descriptor_url: Option<String>,
     pub notification_key: String,
 }
 
@@ -57,6 +58,25 @@ impl PublishedRelease {
             running_core.as_deref(),
             vpnhide_core_rpc::PROTOCOL_VERSION,
         )?;
+        Some(self.update(scope))
+    }
+
+    /// A Core-only release republishes the unchanged APK. Its embedded
+    /// descriptor still names the previous Core. On a new installation
+    /// prefer the current pair, avoiding an extra install and reboot.
+    pub fn core_for_install(&self, apk: String) -> Option<AvailableUpdate> {
+        let feed = &self.0;
+        (feed.rpc == vpnhide_core_rpc::PROTOCOL_VERSION
+            && feed.apk == apk
+            && feed.core == feed.release
+            && feed.apk != feed.release)
+            .then(|| self.update(Components::Core))
+    }
+}
+
+impl PublishedRelease {
+    fn update(&self, scope: Components) -> AvailableUpdate {
+        let feed = &self.0;
         let (target, key) = match scope {
             Components::Apk => (UpdateTarget::Apk, feed.apk.clone()),
             Components::Core => (UpdateTarget::Core, format!("core/{}", feed.core)),
@@ -65,14 +85,17 @@ impl PublishedRelease {
                 format!("both/{}/{}", feed.apk, feed.core),
             ),
         };
-        Some(AvailableUpdate {
+        AvailableUpdate {
             target,
             release: feed.release.clone(),
             apk_version: feed.apk.clone(),
             core_version: feed.core.clone(),
             url: feed.link(scope),
+            core_descriptor_url: (scope == Components::Core)
+                .then(|| release::upgrade_descriptor_url(&feed.release))
+                .flatten(),
             notification_key: key,
-        })
+        }
     }
 }
 
@@ -129,6 +152,30 @@ mod tests {
         assert_eq!(first.target, UpdateTarget::Apk);
         assert_eq!(first.notification_key, second.notification_key);
         assert!(second.url.ends_with("/v2.0.2/vpnhide.apk"));
+    }
+
+    #[test]
+    fn reused_apk_can_install_its_new_core_directly_without_a_worker() {
+        let feed = |rpc| {
+            PublishedRelease(Release {
+                release: "2.0.3".into(),
+                apk: "2.0.1".into(),
+                core: "2.0.3".into(),
+                rpc,
+            })
+        };
+        let rpc = vpnhide_core_rpc::PROTOCOL_VERSION;
+        let update = feed(rpc).core_for_install("2.0.1".into()).unwrap();
+        assert_eq!(update.target, UpdateTarget::Core);
+        assert!(update.url.ends_with("/v2.0.3/vpnhide-core.zip"));
+        assert!(
+            update
+                .core_descriptor_url
+                .unwrap()
+                .ends_with("/v2.0.3/vpnhide-core.descriptor.json")
+        );
+        assert!(feed(rpc).core_for_install("2.0.0".into()).is_none());
+        assert!(feed(rpc + 1).core_for_install("2.0.1".into()).is_none());
     }
 
     #[tokio::test]

@@ -14,8 +14,12 @@ hide an installed Zygisk provider or root. Direct syscalls can bypass libc hooks
 ## Steps
 
 1. **Install the app** from the paired distribution.
-2. **Install `vpnhide-core.zip`** through your root manager's Modules screen and
-   keep Core enabled. The APK communicates with Core and does not request root.
+2. Tap **Install Core**. If asked, choose your active root manager.
+   Confirm there and leave Core enabled. This default method needs no root
+   grant for VPN Hide. To install directly, tap the method above the button,
+   choose **Directly with root**, grant VPN Hide root access in your manager
+   and tap **Install Core with root**. If necessary, install the full
+   `vpnhide-core.zip` from the release in the manager's Modules screen.
 3. **Let Core select Native.** The universal ZIP includes the payloads; see
    [backend selection](choosing-native.md) and [KPM requirements](kpm-install.md).
 4. **Enable the Java layer** in LSPosed / Vector and add **System Framework** to

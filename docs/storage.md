@@ -18,7 +18,7 @@ activation behavior below describes the current on-disk implementation.
 > VPN Hide Core root daemon; core derives runtime state for the one selected
 > native backend and for Ports; LSPosed reads the JSON directly from
 > `system_server`. Per-backend text files exist only as derived runtime state,
-> never as user-managed config. The app has no `su` and runs no shell.
+> never as user-managed config. Runtime settings always go through Core.
 
 ---
 
@@ -289,7 +289,7 @@ In 2.0 one root daemon, **VPN Hide Core** (`vpnhide-core.zip`, module ID
 `vpnhide_core`, crate `crates/core-daemon`), owns canonical writes, native selection
 and delivery, and Ports rules. The user installs one full Core package. Backend
 producer ZIPs are internal assembly inputs; installer shims do not make them
-runtime activators. The APK uses the local socket and never runs `su`.
+runtime activators. The APK uses the local socket for these operations.
 
 The verified bundled catalog and complete UID inventory freeze backend/payload/
 policy projections before journaled effects. Builtin and bundled alternatives
@@ -532,7 +532,8 @@ falls out of one fact — three reader contexts with different reach:
 | Reader | Context | Can reach |
 |---|---|---|
 | core | root (started by the root manager) | anything |
-| app | untrusted app, **no root** | its own data and core's socket (`/data/user_de/0/dev.okhsunrog.vpnhide/vpnhide-core.sock`) |
+| app | untrusted app | its own data and core's socket (`/data/user_de/0/dev.okhsunrog.vpnhide/vpnhide-core.sock`) |
+| [optional direct installer](core-maintenance.md#installation-from-the-apk) | user-granted root | fixed manager command with a verified ZIP in the app cache |
 | LSPosed hook | `system_server` domain, **no root** | `system_data_file` only — **not** `/data/adb` |
 | Zygisk `.so` | per-fork, module-dir **fd** only | only what that fd points at |
 

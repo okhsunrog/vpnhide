@@ -2,9 +2,9 @@
 
 > Existing API and authorization. Follow [0006](rfcs/0006-core-state.md) for the future Save path and [0009](rfcs/0009-release-and-compatibility.md) for compatibility. Keep peer authentication and bounded requests through the cutover.
 
-The app runs no root process. It reaches core with the in-process UniFFI client
+The app reaches Core with the in-process UniFFI client
 (`crates/core-ffi`, loaded through JNA) over a path socket that core binds **inside the app's
-own device-encrypted data dir**. Core is the only root process and the only writer of the
+own device-encrypted data dir**. Core is the only writer of the
 canonical config, `/proc/vpnhide_ctl`, Zygisk `targets.txt` and the Ports rules.
 
 ## Socket placement (`crates/core-daemon/src/app_socket.rs`)
@@ -132,8 +132,10 @@ install, clear-data and reinstall with a changed UID still require device accept
 
 ## Root work: typed probes and effects
 
-The app runs no root process. Everything that used to need `su` is a typed RPC on the
-same peercred-authenticated socket:
+The optional [direct installer](core-maintenance.md#installation-from-the-apk)
+can invoke the root manager before a socket exists. It grants no access to the
+session. Runtime reads and effects use typed RPC on the same socket with peer
+credential checks.
 
 - `collect_diagnostics(DiagnosticsRequest { probes, clear_dmesg })` runs a fixed probe
   set (`DiagnosticProbe`: root/debug snapshots, hook counters, dmesg, logcat by app tags /

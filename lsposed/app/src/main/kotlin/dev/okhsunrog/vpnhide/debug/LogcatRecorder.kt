@@ -33,7 +33,7 @@ import java.util.Locale
 /**
  * Records a full `logcat -b all` session and saves it as a diagnostic ZIP.
  *
- * The app cannot read other apps' logs and runs no root process, so core records: Start asks
+ * Core records logs across apps. Start asks
  * core to run its one `logcat` child into a core-owned file, Stop has core end it and copy
  * the file into the app's export dir. Core enforces the limits itself (a byte cap and a
  * maximum duration, see core-daemon `logcat_session`), so a killed app never leaves root

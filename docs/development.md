@@ -28,7 +28,7 @@ How to build vpnhide from source.
 - **`zip`** — packaging module zips.
 - **`adb`** — installing builds on a device.
 
-The app-native crates under `crates/` are built via cargo-ndk by the `buildAppNative` Gradle `Exec` task in `lsposed/app/build.gradle.kts` (wired into `preBuild`). It bundles the core-ffi client and shared native checks together in `libvpnhide_core_ffi.so` for both APK ABIs. The APK ships no executable and runs no root process: root probes and effects run in core (`vpnhide-core`), see [core-2.0-ipc-auth](core-ipc-auth.md). The task tracks every app-native path dependency, manifest, lockfile and build script, so changing a shared crate invalidates the APK native build. There is no extra Gradle plugin; no manual `cargo` invocation is needed for the APK build.
+The app-native crates under `crates/` are built via cargo-ndk by the `buildAppNative` Gradle `Exec` task in `lsposed/app/build.gradle.kts` (wired into `preBuild`). It bundles the core-ffi client and shared native checks together in `libvpnhide_core_ffi.so` for both APK ABIs. The APK ships no executable. Core owns [runtime probes and effects](core-ipc-auth.md). Only [direct installation](core-maintenance.md#installation-from-the-apk) may start the root manager’s CLI. The task tracks every app-native path dependency, manifest, lockfile and build script, so changing a shared crate invalidates the APK native build. There is no extra Gradle plugin; no manual `cargo` invocation is needed for the APK build.
 
 Android JNI and host UniFFI generation share one `coreFfiCrates` input set, aligned
 with the production/build path-dependency closure from `cargo metadata`. It

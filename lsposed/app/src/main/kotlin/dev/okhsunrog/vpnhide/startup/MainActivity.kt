@@ -66,6 +66,7 @@ import dev.okhsunrog.vpnhide.VpnHideLog
 import dev.okhsunrog.vpnhide.core.CoreRoot
 import dev.okhsunrog.vpnhide.coreRecoveryUrl
 import dev.okhsunrog.vpnhide.help.HelpScreen
+import dev.okhsunrog.vpnhide.maintenance.CoreInstallFeedback
 import dev.okhsunrog.vpnhide.picker.AppListCache
 import dev.okhsunrog.vpnhide.picker.ProtectionScreen
 import dev.okhsunrog.vpnhide.picker.TargetFilterChips
@@ -123,6 +124,7 @@ private sealed interface RootState {
         val title: Int,
         val message: Int,
         val needsPair: Boolean = false,
+        val canInstall: Boolean = false,
     ) : RootState
 }
 
@@ -130,7 +132,11 @@ private sealed interface RootState {
 private fun rootGateState(kind: SelfTargetFailureKind?): RootState =
     when (kind) {
         SelfTargetFailureKind.RootUnavailable -> {
-            RootState.Denied(R.string.root_error_title, R.string.root_error_message)
+            RootState.Denied(R.string.root_error_title, R.string.root_error_message, canInstall = true)
+        }
+
+        SelfTargetFailureKind.OlderCore -> {
+            RootState.Denied(R.string.core_version_mismatch_title, R.string.core_older_message, canInstall = true)
         }
 
         SelfTargetFailureKind.CorePermissionDenied -> {
@@ -236,7 +242,7 @@ fun VpnHideApp(mainProfile: Boolean = isMainAppProfile(Process.myUid())) {
             // The core gate is the self-target preparation itself: its core root
             // snapshot is the earliest privileged work of the process. Core missing
             // or not answering (RootUnavailable) and a core of another release
-            // (CoreVersionMismatch) block here; every other failure is shown by the
+            // (OlderCore or CoreVersionMismatch) block here; every other failure is shown by the
             // main screen. "Check again" forces a fresh preparation.
             val probeRoot: (Boolean) -> Unit = { force ->
                 rootState = null
@@ -251,6 +257,7 @@ fun VpnHideApp(mainProfile: Boolean = isMainAppProfile(Process.myUid())) {
             LaunchedEffect(Unit) { probeRoot(false) }
 
             val denied = rootState as? RootState.Denied
+            CoreInstallFeedback()
             if (denied != null) {
                 LaunchedEffect(Unit) { StartupTrace.rootDeniedReady() }
                 RootDeniedScreen(denied, onRecheck = { probeRoot(true) })
@@ -833,6 +840,7 @@ private fun selfTargetErrorBodyRes(kind: SelfTargetFailureKind): Int =
     when (kind) {
         SelfTargetFailureKind.RootUnavailable -> R.string.self_targets_error_body_root
         SelfTargetFailureKind.CorePermissionDenied -> R.string.core_connection_denied_help
+        SelfTargetFailureKind.OlderCore -> R.string.core_older_message
         SelfTargetFailureKind.CoreVersionMismatch -> R.string.core_version_mismatch_message
         SelfTargetFailureKind.IncompleteData -> R.string.self_targets_error_body_incomplete
         SelfTargetFailureKind.ConfigWriteFailed -> R.string.self_targets_error_body_write
@@ -872,11 +880,20 @@ private fun RootDeniedScreen(
     val version = BuildConfig.VERSION_NAME
     val url = coreRecoveryUrl(version, denied.needsPair)
     val hint = if (url == null) "\n\n" + stringResource(R.string.core_test_pair, version) else ""
+    val installing = url != null && denied.canInstall && !denied.needsPair
     StartupBlockingScreen(
         title = stringResource(denied.title),
         body = stringResource(denied.message) + hint,
-        actionLabel = stringResource(R.string.root_error_recheck),
+        actionLabel = if (installing) null else stringResource(R.string.root_error_recheck),
         onAction = onRecheck,
-        secondaryAction = url?.let { { CoreDownloadButton(it, denied.needsPair) } },
+        secondaryAction =
+            url?.let {
+                {
+                    CoreDownloadButton(it, denied.needsPair, denied.canInstall)
+                    if (installing) {
+                        TextButton(onClick = onRecheck) { Text(stringResource(R.string.root_error_recheck)) }
+                    }
+                }
+            },
     )
 }

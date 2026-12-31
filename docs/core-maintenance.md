@@ -1,11 +1,67 @@
 # Authenticated Core replacement
 
-> [0009](rfcs/0009-release-and-compatibility.md) defers further automated installation. Manual installation through a manager remains the normal update path. The paired update restriction below applies to the earlier separate Zygisk runtime.
+## Installation from the APK
 
-Core now admits explicit replacement commands on its durable command writer.
-This covers updating an existing complete Core installation; missing-Core
-bootstrap and manager/SAF handoff for incompatible RPC versions remain separate
-work.
+[0009](rfcs/0009-release-and-compatibility.md) gives setup, repair and
+Core-only upgrades one button. Tap the method next to it or open Settings →
+Updates. The APK stores just the choice locally. Changing it, reopening the app
+and checking for updates do not request root or install anything.
+There is no ZIP picker. The root manager owns module staging and promotion.
+
+- The button on the startup screen uses the signed target in the APK and
+  the matching release tag. If the Dashboard has no cached announcement,
+  tapping Install requests one. For the same APK republished with a newer
+  compatible Core, the app downloads that signed Core directly. An unavailable
+  feed leaves the embedded target usable. A rejected package stops the install.
+  When the greeting identifies an older Core, offer that same repair.
+  With a newer Core, direct the user to the app release instead.
+- For a compatible Core-only upgrade, the Dashboard uses the component
+  announcement to locate the signed descriptor. Both routes authenticate
+  the descriptor with the compiled key and build floor, enforce the RPC
+  and journal range and verify the exact bounded ZIP before granting access.
+  An announced update also checks the version inside the authenticated
+  `module.prop`. Changing a feed URL cannot change the download host.
+- The [APK adapter](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/maintenance/CoreDownload.kt)
+  streams into private cache, keyed by signed package hash. It never grants
+  access to a partial file. Another tap discards abandoned fragments for
+  that package and checks cached bytes again before reuse.
+- By default, [manager entry points](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/maintenance/RootManager.kt)
+  scope the read grant to one file and one recipient. KernelSU Next uses
+  its module activity, APatch uses a package-scoped ZIP intent and Magisk
+  31.1 or later receives an external ZIP request without a trusted token.
+  A manager can be absent, hidden or incompatible. The **Download ZIP** link
+  uses the resolved release when no recipient is available. The user can
+  install the browser download manually through the manager itself. A rejected
+  signed download stops both methods and offers no such fallback.
+- [Direct installation](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/maintenance/RootCoreInstaller.kt)
+  requires a separate root grant for VPN Hide. Only a foreground install action
+  can run the selected manager's fixed module installer through `su`. Its input
+  is the verified private file. The APK accepts no arbitrary path or command
+  and captures no installer log. A refused grant, missing executable or pending
+  module change stops the attempt. A timeout or failure after dispatch leaves
+  the result unknown. Check Modules before retrying.
+- If several managers are visible, ask which to use. An absent confirmation
+  activity does not exclude CLI support. If no manager package is visible,
+  direct mode asks the user to identify the manager. Neither path retries
+  through the other. The download can be cancelled before dispatch.
+- Opening a manager says nothing about cancellation or success. The manager
+  owns confirmation and staging. Check its Modules screen if the result
+  is unclear. On return from a Core update the Dashboard refreshes module
+  facts. Once a pending change is visible, the return prompt drops the
+  download link and asks the user to restart after the manager confirms
+  success. Without a staging marker the user can retry. Resuming the APK
+  never repeats the installation or starts
+  a self-test. Android force-stop can revoke the URI grant before the manager reads it.
+  The running Core is observed independently after reboot.
+
+## Existing Core command and recovery
+
+The APK no longer starts `StageCoreReplacement`. The service,
+wire types, reader and existing-operation UI remain available for earlier
+clients and recovery. The private command path below has its own admission,
+readback and retention rules. Both current methods use the manager's ordinary
+installation path. Neither creates one of these receipts.
+
 Compatibility versions are owned by [build-contract](../crates/build-contract/src/lib.rs)
 and the shared protocol crate. APK/Core IPC and journal compatibility do not
 require rebuilding an otherwise compatible user builtin kernel. The executor can stage an update through a qualified manager; it never reboots
@@ -124,11 +180,11 @@ managers or effective custom metamodule install/uninstall scripts refuse
 preparation. The platform `/data` ancestor has Android's system ownership and
 mode ([AOSP init](https://github.com/aosp-mirror/platform_system_core/blob/android-16.0.0_r1/rootdir/init.rc#L594)); the privileged `/data/adb` boundary and executable
 ancestors remain root-owned and non-writable. Both the original discovery alias
-and retained resolved executable are rechecked before effects. Commands use a cleared environment, explicit `BOOTMODE=true`, a
-retained executable and the private package FD. There is no shell or su executor
-in the APK/Core adapter. Manager install execution is bounded to120seconds with
-64KiB output; read-only queries use3seconds. Neither exit0 nor installer output
-establishes a staged image.
+and retained resolved executable are rechecked before effects. The legacy Core
+command uses a cleared environment, explicit `BOOTMODE=true`, a retained
+executable and the private package FD. Its time limits are 120 seconds for
+installation with 64 KiB of output and 3 seconds for read-only queries.
+Neither exit code 0 nor installer output establishes a staged image.
 
 After dispatch, Core verifies the full staged image and signed daemon identity
 for the actual installed ARM ABI, rechecks the live/executing image and prepared
@@ -151,20 +207,10 @@ its hold only after unchanged live/running/legacy and absent-staging proof.
 Later proof releases held resources without rewriting a historical Unknown
 receipt. No manager retry or reboot occurs during reconciliation.
 
-The APK exposes a document chooser only when it has an authenticated embedded
-Core target and a current compatible session. Its bounded SAF adapter copies
-exactly the target size; Core repeats authentication and checks the real bytes.
-Typed progress distinguishes preparing, PendingRestart, Verified, known refusal
-and Unknown; loss of current state withdraws running-generation confirmation.
-Save/Cancel and config drafts are unchanged. Unsigned/unconfigured developer
-builds remain usable but do not expose privileged replacement authority.
-
-Remaining code: missing-Core rootless bootstrap/manager handoff, automated
-artifact retrieval/update scheduling, and richer actionable manager refusals.
-Actual manager/fork/SELinux/reboot acceptance, production CI signing and the
-final same-commit full bundle remain separate gates. Host tests use independent
-synthetic payloads and test-only publisher identities; they do not install an
-Android manager or establish phone acceptance.
+The APK still displays the observed status of a previously accepted operation.
+While preparation, staging, restart or ambiguous recovery is pending,
+the installer button stays unavailable. A missing reply does not authorize
+a retry. The ordinary Save and Cancel paths remain independent.
 
 Manager readback must not use active module.prop as installed generation proof.
 Upstream installers update that file while staging new code. Pin the original

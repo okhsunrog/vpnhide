@@ -1,6 +1,6 @@
 //! Root work the app asks core to do on its behalf (protocol v5).
 //!
-//! The app runs no root process, so every root read it needs is one of a **fixed** set of
+//! Every privileged runtime read uses one of a **fixed** set of
 //! probes, and every root write outside the config is one of a fixed set of effects. Nothing
 //! here carries a command, a script, or a path chosen by the caller.
 

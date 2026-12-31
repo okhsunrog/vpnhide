@@ -24,7 +24,7 @@ internal const val PROC_CTL = "/proc/vpnhide_ctl"
 // bundle just cats it verbatim, same as kmod_state below.
 internal const val PROC_DIAG = "/proc/vpnhide_diag"
 
-// The required common module: core-daemon, the only root process and the only
+// The required common module. Core is the only
 // writer of config, control nodes, Zygisk targets and Ports rules.
 internal const val CORE_MODULE_DIR = "/data/adb/modules/vpnhide_core"
 internal const val KMOD_MODULE_DIR = "/data/adb/modules/vpnhide_kmod"
@@ -110,8 +110,10 @@ internal enum class SelfTargetFailureKind {
     /** The OS refused the app's connection to the Core socket. */
     CorePermissionDenied,
 
-    /** Core answered but speaks another protocol version: the app and the core module
-     *  come from different releases, so one of them must be updated. */
+    /** A matching signed Core from this APK can repair an older worker. */
+    OlderCore,
+
+    /** Do not offer a Core downgrade to an incompatible client. */
     CoreVersionMismatch,
 
     /** Root worked, but the state probe returned incomplete data (a backend's
@@ -223,10 +225,21 @@ internal suspend fun ensureSelfInTargets(selfPkg: String): SelfTargetPreparation
  */
 internal fun startupProbeFailure(diagnostics: CoreDiagnostics): Pair<SelfTargetFailureKind, String>? =
     when (diagnostics) {
+        is CoreDiagnostics.Incompatible -> {
+            val failure =
+                if (diagnostics.core <
+                    diagnostics.app
+                ) {
+                    SelfTargetFailureKind.OlderCore
+                } else {
+                    SelfTargetFailureKind.CoreVersionMismatch
+                }
+            failure to "protocol_skew: core=${diagnostics.core}, app=${diagnostics.app}"
+        }
+
         is CoreDiagnostics.Failed -> {
             val kind =
                 when (diagnostics.status) {
-                    "protocol_skew" -> SelfTargetFailureKind.CoreVersionMismatch
                     "permission_denied" -> SelfTargetFailureKind.CorePermissionDenied
                     else -> SelfTargetFailureKind.RootUnavailable
                 }

@@ -1,23 +1,6 @@
-//! Mechanical local projection of the Core maintenance contract.
+//! Read back previously accepted replacements and verify new installer downloads.
 use vpnhide_core_rpc as rpc;
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CoreReplacementRequest {
-    pub descriptor: Vec<u8>,
-    pub expected_commit: String,
-    pub expected_package_sha256: String,
-    pub target_rpc: u32,
-}
-impl From<CoreReplacementRequest> for rpc::CoreReplacementRequest {
-    fn from(v: CoreReplacementRequest) -> Self {
-        Self {
-            descriptor: v.descriptor,
-            expected_commit: v.expected_commit,
-            expected_package_sha256: v.expected_package_sha256,
-            target_rpc: v.target_rpc,
-        }
-    }
-}
 macro_rules! project_enum {
     ($name:ident,$($variant:ident),+ $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -72,28 +55,64 @@ impl From<rpc::CoreMaintenanceStatus> for CoreMaintenanceStatus {
     }
 }
 
-/// A signed APK target is a local byte adapter, never permission to install.
-/// Core repeats authentication, anti-rollback, namespace and real-byte checks.
+/// The UI never picks an arbitrary archive. Bind both downloads and the
+/// first-install target bundled in the APK to the same compiled authority.
 #[uniffi::export]
-pub fn core_replacement_target(descriptor: Vec<u8>) -> Option<CoreReplacementTarget> {
+pub fn authenticate_core_download(
+    descriptor: Vec<u8>,
+) -> Option<std::sync::Arc<SignedCoreDownload>> {
     let (trust, minimum) = vpnhide_package_trust::TrustStore::compiled_install_authority().ok()?;
     let verified = trust.authenticate(&descriptor).ok()?;
     verified.require_build_at_least(minimum.get()).ok()?;
-    let d = verified.descriptor();
-    Some(CoreReplacementTarget {
-        package_bytes: d.package_bytes,
-        request: CoreReplacementRequest {
-            descriptor,
-            expected_commit: d.source_commit.clone(),
-            expected_package_sha256: d.package_sha256.clone(),
-            target_rpc: d.rpc,
-        },
-    })
+    verified
+        .require_compatible(
+            rpc::PROTOCOL_VERSION,
+            vpnhide_build_contract::JOURNAL_VERSION,
+        )
+        .ok()?;
+    Some(std::sync::Arc::new(SignedCoreDownload(verified)))
 }
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CoreReplacementTarget {
-    pub request: CoreReplacementRequest,
-    pub package_bytes: u64,
+
+#[derive(uniffi::Object)]
+pub struct SignedCoreDownload(vpnhide_package_trust::VerifiedDescriptor);
+
+#[uniffi::export]
+impl SignedCoreDownload {
+    pub fn package_bytes(&self) -> u64 {
+        self.0.descriptor().package_bytes
+    }
+
+    pub fn package_hash(&self) -> String {
+        self.0.descriptor().package_sha256.clone()
+    }
+
+    pub fn verify_file(&self, path: String) -> bool {
+        std::fs::File::open(path).is_ok_and(|file| self.0.verify_package(file).is_ok())
+    }
+
+    pub fn property_bytes(&self) -> u32 {
+        self.0.descriptor().runtime.module_prop.bytes as u32
+    }
+
+    /// Only read module.prop from a package after verify_file succeeded.
+    /// An announcement is an address. Never accept a different signed Core
+    /// as the version the user just chose to install.
+    pub fn matches_version(&self, properties: Vec<u8>, version: String) -> bool {
+        let d = self.0.descriptor();
+        if d.runtime.module_prop.verify(&properties[..]).is_err() {
+            return false;
+        }
+        let Ok(text) = std::str::from_utf8(&properties) else {
+            return false;
+        };
+        let Ok(fields) = vpnhide_artifact_model::module_prop::parse(text) else {
+            return false;
+        };
+        fields.get("id") == Some(&d.module_id)
+            && fields
+                .get("version")
+                .is_some_and(|label| label.strip_prefix('v').unwrap_or(label) == version)
+    }
 }
 
 #[uniffi::export]

@@ -1,10 +1,11 @@
 {
-    "schema": 25,
+    "schema": 26,
     "generatedAt": "2026-08-22T12:00:00+0300",
     "captureKind": "debug",
     "app": {
         "packageName": "dev.okhsunrog.vpnhide",
-        "version": "1.2.5 (10205)"
+        "version": "1.2.5 (10205)",
+        "preferredCoreInstallMethod": "direct_root"
     },
     "device": {
         "manufacturer": "Google",

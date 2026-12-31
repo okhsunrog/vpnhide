@@ -31,7 +31,8 @@ The single managed desired-state file.
 - Writer: VPN Hide Core only (`vpnhide-core`, `crates/core-daemon`). The app
   submits edits over the core socket (typed field batches / explicit repair) on Save,
   startup self-target preparation, the debug toggle and the APatch SuperKey
-  setting; it runs no root process and no `su`.
+  setting. [Direct Core installation](core-maintenance.md#installation-from-the-apk)
+  has no config write path.
 - Readers:
   - Core, which projects it onto the selected native backend and Ports (the
     1.x per-backend activator binaries are gone; `crates/activator` is now a

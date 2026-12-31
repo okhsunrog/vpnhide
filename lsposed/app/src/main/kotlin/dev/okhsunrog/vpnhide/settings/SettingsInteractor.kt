@@ -49,6 +49,8 @@ interface SettingsInteractor {
 
     fun setBackgroundUpdateChecksEnabled(value: Boolean)
 
+    fun setCoreInstallMethod(value: CoreInstallMethod)
+
     fun setAgentControlEnabled(value: Boolean)
 
     fun setSettingsHintSeen(value: Boolean)
@@ -99,6 +101,8 @@ class RepositorySettingsInteractor(
     override fun setFullProtectionRoleLabels(value: Boolean) = launch { repository.setFullProtectionRoleLabels(value) }
 
     override fun setBackgroundUpdateChecksEnabled(value: Boolean) = launch { repository.setBackgroundUpdateChecksEnabled(value) }
+
+    override fun setCoreInstallMethod(value: CoreInstallMethod) = launch { repository.setCoreInstallMethod(value) }
 
     override fun setAgentControlEnabled(value: Boolean) = launch { repository.setAgentControlEnabled(value) }
 
