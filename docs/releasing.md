@@ -4,9 +4,31 @@
 
 ## Model
 
-- `VERSION` file = **the last released version** on `main`. It is only modified by `release.py`.
+- `VERSION` file = **the last stable version** on `main`. It is only modified by `release.py`.
 - `changelog.d/*.md` = work in progress. One Markdown file per unreleased entry, accumulated via `./scripts/changelog.py` during normal development. See [changelog.md](changelog.md).
 - Intermediate builds (main, feature branches, local) get a version string derived from `git describe` — propagated into `module.prop` / APK `versionName` at build time. See [build versions](#build-versions) below.
+
+## 2.0 release candidates
+
+Use a fresh tag of the form `v2.0.0-rc.N` on the tested commit, with N from
+1 to 99 and no leading zero. Check the planned label locally with
+`tools/vpnhide-tooling distribution tag --tag v2.0.0-rc.1`. The command only
+prints JSON. Do not run `release.py`, rotate the changelog or generate feeds
+for an RC.
+
+1. When the maintainer decides to distribute a candidate, push its tag.
+   CI validates the tag and builds a matching APK and full Core. Both get
+   versionCode 19900 + N. Android can upgrade 1.3.1 (10301) in place, then
+   upgrade any candidate to 2.0.0 (20000) with the same signing certificate.
+2. Check the draft's **Pre-release** flag, tag, APK, unified ZIP and signed
+   descriptor. CI previews pending fragments for the draft and the APK.
+   Leave the candidate out of Latest. Publish only after explicit approval.
+3. Give volunteers the specific Pre-release page. A private draft cannot serve
+   the APK's Core download. Each subsequent RC is a manual opt-in. Use a new
+   number even for a small fix so installed APKs retain their signed Core pair.
+4. Follow the stable procedure below for 2.0.0. The stable announcement reaches
+   RC users through the ordinary APK update check. Their Core ZIP omits
+   `updateJson` because the first stable Core feed does not exist yet.
 
 ## Cutting a release
 
@@ -56,6 +78,7 @@ Update-json **must** be committed *after* the GitHub release is **published** (i
 Every packaging step runs `./scripts/build-version.py` to compute the version string stamped into the artifact:
 
 - **On a release tag `vX.Y.Z`:** `X.Y.Z`
+- **On an exact candidate tag:** `2.0.0-rc.N` with the candidate versionCode
 - **N commits after the nearest tag:** `X.Y.Z-N-gSHA` (the git describe format)
 - **Working tree dirty:** additional `-dirty` suffix
 - **No git / no tags:** falls back to the `VERSION` file
@@ -70,7 +93,8 @@ This string goes into:
 
 The committed `module.prop` files are **not** modified — `kmod/build.py` and `zygisk/build.py` stage a copy, patch the version there, and zip. `lsposed/app/build.gradle.kts` evaluates `build-version.py` at configure time and sets `versionName` dynamically.
 
-`versionCode` stays at the value baked in by the last `release.py` run (monotonically increasing integer required by Android/Magisk).
+Outside exact candidate builds, `versionCode` stays at the value baked in by
+the last `release.py` run.
 
 
 ## Unified distribution and legacy feeds
@@ -79,7 +103,7 @@ The committed `module.prop` files are **not** modified — `kmod/build.py` and `
 and signed descriptor. Component/base ZIPs are internal assembly inputs. Their
 producer metadata has no independent updateJson channel.
 
-Tag builds pass the URL of `main/update-json/update-core.json` to the Core packager.
+Stable tag builds pass the URL of `main/update-json/update-core.json` to the Core packager.
 Branch and local builds omit `updateJson` by default.
 Run `scripts/update-json.sh` at the release revision **after** publication.
 It writes both files under `update-json/` for the same `VERSION` tag.

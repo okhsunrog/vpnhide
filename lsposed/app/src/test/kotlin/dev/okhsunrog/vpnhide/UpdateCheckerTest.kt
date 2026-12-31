@@ -18,6 +18,8 @@ class CoreRecoveryTest {
     fun `only a public Core release offers a direct ZIP and RPC mismatch offers both files`() {
         val releases = "https://github.com/okhsunrog/vpnhide/releases"
         assertEquals("$releases/download/v2.0.0/vpnhide-core.zip", coreRecoveryUrl("v2.0.0", needsPair = false))
+        assertEquals("$releases/download/v2.0.0-rc.3/vpnhide-core.zip", coreRecoveryUrl("2.0.0-rc.3", needsPair = false))
+        assertEquals(releases, coreRecoveryUrl("2.0.0-rc.3", needsPair = true))
         assertEquals("$releases/latest", coreRecoveryUrl("2.1.0", needsPair = true))
         for (version in listOf("1.3.1", "1.3.1-430-g9241ed0b", "2.0.0-dirty", "2.0.0-rc1", "2.0.0/extra", "")) {
             assertNull(coreRecoveryUrl(version, needsPair = false))
@@ -87,6 +89,24 @@ class VersionsMismatchFullTest {
 }
 
 class ComponentUpdateTest {
+    @Test
+    fun `a candidate finds stable once and no candidate enters the feed`() {
+        val rc = "2.0.0-rc.1"
+        val stable = "2.0.0"
+        val raw = """{"release":"2.0.0","apk":"2.0.0","core":"2.0.0","rpc":55}"""
+        assertNull(parsePublishedRelease(raw.replace(stable, rc).toByteArray()))
+        requireNotNull(parsePublishedRelease(raw.toByteArray())).use { feed ->
+            val both = requireNotNull(feed.notification(rc, rc, null))
+            assertEquals(UpdateTarget.BOTH, both.target)
+            assertTrue(both.url.endsWith("/tag/v2.0.0"))
+            assertNull(feed.notification(stable, rc, both.notificationKey))
+            assertNull(feed.notification(rc, stable, both.notificationKey))
+            assertEquals(UpdateTarget.APK, feed.offer(rc, stable)?.target)
+            assertEquals(UpdateTarget.CORE, feed.offer(stable, rc)?.target)
+            assertNull(feed.offer(stable, stable))
+        }
+    }
+
     @Test
     fun `a pending reboot defers only Core until the manager promotes or cancels the installation`() {
         val raw = """{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":55}"""

@@ -12,16 +12,31 @@ accumulated under `changelog.d/` run this script. It writes nothing.
 
 from __future__ import annotations
 
+import argparse
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from changelog_lib import load_fragments, render_unreleased_md  # type: ignore[import-not-found]
+from changelog_lib import (  # type: ignore[import-not-found]
+    load_fragments,
+    load_json,
+    render_unreleased_md,
+    rotate_fragments_into_history,
+)
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk-version", help="Print preview APK history as JSON for this build")
+    args = parser.parse_args()
     fragments = load_fragments()
-    print(render_unreleased_md(fragments), end="")
+    if args.apk_version:
+        history = load_json()
+        rotate_fragments_into_history(history, fragments, args.apk_version)
+        print(json.dumps(history, ensure_ascii=False))
+    else:
+        print(render_unreleased_md(fragments), end="")
     return 0
 
 

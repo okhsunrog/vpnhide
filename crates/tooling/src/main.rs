@@ -2,7 +2,7 @@
 use clap::{Parser, Subcommand};
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 use vpnhide_artifact_model::{MAX_PAYLOAD_BYTES, elf};
@@ -72,6 +72,13 @@ enum BundleAction {
 }
 #[derive(Subcommand)]
 enum DistributionAction {
+    /// Validate a public tag and expose the exact build label and optional RC code.
+    Tag {
+        #[arg(long)]
+        tag: String,
+        #[arg(long)]
+        github_output: Option<PathBuf>,
+    },
     Select {
         #[arg(long)]
         root: PathBuf,
@@ -124,6 +131,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Qemu(args) => return qemu::run(args).map_err(Into::into),
         Command::Distribution { action } => {
             match action {
+                DistributionAction::Tag { tag, github_output } => {
+                    let (version, candidate) = vpnhide_artifact_model::release::release_tag(&tag)?;
+                    let code = candidate.map(|rc| rc.version_code());
+                    if let Some(output) = github_output {
+                        let mut file = OpenOptions::new().create(true).append(true).open(output)?;
+                        writeln!(file, "version={version}")?;
+                        writeln!(file, "prerelease={}", candidate.is_some())?;
+                    } else {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "version": version,
+                                "prerelease": candidate.is_some(),
+                                "candidate_code": code,
+                            })
+                        );
+                    }
+                }
                 DistributionAction::Select {
                     root,
                     github_output,

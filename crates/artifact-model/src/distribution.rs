@@ -230,6 +230,7 @@ mod tests {
         );
         for (version, code) in [
             ("2.0.2-dev", "20002"),
+            ("2.0.0-rc.1", "19901"),
             ("v2.0.2", "20002"),
             ("2.0.2", "invalid"),
         ] {
@@ -273,6 +274,7 @@ mod tests {
         core_properties(r.path(), "2.0.0", "20000");
         for value in [
             "not-a-version",
+            "2.0.0-rc.1",
             "1.2",
             "1.2.3.4",
             "-1.2.3",

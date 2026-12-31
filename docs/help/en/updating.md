@@ -23,6 +23,13 @@ background checks only send notifications. They never install an update.
 A compatible client/UI APK update does not itself require reinstalling Core.
 Do not download a separate kmod, KPM or Zygisk ZIP or choose a GKI payload manually.
 
+## Testing a 2.0 release candidate
+
+Open the specific GitHub **Pre-release** link and install its APK over your
+current version. Use the Core from that same release. If you already have
+1.x, follow the steps below. Install each later RC manually. VPN Hide will
+offer the stable release through the usual update check.
+
 ## Upgrading from 1.x
 
 Install the new APK over the existing app. Install the full Core ZIP in

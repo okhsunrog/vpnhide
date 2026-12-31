@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.vpnhide_core_ffi.AvailableUpdate
 import uniffi.vpnhide_core_ffi.UpdateTarget
+import uniffi.vpnhide_core_ffi.pairedCoreUpdate
 import dev.okhsunrog.vpnhide.ui.components.SectionHeader as SharedSectionHeader
 
 @Composable
@@ -70,6 +71,7 @@ fun DashboardScreen(
     val updateInfo =
         remember(feed, updatableCore) {
             feed?.offer(BuildConfig.VERSION_NAME, updatableCore)
+                ?: updatableCore?.let { pairedCoreUpdate(BuildConfig.VERSION_NAME, it) }
         }
     var showContact by remember { mutableStateOf(false) }
     // Captured when the banner is tapped, not read live: a successful import

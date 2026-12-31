@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import uniffi.vpnhide_core_ffi.AvailableUpdate
 import uniffi.vpnhide_core_ffi.PublishedRelease
 import uniffi.vpnhide_core_ffi.SignedCoreDownload
+import uniffi.vpnhide_core_ffi.UpdateTarget
 import uniffi.vpnhide_core_ffi.authenticateCoreDownload
 import uniffi.vpnhide_core_ffi.coreReplacementEnvelopeLimit
 import java.io.File
@@ -28,12 +29,14 @@ internal sealed interface CoreSource {
 
     data class Update(
         override val zipUrl: String,
-        val descriptorUrl: String,
+        /** Null only for an update paired with the APK's embedded descriptor. */
+        val descriptorUrl: String?,
         val version: String,
     ) : CoreSource
 }
 
-internal fun AvailableUpdate.coreSource(): CoreSource.Update? = coreDescriptorUrl?.let { CoreSource.Update(url, it, coreVersion) }
+internal fun AvailableUpdate.coreSource(): CoreSource.Update? =
+    if (target == UpdateTarget.CORE) CoreSource.Update(url, coreDescriptorUrl, coreVersion) else null
 
 /** A missing Core can close the Dashboard before its first feed request
  * completes. Resolve a reused APK on the explicit install tap, on the IO
@@ -107,10 +110,12 @@ internal class VerifiedCoreArchive private constructor(
         ): VerifiedCoreArchive {
             currentCoroutineContext().ensureActive()
             val readDescriptor = { input: InputStream -> input.readBoundedBytes(coreReplacementEnvelopeLimit().toInt()) }
+            val remote = (source as? CoreSource.Update)?.descriptorUrl
             val descriptor =
-                when (source) {
-                    is CoreSource.Paired -> pairedDescriptor().use(readDescriptor)
-                    is CoreSource.Update -> readReleaseAsset(source.descriptorUrl, open, readDescriptor)
+                if (remote == null) {
+                    pairedDescriptor().use(readDescriptor)
+                } else {
+                    readReleaseAsset(remote, open, readDescriptor)
                 } ?: throw InvalidCoreDownload()
             val signed = authenticateCoreDownload(descriptor) ?: throw InvalidCoreDownload()
             val job = currentCoroutineContext()

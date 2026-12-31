@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from build_lib import (  # type: ignore[import-not-found]
+    candidate_code,
     detect_android_ndk,
     get_build_version,
     make_zip,
@@ -58,6 +59,7 @@ def main() -> int:
     # The running worker and the ZIP must describe the same build even when
     # the manager has another version staged on disk.
     build_version = get_build_version(repo_root)
+    rc_code = candidate_code(build_version)
     env = os.environ.copy()
     env["VPNHIDE_BUILD_VERSION"] = build_version
     env["ANDROID_NDK_HOME"] = android_ndk_home
@@ -98,13 +100,15 @@ def main() -> int:
     module_prop = staging / "module.prop"
     content = module_prop.read_text(encoding="utf-8")
     content = re.sub(r"^version=.*", f"version=v{build_version}", content, flags=re.MULTILINE)
+    if rc_code is not None:
+        content = re.sub(r"^versionCode=.*", f"versionCode={rc_code}", content, flags=re.MULTILINE)
     module_prop.write_text(content, encoding="utf-8")
     print(f"Stamped module.prop version=v{build_version}")
 
     # CI sets UPDATE_JSON_URL so the root manager knows where to check for
     # updates; local builds ship without updateJson.
     update_json_url = os.environ.get("UPDATE_JSON_URL")
-    if update_json_url:
+    if update_json_url and rc_code is None:
         with open(module_prop, "a", encoding="utf-8") as f:
             f.write(f"updateJson={update_json_url}\n")
 

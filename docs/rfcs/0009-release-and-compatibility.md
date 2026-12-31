@@ -6,7 +6,7 @@ describes existing tooling. Do not cut a release based on this design.
 
 ## One sequence, two installable artifacts
 
-Use one monotonically increasing sequence of project releases and numeric
+Use one monotonically increasing sequence of stable releases and numeric
 `vX.Y.Z` tags. Each changed component takes the release number. An unchanged
 component keeps **its previous version, versionCode and exact signed bytes**.
 Skipped numbers are expected. Do not create a third independently managed
@@ -35,6 +35,23 @@ remain discoverable even years after 2.0.0. New clients compare their own
 installed versions to the advertised **component** versions. Preserve the old
 module identities in legacy feeds. Never offer Core as an in-place replacement
 under another module's ID.
+
+## 2.0 release candidates
+
+The maintainer chose an opt-in GitHub Pre-release for the 1.x → 2.0 transition.
+Use exact tags `v2.0.0-rc.N`, with N from 1 through 99. Ship both components
+with the same label and code 19900 + N. This leaves 10301 < RC < 20000.
+RPC compatibility and the signed Core build sequence remain independent.
+
+Share the specific GitHub release page with volunteers. Only a manual install
+selects a candidate. Keep one stable update feed and leave the legacy feeds
+alone. A candidate APK knows its own Core download and signed descriptor even
+before the first 2.x announcement. After a later candidate APK is installed,
+it can offer its matching Core over an earlier candidate. A published stable
+pair supersedes every candidate in either installation order. No channel
+selector, subscription or automatic installation is needed.
+
+See the [candidate procedure](../releasing.md#20-release-candidates).
 
 ## Compatibility boundaries
 

@@ -14,6 +14,44 @@ pub const DESCRIPTOR: &str = "vpnhide-core.descriptor.json";
 
 type Version = [u32; 3];
 
+/// Only the 1.3.1 → 2.0.0 transition has a reserved range below the final
+/// versionCode. Candidates are exact installation targets, never feed entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Candidate(u8);
+
+impl Candidate {
+    pub fn parse(label: &str) -> Option<Self> {
+        let digits = label.strip_prefix("2.0.0-rc.")?;
+        if !(1..=2).contains(&digits.len()) || digits.starts_with('0') {
+            return None;
+        }
+        Some(Self(decimal(digits)? as u8))
+    }
+
+    pub fn version_code(self) -> u32 {
+        19_900 + u32::from(self.0)
+    }
+}
+
+/// CI publishes only stable tags or an exact 2.0.0 candidate. Never
+/// interpret an unknown suffix as permission to publish a stable release.
+pub fn release_tag(tag: &str) -> io::Result<(&str, Option<Candidate>)> {
+    let label = tag
+        .strip_prefix('v')
+        .ok_or_else(|| invalid("missing v prefix"))?;
+    let candidate = Candidate::parse(label);
+    if candidate.is_none() {
+        release_number(label)?;
+    }
+    Ok((label, candidate))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Candidate(Candidate),
+    Stable,
+}
+
 fn decimal(value: &str) -> Option<u32> {
     if value.bytes().all(|b| b.is_ascii_digit()) {
         value.parse().ok()
@@ -45,8 +83,11 @@ fn normalized(label: &str) -> &str {
 
 /// Only remove suffixes produced by git describe. A prerelease cannot be
 /// ordered against a stable release by stripping everything after a dash.
-fn installed(label: &str) -> Option<Version> {
+fn installed(label: &str) -> Option<(Version, Stage)> {
     let label = normalized(label);
+    if let Some(rc) = Candidate::parse(label) {
+        return Some(([2, 0, 0], Stage::Candidate(rc)));
+    }
     let label = label.strip_suffix("-dirty").unwrap_or(label);
     let base = match label.split_once('-') {
         None => label,
@@ -59,10 +100,11 @@ fn installed(label: &str) -> Option<Version> {
             base
         }
     };
-    number(base).or_else(|| {
+    let version = number(base).or_else(|| {
         let (major, minor) = base.split_once('.')?;
         Some([decimal(major)?, decimal(minor)?, 0])
-    })
+    })?;
+    Some((version, Stage::Stable))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,9 +146,9 @@ impl Release {
     /// or disconnected component is up to date.
     pub fn offer(&self, apk: &str, core: Option<&str>, local_rpc: u32) -> Option<Components> {
         let apk = installed(apk)?;
-        let newer_apk = apk < number(&self.apk)?;
-        let core = core.and_then(installed).filter(|v| *v != [0; 3]);
-        let target_core = number(&self.core)?;
+        let newer_apk = apk < (number(&self.apk)?, Stage::Stable);
+        let core = core.and_then(installed).filter(|(v, _)| *v != [0; 3]);
+        let target_core = (number(&self.core)?, Stage::Stable);
         let newer_core = core.is_some_and(|v| v < target_core);
         if self.rpc != local_rpc {
             // Direct users to the pair when upgrading past an RPC boundary.
@@ -144,6 +186,15 @@ pub fn upgrade_descriptor_url(tag: &str) -> Option<String> {
 /// Development builds and legacy releases have no known public Core pair.
 pub fn recovery_url(apk: &str, needs_pair: bool) -> Option<String> {
     let tag = normalized(apk);
+    if Candidate::parse(tag).is_some() {
+        // A newer incompatible worker needs an APK. Until 2.0 ships,
+        // releases/latest may still point to 1.x.
+        return Some(if needs_pair {
+            RELEASES.to_owned()
+        } else {
+            asset_url(tag, CORE)
+        });
+    }
     if number(tag)? < [2, 0, 0] {
         return None;
     }
@@ -154,10 +205,88 @@ pub fn recovery_url(apk: &str, needs_pair: bool) -> Option<String> {
     })
 }
 
+/// After a manual APK upgrade there may be no public 2.x announcement
+/// yet. Only these paired builds promise a Core of exactly the APK version.
+pub fn paired_upgrade<'a>(apk: &'a str, core: &str) -> Option<&'a str> {
+    let tag = normalized(apk);
+    let running = Candidate::parse(normalized(core))?;
+    (tag == "2.0.0" || Candidate::parse(tag).is_some_and(|rc| rc > running)).then_some(tag)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     const RELEASE: &[u8] = br#"{"release":"2.0.2","apk":"2.0.1","core":"2.0.2","rpc":55}"#;
+
+    #[test]
+    fn candidates_fit_between_the_last_legacy_and_first_stable_pair() {
+        let mut previous = "1.3.1".to_string();
+        let mut code = 10301;
+        for index in 1..=99 {
+            let tag = format!("v2.0.0-rc.{index}");
+            let (version, candidate) = release_tag(&tag).unwrap();
+            let next = candidate.unwrap().version_code();
+            assert!(next > code && next < 20000);
+            assert_eq!(next, 19900 + index);
+            assert!(installed(&previous).unwrap() < installed(&tag).unwrap());
+            assert!(installed(version).unwrap() < installed("2.0.0").unwrap());
+            assert_eq!(installed(&tag), installed(version));
+            previous = tag;
+            code = next;
+        }
+        assert_eq!(release_tag("v2.0.0").unwrap(), ("2.0.0", None));
+        for bad in [
+            "2.0.0-rc.1",
+            "v2.0.0-rc.0",
+            "v2.0.0-rc.01",
+            "v2.0.0-rc.100",
+            "v2.0.0-rc.١",
+            "v2.0.0-rc.",
+            "v2.0.0-rc1",
+            "v2.0.0-rc.1-dirty",
+            "v2.0.0-rc.1-9-gabc",
+            "v2.0.1-rc.1",
+            "v2.0.0-beta.1",
+            "v2.0.0\nfoo=bar",
+        ] {
+            assert!(release_tag(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn candidates_are_manual_installs_and_receive_stable_updates_in_either_order() {
+        let stable =
+            Release::parse(br#"{"release":"2.0.0","apk":"2.0.0","core":"2.0.0","rpc":55}"#)
+                .unwrap();
+        let rc = "2.0.0-rc.1";
+        assert_eq!(stable.offer(rc, Some(rc), 55), Some(Components::Both));
+        assert_eq!(stable.offer(rc, Some("2.0.0"), 55), Some(Components::Apk));
+        assert_eq!(stable.offer("2.0.0", Some(rc), 55), Some(Components::Core));
+        assert_eq!(stable.offer("2.0.0", Some("2.0.0"), 55), None);
+        assert_eq!(stable.offer(rc, None, 54), Some(Components::Both));
+        assert_eq!(stable.offer(rc, Some(rc), 56), None);
+        assert_eq!(
+            recovery_url(rc, false),
+            Some(format!("{RELEASES}/download/v{rc}/vpnhide-core.zip"))
+        );
+        assert_eq!(recovery_url(rc, true).as_deref(), Some(RELEASES));
+        assert_eq!(upgrade_descriptor_url(rc), None);
+        assert_eq!(
+            paired_upgrade("v2.0.0-rc.10", "v2.0.0-rc.9"),
+            Some("2.0.0-rc.10")
+        );
+        assert_eq!(paired_upgrade("2.0.0", rc), Some("2.0.0"));
+        for (apk, core) in [
+            (rc, rc),
+            (rc, "2.0.0"),
+            (rc, "2.0.0-rc.2"),
+            ("2.0.1", rc),
+            ("2.0.0", "1.3.1"),
+            (rc, "unknown"),
+        ] {
+            assert_eq!(paired_upgrade(apk, core), None);
+        }
+    }
 
     #[test]
     fn skipping_releases_and_updating_in_either_order() {
@@ -204,7 +333,7 @@ mod tests {
     #[test]
     fn retain_recognizable_development_labels_and_compare_numbers() {
         for name in ["0.6", "0.6.0", " v0.6.0-14-g1f2205e-dirty\n", "0.6.0-dirty"] {
-            assert_eq!(installed(name), Some([0, 6, 0]));
+            assert_eq!(installed(name), Some(([0, 6, 0], Stage::Stable)));
         }
         assert!(installed("0.10.0") > installed("0.9.9"));
         for name in [
@@ -237,6 +366,9 @@ mod tests {
             ("core", "1.2"),
             ("core", "2.0.2-dirty"),
             ("core", "../core"),
+            ("release", "2.0.0-rc.1"),
+            ("apk", "2.0.0-rc.1"),
+            ("core", "2.0.0-rc.1"),
         ] {
             let mut bad = valid.clone();
             bad[key] = value.into();

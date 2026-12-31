@@ -19,6 +19,12 @@ VPN Hide 使用 APK 和一个完整的 **VPN Hide Core** ZIP。Core 内含原生
 仅更新兼容的客户端界面 APK，本身不要求重新安装 Core。
 无需单独下载 kmod、KPM 或 Zygisk ZIP，也无需手动选择 GKI 文件。
 
+## 测试 2.0 候选版
+
+打开指定的 GitHub **Pre-release** 链接，用该版本的 APK 覆盖安装当前应用，
+并使用同一版本的 Core。如果你使用的是 1.x，请按下方步骤升级。
+后续的候选版（RC）需要手动安装。稳定版发布后，VPN Hide 会在常规更新检查时提示你升级。
+
 ## 从 1.x 升级
 
 请直接覆盖安装新版 APK，在 Root 管理器中安装完整的 Core ZIP，然后重启设备。

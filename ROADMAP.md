@@ -7,8 +7,9 @@ Read [product goals](docs/product.md), [architecture](docs/architecture.md) and
 
 ## Decisions and current priorities
 
-Aim for a release candidate for volunteer testing in the VPN Hide Telegram
-community. The maintainer decides final scope and timing after seeing results.
+Use a [GitHub Pre-release](docs/releasing.md#20-release-candidates) for
+volunteers in the VPN Hide Telegram community. Keep one stable update feed
+for the APK. The maintainer decides final scope and timing after seeing results.
 Do not publish or message anyone based on this plan. Keep progress distinct
 from host tests, device qualification and release signing.
 
@@ -82,7 +83,8 @@ experiment deferred.
 | [Diagnostics](#diagnostic-self-test-simplification) | Core owns an autonomous run, typed outcomes and publication. | Keep component status, per-check outcomes and support reports distinct. Investigate missing controls and cold starts on slower devices. |
 | [Migration and recovery](docs/rfcs/0009-release-and-compatibility.md#installation-and-migration) | [Standalone migration](docs/core-maintenance.md#standalone-upgrades) from released 0.7.1, 1.0.0 and 1.3.1 with Ports exercised on Pixel 7 Pro, Android 17, KernelSU Next. On Magisk 31.1 in Android QEMU, 1.3.1 kmod and Ports migrated in two boots. Target rules followed a new UID after reinstallation. | [Reset and removal](docs/archive/2026-12-29-android-qualification.md#reset-and-removal) checked on Pixel 7 Pro, Magisk and APatch guests. Verify the new UI on Builtin. Qualify other manager migrations and interrupted work. |
 | [Versions and updates](docs/rfcs/0009-release-and-compatibility.md) | Dashboard and WorkManager compare the advertised APK and Core separately. [Two feeds](docs/releasing.md#unified-distribution-and-legacy-feeds) share a release tag. [Core installation](docs/core-maintenance.md#installation-from-the-apk) defaults to manager confirmation with direct root access as an option. | Collect feedback on both methods. Review retirement of the previous Core command separately. Verify signed reuse in hosted CI before publishing a component-only release. |
-| Installer qualification | Both methods installed the signed Core on Pixel 7 Pro with KernelSU Next 3.4.2. The two paths also covered first install and Core-only updates on Magisk 31.1 and APatch 11307 in ARM64 QEMU. Local feeds, signed test releases, unchanged APK and settings across the updates. | Check the first published pair and real downloads. Verify other manager builds and hardware. Cold worker start timeouts under TCG remain a separate self-test issue. |
+| [2.0 candidates](docs/releasing.md#20-release-candidates) | Rehearsed 1.3.1 → RC.1 → RC.2 → 2.0.0 on ARM64 Android 17 QEMU with Magisk 31.1, Vector and kmod. Local HTTPS and signed test pairs. The app retained rules and offered the next matching Core without an RC feed. | Check the first hosted draft, its Pre-release flag and the three public assets. Verify live downloads only after publication is approved. |
+| Installer qualification | Both methods installed the signed Core on Pixel 7 Pro with KernelSU Next 3.4.2. The two paths also covered first install and Core-only updates on Magisk 31.1 and APatch 11307 in ARM64 QEMU. Local feeds, signed test releases, unchanged APK and settings across the updates. | Check the first published pair and real downloads. Verify other manager builds and hardware. Investigate worker start timeouts and incomplete framework controls on cold TCG boots separately. |
 | [Setup and UI](docs/product.md) | APK, one public Core ZIP, integrated Ports and offline help. The interim Dashboard groups Checks, Java and Core. | Review the final design separately. Test primary setup without reading the forum. Give one action for each actionable problem. Align RU/EN/ZH with delivered behavior. |
 
 ## Temporary adapters still to remove

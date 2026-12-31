@@ -3,7 +3,10 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -28,7 +31,8 @@ class UpdateDistributionTests(unittest.TestCase):
             script = root / "core/build.py"
             source = script.parent / "module"
             source.mkdir(parents=True)
-            (source / "module.prop").write_text("id=vpnhide_core\nversion=v1.0.0\n")
+            original = "id=vpnhide_core\nversion=v2.0.0\nversionCode=20000\n"
+            (source / "module.prop").write_text(original)
             for triple, _ in module.ABIS.values():
                 binary = root / "target" / triple / "release/vpnhide-core"
                 binary.parent.mkdir(parents=True)
@@ -39,29 +43,59 @@ class UpdateDistributionTests(unittest.TestCase):
                 patch.dict(
                     os.environ,
                     {
-                        "VPNHIDE_BUILD_VERSION": "v2.0.2",
                         "CARGO_TARGET_DIR": str(root / "target"),
-                        "UPDATE_JSON_URL": "",
                     },
                 ),
-                patch.object(module.subprocess, "run") as run,
+                patch.object(module, "subprocess") as compiler,
                 patch.object(module, "stamp") as stamp,
                 contextlib.redirect_stdout(io.StringIO()),
             ):
-                for feed in ("", "https://example.invalid/update-core.json"):
+                url = "https://example.invalid/update-core.json"
+                for version, feed, rc_code in [
+                    ("2.0.0", "", None),
+                    ("2.0.0", url, None),
+                    ("2.0.0-rc.1", url, 19901),
+                    ("2.0.0-rc.99", "", 19999),
+                    ("2.0.0-rc.1-5-gabc", "", None),
+                ]:
+                    os.environ["VPNHIDE_BUILD_VERSION"] = f"v{version}"
                     os.environ["UPDATE_JSON_URL"] = feed
                     self.assertEqual(module.main(), 0)
-                    self.assertEqual(run.call_args.kwargs["env"]["VPNHIDE_BUILD_VERSION"], "2.0.2")
+                    env = compiler.run.call_args.kwargs["env"]
+                    self.assertEqual(env["VPNHIDE_BUILD_VERSION"], version)
                     stamp.assert_called_with(
-                        root / "core/target/module-staging", root, "core", "2.0.2"
+                        root / "core/target/module-staging", root, "core", version
                     )
+                    self.assertEqual((source / "module.prop").read_text(), original)
+                    apk = subprocess.check_output(
+                        [sys.executable, REPO / "scripts/build-version.py", "--with-code"],
+                        text=True,
+                    )
+                    expected = [version, str(rc_code)] if rc_code else [version]
+                    self.assertEqual(apk.splitlines(), expected)
                     with zipfile.ZipFile(root / "core/target/vpnhide-core.zip") as archive:
                         props = archive.read("module.prop").decode().splitlines()
-                        self.assertIn("version=v2.0.2", props)
+                        self.assertIn(f"version=v{version}", props)
+                        self.assertIn(f"versionCode={rc_code or 20000}", props)
                         self.assertEqual(
                             [line for line in props if line.startswith("updateJson=")],
-                            [f"updateJson={feed}"] if feed else [],
+                            [f"updateJson={feed}"] if feed and not rc_code else [],
                         )
+
+    def test_candidate_notes_are_a_preview_only(self):
+        source = REPO / "lsposed/app/src/main/assets/changelog.json"
+        original = json.loads(source.read_text())
+        fragments = {p.name: p.read_bytes() for p in (REPO / "changelog.d").glob("*.md")}
+        preview = subprocess.check_output(
+            [sys.executable, REPO / "scripts/preview-changelog.py", "--apk-version", "2.0.0-rc.1"]
+        )
+        history = json.loads(preview)["history"]
+        self.assertEqual(history[0]["version"], "2.0.0-rc.1")
+        self.assertEqual(history[1:], original["history"])
+        self.assertEqual(json.loads(source.read_text()), original)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in (REPO / "changelog.d").glob("*.md")}, fragments
+        )
 
     def test_dwarf_profiles_use_separate_derived_images_locally_and_in_ci(self):
         module = load("kmod/build.py")

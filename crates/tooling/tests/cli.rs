@@ -11,6 +11,44 @@ fn tool(root: &Path, args: &[&str]) -> std::process::Output {
         .output()
         .unwrap()
 }
+#[test]
+fn classify_release_tags_before_any_draft_or_build_outputs() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let tag = |name| {
+        tool(
+            root,
+            &[
+                "distribution",
+                "tag",
+                "--tag",
+                name,
+                "--github-output",
+                "out",
+            ],
+        )
+    };
+    assert!(!tag("v2.0.0-rc.100").status.success());
+    assert!(!tag("v2.0.0\nprerelease=false").status.success());
+    assert!(!root.join("out").exists());
+    assert!(tag("v2.0.0-rc.9").status.success());
+    assert_eq!(
+        fs::read_to_string(root.join("out")).unwrap(),
+        "version=2.0.0-rc.9\nprerelease=true\n"
+    );
+    assert!(tag("v2.0.0").status.success());
+    assert!(
+        fs::read_to_string(root.join("out"))
+            .unwrap()
+            .ends_with("version=2.0.0\nprerelease=false\n")
+    );
+    let json = tool(root, &["distribution", "tag", "--tag", "v2.0.0-rc.9"]);
+    assert!(json.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap()["candidate_code"],
+        19909
+    );
+}
 fn producer(root: &Path, name: &str, component: &str, entries: Vec<(&str, Vec<u8>)>) {
     let mut files: BTreeMap<String, Vec<u8>> =
         entries.into_iter().map(|(n, b)| (n.into(), b)).collect();

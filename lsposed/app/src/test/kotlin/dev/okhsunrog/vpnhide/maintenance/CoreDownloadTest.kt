@@ -5,12 +5,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import uniffi.vpnhide_core_ffi.CoreMaintenanceStage
+import uniffi.vpnhide_core_ffi.pairedCoreUpdate
 import uniffi.vpnhide_core_ffi.parsePublishedRelease
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -25,6 +27,29 @@ class CoreDownloadTest {
     private val bytes = byteArrayOf(1, 2, 3)
 
     @Test
+    fun `a manually upgraded candidate uses its own signed descriptor and refuses a downgrade`() {
+        val first = "2.0.0-rc.1"
+        val next = "2.0.0-rc.2"
+        val source = requireNotNull(pairedCoreUpdate(next, first)?.coreSource())
+        assertEquals(next, source.version)
+        assertTrue(source.zipUrl.endsWith("/v2.0.0-rc.2/vpnhide-core.zip"))
+        assertNull(source.descriptorUrl)
+        assertEquals(source, source.forInstall(next, null) { error("redirected candidate") })
+        assertThrows(InvalidCoreDownload::class.java) {
+            runBlocking {
+                VerifiedCoreArchive.download(temp.newFolder(), source, { ByteArrayInputStream(bytes) }) {
+                    error("download without an authenticated descriptor")
+                }
+            }
+        }
+        assertNull(pairedCoreUpdate(first, next))
+        assertNull(pairedCoreUpdate(next, next))
+        assertNull(pairedCoreUpdate(next, null))
+        assertNull(pairedCoreUpdate(next, "2.0.0"))
+        assertEquals("2.0.0", pairedCoreUpdate("2.0.0", next)?.coreSource()?.version)
+    }
+
+    @Test
     fun `first install can resolve a newer Core even if the dashboard never loaded`() {
         val paired = CoreSource.Paired(ZIP)
         val raw = """{"release":"2.0.4","apk":"2.0.1","core":"2.0.4","rpc":55}""".toByteArray()
@@ -32,7 +57,7 @@ class CoreDownloadTest {
         assertTrue(selected is CoreSource.Update)
         assertEquals("2.0.4", (selected as CoreSource.Update).version)
         assertTrue(selected.zipUrl.endsWith("/v2.0.4/vpnhide-core.zip"))
-        assertTrue(selected.descriptorUrl.endsWith("/v2.0.4/vpnhide-core.descriptor.json"))
+        assertTrue(requireNotNull(selected.descriptorUrl).endsWith("/v2.0.4/vpnhide-core.descriptor.json"))
         requireNotNull(parsePublishedRelease(raw)).use { feed ->
             assertEquals(selected, paired.forInstall("2.0.1", feed) { error("duplicate check") })
             assertEquals(paired, paired.forInstall("2.0.0", feed) { error("different APK") })

@@ -11,6 +11,7 @@ tools available.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -21,17 +22,27 @@ from pathlib import Path
 def tooling_command() -> list[str]:
     """Host adapter only. Domain formats and decisions belong to the Rust tool."""
     binary = os.environ.get("VPNHIDE_TOOLING")
-    return (
-        [binary]
-        if binary
-        else [str(Path(__file__).resolve().parent.parent / "tools/vpnhide-tooling")]
-    )
+    if binary:
+        return [binary]
+    root = Path(__file__).resolve().parent.parent
+    if os.name == "nt":
+        # A Windows Gradle build cannot execute the POSIX bootstrap.
+        return [
+            "cargo",
+            "run",
+            "--quiet",
+            "--locked",
+            "--manifest-path",
+            str(root / "Cargo.toml"),
+            "-p",
+            "vpnhide_tooling",
+            "--",
+        ]
+    return [str(root / "tools/vpnhide-tooling")]
 
 
 def supported_kmis() -> tuple[str, ...]:
     """Transport adapter; the shared manifest owns the supported KMI catalog."""
-    import json
-
     return tuple(json.loads(subprocess.check_output([*tooling_command(), "bundle", "kmis"])))
 
 
@@ -111,6 +122,16 @@ def get_build_version(repo_root: Path | None = None) -> str:
 
     version_file = repo_root / "VERSION"
     return version_file.read_text(encoding="utf-8").strip()
+
+
+def candidate_code(version: str) -> int | None:
+    """Only exact RC builds override the checked-in stable versionCode."""
+    if "-rc" not in version or version.endswith("-dirty") or "-g" in version:
+        return None
+    tag = subprocess.check_output(
+        [*tooling_command(), "distribution", "tag", "--tag", f"v{version}"]
+    )
+    return json.loads(tag)["candidate_code"]
 
 
 def detect_android_ndk() -> str | None:

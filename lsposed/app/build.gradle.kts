@@ -270,7 +270,7 @@ android {
     // Windows, `python3` elsewhere: Ubuntu 22.04+ ships only the latter,
     // Windows python.org / Store installer ships only the former.
     val pythonExe = if (isWindowsHost) "python" else "python3"
-    val buildVersion: String =
+    val buildVersion =
         providers
             .exec {
                 commandLine(
@@ -278,10 +278,12 @@ android {
                     rootProject.projectDir.parentFile
                         .resolve("scripts/build-version.py")
                         .absolutePath,
+                    "--with-code",
                 )
             }.standardOutput.asText
             .get()
             .trim()
+            .lines()
 
     // An inlined identity stays with code already loaded in system_server after an APK update.
     val hookSources = file("src/main/kotlin/dev/okhsunrog/vpnhide")
@@ -319,7 +321,9 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 10301
-        versionName = buildVersion
+        // Only a release candidate has a second line. Stable preparation owns the literal above.
+        buildVersion.getOrNull(1)?.let { versionCode = it.toInt() }
+        versionName = buildVersion.first()
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

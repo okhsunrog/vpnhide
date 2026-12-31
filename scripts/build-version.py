@@ -10,13 +10,20 @@ assemble the APK.
 
 from __future__ import annotations
 
+import argparse
 import sys
 
-from build_lib import get_build_version
+from build_lib import candidate_code, get_build_version
 
 
 def main() -> int:
-    print(get_build_version())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--with-code", action="store_true", help="Append an RC versionCode if set")
+    args = parser.parse_args()
+    version = get_build_version()
+    print(version)
+    if args.with_code and (code := candidate_code(version)) is not None:
+        print(code)
     return 0
 
 

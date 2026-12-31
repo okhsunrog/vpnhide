@@ -119,6 +119,22 @@ pub fn core_recovery_url(apk: String, needs_pair: bool) -> Option<String> {
     release::recovery_url(&apk, needs_pair)
 }
 
+/// Local repair after the user installed the next APK over a running RC.
+/// The matching signed descriptor is already inside this APK.
+#[uniffi::export]
+pub fn paired_core_update(apk: String, running_core: Option<String>) -> Option<AvailableUpdate> {
+    let tag = release::paired_upgrade(&apk, running_core.as_deref()?)?;
+    Some(AvailableUpdate {
+        target: UpdateTarget::Core,
+        release: tag.to_owned(),
+        apk_version: tag.to_owned(),
+        core_version: tag.to_owned(),
+        url: release::recovery_url(tag, false)?,
+        core_descriptor_url: None,
+        notification_key: format!("core/{tag}"),
+    })
+}
+
 /// When the app process was started by WorkManager, do not start a state
 /// observer just to read the worker version. Never send local data to the feed.
 #[uniffi::export(async_runtime = "tokio")]
