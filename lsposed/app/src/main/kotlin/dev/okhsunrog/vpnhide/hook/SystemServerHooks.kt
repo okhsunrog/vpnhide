@@ -1473,40 +1473,8 @@ internal class SystemServerHooks {
         return -1
     }
 
-    // Connectivity Mainline can reference field types missing on older Android.
-    // Prefer the callback accessor so those types never need to be resolved.
-    private fun extractNetworkRequest(nri: Any): android.net.NetworkRequest? {
-        val request = runCatching { XposedHelpers.callMethod(nri, "getNetworkRequestForCallback") }.getOrNull()
-        if (request is android.net.NetworkRequest) return request
-
-        // Older services store a request or a list under varying field names.
-        var owner: Class<*>? = nri.javaClass
-        while (owner != null && owner != Any::class.java) {
-            val fields =
-                try {
-                    owner.declaredFields
-                } catch (_: LinkageError) {
-                    return null
-                }
-            for (field in fields) {
-                val value =
-                    runCatching {
-                        field.isAccessible = true
-                        field.get(nri)
-                    }.getOrNull()
-                asNetworkRequest(value)?.let { return it }
-            }
-            owner = owner.superclass
-        }
-        return null
-    }
-
-    private fun asNetworkRequest(value: Any?): android.net.NetworkRequest? =
-        when (value) {
-            is android.net.NetworkRequest -> value
-            is List<*> -> value.firstOrNull { it is android.net.NetworkRequest } as? android.net.NetworkRequest
-            else -> null
-        }
+    private fun extractNetworkRequest(nri: Any): android.net.NetworkRequest? =
+        resolveCallbackRequest<android.net.NetworkRequest>(nri) { owner, method -> XposedHelpers.callMethod(owner, method) }
 
     companion object {
         private const val SYSTEM_UID = 1000
