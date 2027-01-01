@@ -268,6 +268,11 @@ Delivery errors, backend changes and changes to the test plan still matter.
 The coordinator retains the verified parent of the last Android worker.
 A different Zygote process invalidates that sample even in the same boot.
 Starting unrelated apps does not change the result.
+When Auto or KPM finds no eligible backend, an empty native KPM inventory
+without a management channel explains why Core cannot load KPM. Dashboard
+and Settings point to the missing prerequisite. An unreadable inventory has
+its own warning. Neither warning replaces the status of a working kernel backend.
+
 For KPM the [runtime observer waits for a local counter read](core-maintenance.md)
 before reporting ownership. A genuine loss, conflict or failed runtime read
 still invalidates the measurement. Reading counters does not change the

@@ -195,6 +195,10 @@ private fun DashboardIssue.Environment.environmentMessage(res: Resources): Dashb
             err(res.getString(R.string.dashboard_issue_kpm_inventory), helpArticle = HelpArticle.KPM_INSTALL)
         }
 
+        DashboardIssue.KpmManagementUnavailable -> {
+            warn(res.getString(R.string.dashboard_issue_kpm_management), helpArticle = HelpArticle.KPM_INSTALL)
+        }
+
         is DashboardIssue.ObsoleteModulesInstalled -> {
             err(
                 res.getString(R.string.dashboard_issue_obsolete_modules, moduleIds.joinToString(", ")),

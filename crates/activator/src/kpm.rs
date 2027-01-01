@@ -353,6 +353,9 @@ pub enum KpmLiveCheck {
 
 pub enum KpmRuntimeObservation {
     Absent,
+    /// Inventory succeeded and VPN Hide is absent, but there is no management
+    /// channel. This still excludes a resident KPM when selecting another owner.
+    InventoryOnly,
     Present(std::result::Result<vpnhide_protocol::Status, String>),
     Unknown(String),
 }
@@ -460,11 +463,10 @@ impl CoreKpm {
     /// Read-only presence and status. Preserve a positive inventory hit even
     /// when that running module cannot answer the status request.
     pub fn observe_runtime(lock_path: &Path) -> KpmRuntimeObservation {
-        use KpmRuntimeObservation::{Absent, Present, Unknown};
+        use KpmRuntimeObservation::{Absent, InventoryOnly, Present, Unknown};
         match Self::probe(lock_path) {
-            Ok(
-                KpmRuntimeProbe::NoRuntime | KpmRuntimeProbe::InventoryOnly { loaded: false, .. },
-            ) => Absent,
+            Ok(KpmRuntimeProbe::NoRuntime) => Absent,
+            Ok(KpmRuntimeProbe::InventoryOnly { loaded: false, .. }) => InventoryOnly,
             Ok(KpmRuntimeProbe::InventoryOnly {
                 loaded: true,
                 detail,

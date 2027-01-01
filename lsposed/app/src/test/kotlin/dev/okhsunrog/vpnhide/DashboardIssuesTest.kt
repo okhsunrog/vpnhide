@@ -34,6 +34,12 @@ internal class DashboardIssuesTest : DashboardIssuesFixture() {
         val kpm = initial.copy(nativeSetup = Setup.KPM_INVENTORY_UNAVAILABLE)
         assertEquals(listOf(DashboardIssue.ZygiskUnconfirmed), dashboardIssues(zygisk))
         assertEquals(listOf(DashboardIssue.KpmInventoryUnavailable), dashboardIssues(kpm))
+        val noManager = initial.copy(nativeSetup = Setup.KPM_MANAGEMENT_UNAVAILABLE)
+        assertEquals(listOf(DashboardIssue.KpmManagementUnavailable), dashboardIssues(noManager))
+        assertEquals(
+            listOf(DashboardIssue.StandaloneMigrationRequired),
+            dashboardIssues(noManager.copy(standaloneMigrationRequired = true)),
+        )
         assertEquals(listOf(DashboardIssue.StandaloneMigrationRequired), dashboardIssues(kpm.copy(standaloneMigrationRequired = true)))
         for (setup in listOf(null, Setup.SETUP_READY, Setup.NO_SELECTION, Setup.DELIVERY_PENDING)) {
             assertTrue(dashboardIssues(zygisk.copy(nativeSetup = setup)).isEmpty())

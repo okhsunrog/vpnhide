@@ -237,6 +237,17 @@ mod tests {
             H::NoSelection,
             "Auto never requests Zygisk"
         );
+        s.runtime.native.boot.as_mut().unwrap().outcome = NativeBootOutcome::NoBackend;
+        s.runtime.native.observation.kpm_inventory_only = true;
+        assert_eq!(s.native_view().setup, H::KpmManagementUnavailable);
+        s.backend_choice.as_mut().unwrap().requested_in_boot = Some("boot".into());
+        assert_eq!(s.native_view().setup, H::NoSelection);
+        s.backend_choice.as_mut().unwrap().requested_in_boot = None;
+        s.runtime.native.observation.kpm_inventory_only = false;
+        assert_eq!(s.native_view().setup, H::NoSelection);
+        s.runtime.native.boot.as_mut().unwrap().outcome = NativeBootOutcome::Unknown {
+            detail: "unspecified".into(),
+        };
         evidence.decision = NativeSelectionDecision::BlockedOwnership;
         s.runtime.native.boot.as_mut().unwrap().selection_evidence = Some(evidence);
         assert_eq!(s.native_view().setup, H::NoSelection);

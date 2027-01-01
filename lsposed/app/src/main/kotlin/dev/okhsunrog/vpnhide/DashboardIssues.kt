@@ -130,6 +130,8 @@ internal sealed interface DashboardIssue {
 
     data object KpmInventoryUnavailable : Environment
 
+    data object KpmManagementUnavailable : Environment
+
     /** Installed in more than one user profile; a Save from the wrong one drops targets. */
     data class InstalledInMultipleProfiles(
         val profileCount: Int,
@@ -329,6 +331,7 @@ private fun environmentIssues(facts: DashboardFacts): List<DashboardIssue> =
                 when (facts.nativeSetup) {
                     CoreNativeSetupHealth.ZYGISK_UNCONFIRMED -> DashboardIssue.ZygiskUnconfirmed
                     CoreNativeSetupHealth.KPM_INVENTORY_UNAVAILABLE -> DashboardIssue.KpmInventoryUnavailable
+                    CoreNativeSetupHealth.KPM_MANAGEMENT_UNAVAILABLE -> DashboardIssue.KpmManagementUnavailable
                     CoreNativeSetupHealth.SETUP_READY, CoreNativeSetupHealth.PARTIAL_HOOKS -> facts.zygiskIssue()
                     else -> null
                 }

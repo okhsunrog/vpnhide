@@ -41,6 +41,10 @@ Core 负责加载和配置 KPM。不要提取并手动加载内部 payload，也
 
 ## 如果已安装但未生效
 
+如果 Core 检测到内核支持 KPM 却找不到 `kpatch`，请在 root 管理器中检查
+KPatch-Next 模块是否已安装并启用。删除旧版 VPN Hide 模块时请保留 KPatch-Next。
+Core 已包含 VPN Hide KPM。仅凭此提示无法判断是否需要重新修补内核。
+
 检查运行时认证、内核适用性及 Core 的等待/错误状态。重复安装相同 payload 无法修复
 不受支持的偏移。见[模块未生效](module-not-active.md)或[收集报告](collect-report.md)。
 

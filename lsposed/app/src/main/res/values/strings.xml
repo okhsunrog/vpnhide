@@ -693,6 +693,8 @@
     <string name="dashboard_issue_kpm_inventory">Core could not check which KPMs are running. To avoid a conflict, it did not start another backend. If you use APatch or FolkPatch, check SuperKey in Settings. Never share your key.</string>
     <string name="native_status_awaiting_runtime">Waiting for runtime confirmation</string>
     <string name="native_status_kpm_unavailable">KPM status could not be checked</string>
+    <string name="native_status_kpm_management_unavailable">Core cannot load KPM</string>
+    <string name="dashboard_issue_kpm_management">The kernel supports KPM, but Core could not find APatch or the kpatch utility. If you use KPatch-Next, check that its module is installed and enabled in your root manager.</string>
     <string name="native_status_conflict">Conflicting native backends</string>
     <string name="native_status_pending">Applying configuration</string>
     <string name="native_status_capacity">Native could not apply the saved settings. The selected apps use %1$d UIDs and the limit is %2$d. Turn off Native for apps covering at least %3$d UIDs. Apps with the most UIDs include %4$s.</string>

@@ -325,6 +325,10 @@ pub struct NativeObservation {
     pub owner: ObservedOwner,
     /// KPM can be unreadable while a current kernel owner is fully observable.
     pub kpm_observation_error: Option<String>,
+    /// A native inventory saw the runtime and no loaded VPN Hide module.
+    /// No supported KPM management channel was found. Older peers omit this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kpm_inventory_only: bool,
     pub installed: Vec<NativeBackend>,
 }
 
@@ -1063,6 +1067,7 @@ mod tests {
                             native: NativeRuntime {
                                 observation: NativeObservation {
                                     kpm_observation_error: Some("KPM inventory unavailable".into()),
+                                    kpm_inventory_only: false,
                                     owner: ObservedOwner::Live(NativeRuntimeStatus {
                                         backend: NativeBackend::Builtin,
                                         kernel_version: 1,

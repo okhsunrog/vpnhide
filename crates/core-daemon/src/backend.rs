@@ -48,11 +48,12 @@ fn combine_runtime(
     mut kernel: NativeObservation,
     kpm: Option<KpmRuntimeObservation>,
 ) -> BackendObservation {
-    use KpmRuntimeObservation::{Absent, Present, Unknown};
+    use KpmRuntimeObservation::{Absent, InventoryOnly, Present, Unknown};
     let kernel_absent = matches!(kernel.owner, ObservedOwner::Absent);
-    let conflict_excluded = kernel_absent || matches!(&kpm, Some(Absent));
+    let conflict_excluded = kernel_absent || matches!(&kpm, Some(Absent | InventoryOnly));
     match kpm {
         None | Some(Absent) => {}
+        Some(InventoryOnly) => kernel.kpm_inventory_only = true,
         Some(Unknown(detail)) => {
             if kernel_absent {
                 kernel.owner = ObservedOwner::KpmUnavailable;
@@ -179,6 +180,7 @@ pub fn detect(ctl_path: &Path, modules_root: &Path) -> NativeObservation {
             Err(error) => ObservedOwner::KernelUnavailable(error),
         },
         kpm_observation_error: None,
+        kpm_inventory_only: false,
     }
 }
 
@@ -198,6 +200,30 @@ mod tests {
         )
         .unwrap();
         path
+    }
+
+    #[test]
+    fn inventory_only_is_positive_runtime_evidence_but_excludes_a_loaded_kpm() {
+        let absent = NativeObservation {
+            owner: ObservedOwner::Absent,
+            ..Default::default()
+        };
+        let observed = combine_runtime(absent.clone(), Some(KpmRuntimeObservation::InventoryOnly));
+        assert!(observed.conflict_excluded);
+        assert!(observed.status.kpm_inventory_only);
+        assert_eq!(observed.status.owner, ObservedOwner::Absent);
+        assert_eq!(observed.status.kpm_observation_error, None);
+        let old_json = serde_json::to_value(&absent).unwrap();
+        assert!(old_json.get("kpm_inventory_only").is_none());
+        assert_eq!(
+            serde_json::from_value::<NativeObservation>(old_json).unwrap(),
+            absent
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = detect(&write_status(dir.path(), "4"), dir.path());
+        let observed = combine_runtime(builtin, Some(KpmRuntimeObservation::InventoryOnly));
+        assert!(observed.conflict_excluded);
+        assert_eq!(observed.status.current(), Some(NativeBackend::Builtin));
     }
 
     #[test]

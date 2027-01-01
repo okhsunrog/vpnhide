@@ -75,6 +75,7 @@ pub enum NativeSetupHealth {
     SetupReady,
     KpmInventoryUnavailable,
     ZygiskUnconfirmed,
+    KpmManagementUnavailable,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -200,8 +201,10 @@ fn startup_issue(snapshot: &StateSnapshot) -> NativeSetupHealth {
     let (Some(boot), Some(choice)) = (&native.boot, &snapshot.backend_choice) else {
         return H::NoSelection;
     };
-    if !matches!(boot.outcome, NativeBootOutcome::Unknown { .. })
-        || choice.stage(native) != BackendChoiceStage::Unverified
+    if !matches!(
+        boot.outcome,
+        NativeBootOutcome::Unknown { .. } | NativeBootOutcome::NoBackend
+    ) || choice.stage(native) != BackendChoiceStage::Unverified
         || choice.migration_offer.is_some()
         || snapshot.mutation_held
     {
@@ -213,6 +216,15 @@ fn startup_issue(snapshot: &StateSnapshot) -> NativeSetupHealth {
         .filter(|e| e.boot_id == boot.boot_id)
         .map(|e| &e.decision);
     match decision {
+        Some(NativeSelectionDecision::NoEligibleCandidate)
+            if matches!(
+                choice.desired,
+                BackendPreference::Auto | BackendPreference::Kpm
+            ) && native.observation.owner == ObservedOwner::Absent
+                && native.observation.kpm_inventory_only =>
+        {
+            H::KpmManagementUnavailable
+        }
         Some(NativeSelectionDecision::NoEligibleCandidate)
             if choice.desired == BackendPreference::Zygisk =>
         {
@@ -241,12 +253,13 @@ fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth 
         | NativeState::Inactive(InactiveReason::ReceiverLost) => return H::AwaitingRuntime,
         NativeState::Inactive(InactiveReason::AuthorizationRetired)
         | NativeState::Unknown(ObservationProblem::Authorization) => return H::DeliveryUnknown,
-        NativeState::Unknown(ObservationProblem::Startup) => return startup_issue(snapshot),
+        NativeState::Unknown(ObservationProblem::Startup)
+        | NativeState::Inactive(InactiveReason::NoBackend) => return startup_issue(snapshot),
         NativeState::Unknown(ObservationProblem::Kpm)
         | NativeState::Inactive(InactiveReason::AuthenticationRequired) => {
             return H::KpmInventoryUnavailable;
         }
-        NativeState::Failed(_) | NativeState::Inactive(_) => {
+        NativeState::Failed(_) => {
             return H::NoSelection;
         }
     };

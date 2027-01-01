@@ -30,6 +30,7 @@ import uniffi.vpnhide_core_ffi.CoreBackendChoiceRequest
 import uniffi.vpnhide_core_ffi.CoreBackendChoiceStage
 import uniffi.vpnhide_core_ffi.CoreBackendChoiceStatus
 import uniffi.vpnhide_core_ffi.CoreBackendPreference
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
 import uniffi.vpnhide_core_ffi.CoreZygiskChoiceWarning
 
 /** Thin device-local intent adapter. Core owns applicability, staging and receipts. */
@@ -51,7 +52,8 @@ internal fun BackendChoiceSettingsSection() {
         onClick = { if (checkWrite()) open = true },
     )
     if (open) {
-        BackendChoiceDialog(status, onDismiss = { open = false }) { choice, warning ->
+        val missingManager = core.current && core.state?.nativeStatus?.setup == CoreNativeSetupHealth.KPM_MANAGEMENT_UNAVAILABLE
+        BackendChoiceDialog(status, missingManager, onDismiss = { open = false }) { choice, warning ->
             if (checkWrite()) {
                 open = false
                 submitting = true
@@ -79,6 +81,7 @@ internal fun BackendChoiceSettingsSection() {
 @Composable
 private fun BackendChoiceDialog(
     status: CoreBackendChoiceStatus,
+    missingManager: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (CoreBackendPreference, CoreZygiskChoiceWarning?) -> Unit,
 ) {
@@ -90,10 +93,18 @@ private fun BackendChoiceDialog(
         text = {
             Column {
                 val explanation =
-                    if (status.desired == CoreBackendPreference.ZYGISK && CoreBackendPreference.ZYGISK !in status.options) {
-                        R.string.backend_choice_leave_zygisk
-                    } else {
-                        R.string.backend_choice_explanation
+                    when {
+                        missingManager && (selected == CoreBackendPreference.AUTO || selected == CoreBackendPreference.KPM) -> {
+                            R.string.dashboard_issue_kpm_management
+                        }
+
+                        status.desired == CoreBackendPreference.ZYGISK && CoreBackendPreference.ZYGISK !in status.options -> {
+                            R.string.backend_choice_leave_zygisk
+                        }
+
+                        else -> {
+                            R.string.backend_choice_explanation
+                        }
                     }
                 Text(stringResource(explanation))
                 status.options.forEach { option ->

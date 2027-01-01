@@ -45,6 +45,11 @@ remain visible even when some hooks are installed.
 
 ## If it's installed but inactive
 
+If Core detects KPM support but cannot find `kpatch`, check whether the
+KPatch-Next module is installed and enabled in your root manager. Keep it
+when removing the old VPN Hide modules. Core already includes VPN Hide KPM.
+This message alone does not mean you need to patch the kernel again.
+
 Check runtime authentication, kernel applicability and Core's pending/error state.
 Repeated installation of the same payload does not fix unsupported offsets.
 See [Installed but not active](module-not-active.md) or

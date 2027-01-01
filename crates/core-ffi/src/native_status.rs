@@ -43,7 +43,8 @@ status_enum!(
     BackendError,
     SetupReady,
     KpmInventoryUnavailable,
-    ZygiskUnconfirmed
+    ZygiskUnconfirmed,
+    KpmManagementUnavailable
 );
 status_enum!(
     CoreNativeFilesystemSetup,

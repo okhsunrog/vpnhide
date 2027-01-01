@@ -31,7 +31,7 @@ internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
                     .errorContainer()
             }
 
-            Setup.PARTIAL_HOOKS -> {
+            Setup.PARTIAL_HOOKS, Setup.KPM_MANAGEMENT_UNAVAILABLE -> {
                 StatusColors.warningContainer()
             }
 
@@ -90,6 +90,7 @@ internal fun nativeSetupResource(
         Setup.NO_SELECTION -> R.string.native_status_no_selection
         Setup.ZYGISK_UNCONFIRMED -> R.string.native_status_zygisk_unconfirmed
         Setup.KPM_INVENTORY_UNAVAILABLE -> R.string.native_status_kpm_unavailable
+        Setup.KPM_MANAGEMENT_UNAVAILABLE -> R.string.native_status_kpm_management_unavailable
         Setup.AWAITING_RUNTIME -> R.string.native_status_awaiting_runtime
         Setup.RUNTIME_CONFLICT -> R.string.native_status_conflict
         Setup.DELIVERY_PENDING -> R.string.native_status_pending

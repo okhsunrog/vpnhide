@@ -113,6 +113,10 @@ internal fun DashboardIssue.toReason(): DashboardIssueReason =
             DashboardIssueReason("kpm_inventory_unavailable")
         }
 
+        DashboardIssue.KpmManagementUnavailable -> {
+            DashboardIssueReason("kpm_management_unavailable")
+        }
+
         is DashboardIssue.ObsoleteModulesInstalled -> {
             DashboardIssueReason("obsolete_modules_installed", mapOf("modules" to moduleIds.joinToString(",")))
         }

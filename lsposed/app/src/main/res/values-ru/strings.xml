@@ -681,6 +681,8 @@
     <string name="dashboard_issue_kpm_inventory">Core не смог получить список активных KPM и не запустил другой бэкенд, чтобы избежать конфликта. Если вы используете APatch или FolkPatch, проверьте SuperKey в настройках. Никому не передавайте ключ.</string>
     <string name="native_status_awaiting_runtime">Ожидается подтверждение запуска</string>
     <string name="native_status_kpm_unavailable">Не удалось проверить статус KPM</string>
+    <string name="native_status_kpm_management_unavailable">Core не может загрузить KPM</string>
+    <string name="dashboard_issue_kpm_management">Ядро поддерживает KPM, но Core не нашёл ни APatch, ни утилиту kpatch. Если вы используете KPatch-Next, проверьте, установлен и включён ли его модуль в менеджере root-прав.</string>
     <string name="native_status_conflict">Конфликт native backend</string>
     <string name="native_status_pending">Применяется конфигурация</string>
     <string name="native_status_capacity">Native не смог применить сохранённые настройки. Выбранные приложения занимают %1$d UID при лимите %2$d. Отключите Native у приложений, которые в сумме занимают хотя бы %3$d UID. Больше всего UID у следующих приложений — %4$s.</string>
