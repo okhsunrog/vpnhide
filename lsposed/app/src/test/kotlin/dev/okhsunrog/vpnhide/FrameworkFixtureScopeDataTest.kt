@@ -1,5 +1,6 @@
 package dev.okhsunrog.vpnhide
 
+import dev.okhsunrog.vpnhide.hook.FixtureAgentLayout
 import dev.okhsunrog.vpnhide.hook.FixtureAuthorityDecoder
 import dev.okhsunrog.vpnhide.hook.FixtureDispatchRegistry
 import dev.okhsunrog.vpnhide.hook.FixtureEvidenceLedger
@@ -8,6 +9,7 @@ import dev.okhsunrog.vpnhide.hook.FixtureInvocationScope
 import dev.okhsunrog.vpnhide.hook.FixtureLegacyBaseline
 import dev.okhsunrog.vpnhide.hook.FixturePhase
 import dev.okhsunrog.vpnhide.hook.FixtureTransaction
+import dev.okhsunrog.vpnhide.hook.fixtureAgentLayout
 import dev.okhsunrog.vpnhide.hook.parseFixtureAuthority
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +17,22 @@ import java.io.File
 
 class FrameworkFixtureScopeDataTest {
     private val golden = File("../../fixtures/diagnostics/framework-envelope.json").readText()
+
+    @Test fun `network agent construction follows the installed Connectivity signature`() {
+        val common = "INetworkAgent Network NetworkInfo LinkProperties NetworkCapabilities"
+        val dispatch = "NetworkScore Context Handler NetworkAgentConfig ConnectivityService INetd IDnsResolver int int"
+        val tail = "int QosCallbackTracker ConnectivityService\$Dependencies"
+        val base = "$common $dispatch $tail"
+        val local = "$common LocalNetworkConfig $dispatch $tail"
+        val specific = "$common LocalNetworkConfig $dispatch boolean $tail"
+        assertEquals(FixtureAgentLayout.BASE, fixtureAgentLayout(base.split(' ')))
+        assertEquals(FixtureAgentLayout.LOCAL_NETWORK, fixtureAgentLayout(local.split(' ')))
+        assertEquals(FixtureAgentLayout.APP_SPECIFIC, fixtureAgentLayout(specific.split(' ')))
+        assertNull(fixtureAgentLayout(base.replace("Context Handler", "Handler Context").split(' ')))
+        assertNull(fixtureAgentLayout("$common $dispatch boolean $tail".split(' ')))
+        assertNull(fixtureAgentLayout("$specific int".split(' ')))
+        assertNull(fixtureAgentLayout(local.replace("ConnectivityService\$", "Vendor\$").split(' ')))
+    }
 
     @Test fun `only identical framework input shares parsing and the lease never extends`() {
         val decoder = FixtureAuthorityDecoder()

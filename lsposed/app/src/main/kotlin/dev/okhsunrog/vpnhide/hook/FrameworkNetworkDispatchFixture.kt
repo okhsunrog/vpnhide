@@ -19,10 +19,15 @@ internal class FrameworkNetworkDispatchFixture(
             .single {
                 it.name == "sendPendingIntentForRequest" && it.parameterTypes.getOrNull(1)?.simpleName == "NetworkAgentInfo"
             }.apply { isAccessible = true }
-    private val constructor =
-        callback.parameterTypes[1].constructors.single { candidate ->
-            candidate.parameterTypes.map { it.simpleName } == agentParameters
-        }
+    private val agent =
+        callback.parameterTypes[1]
+            .constructors
+            .mapNotNull { constructor ->
+                // Some Connectivity builds strip InnerClass annotations. The
+                // binary name of ConnectivityService$Dependencies stays stable.
+                val signature = constructor.parameterTypes.map { it.name.substringAfterLast('.') }
+                fixtureAgentLayout(signature)?.let { constructor to it }
+            }.single()
     private val available = XposedHelpers.getStaticIntField(ConnectivityManager::class.java, "CALLBACK_AVAILABLE")
     private val lost = XposedHelpers.getStaticIntField(ConnectivityManager::class.java, "CALLBACK_LOST")
 
@@ -84,34 +89,36 @@ internal class FrameworkNetworkDispatchFixture(
         objects: FrameworkFixtureObjects,
         uid: Int,
     ): Any {
-        val score = buildArgument(6)
-        val config = buildArgument(9)
+        val (constructor, layout) = agent
         val info = if (network == objects.vpn) objects.vpnInfo else objects.ordinaryInfo
-        return constructor.newInstance(
-            null,
-            network,
-            objects.copyInfo(info),
-            objects.properties(network),
-            objects.capabilities(network),
-            null,
-            score,
-            XposedHelpers.getObjectField(instance, "mContext"),
-            XposedHelpers.getObjectField(instance, "mHandler"),
-            config,
-            instance,
-            XposedHelpers.getObjectField(instance, "mNetd"),
-            XposedHelpers.getObjectField(instance, "mDnsResolver"),
-            0,
-            uid,
-            false,
-            0,
-            XposedHelpers.getObjectField(instance, "mQosCallbackTracker"),
-            XposedHelpers.getObjectField(instance, "mDeps"),
-        )
+        val arguments =
+            buildList<Any?> {
+                add(null)
+                add(network)
+                add(objects.copyInfo(info))
+                add(objects.properties(network))
+                add(objects.capabilities(network))
+                if (layout.localConfig) add(null)
+                add(buildArgument("NetworkScore"))
+                add(XposedHelpers.getObjectField(instance, "mContext"))
+                add(XposedHelpers.getObjectField(instance, "mHandler"))
+                add(buildArgument("NetworkAgentConfig"))
+                add(instance)
+                add(XposedHelpers.getObjectField(instance, "mNetd"))
+                add(XposedHelpers.getObjectField(instance, "mDnsResolver"))
+                add(0)
+                add(uid)
+                if (layout.appSpecific) add(false)
+                add(0)
+                add(XposedHelpers.getObjectField(instance, "mQosCallbackTracker"))
+                add(XposedHelpers.getObjectField(instance, "mDeps"))
+            }
+        return constructor.newInstance(*arguments.toTypedArray())
     }
 
-    private fun buildArgument(index: Int): Any {
-        val builder = constructor.parameterTypes[index].declaredClasses.single { it.simpleName == "Builder" }
+    private fun buildArgument(name: String): Any {
+        val type = agent.first.parameterTypes.single { it.simpleName == name }
+        val builder = type.declaredClasses.single { it.simpleName == "Builder" }
         return XposedHelpers.callMethod(XposedHelpers.newInstance(builder), "build")
     }
 
@@ -138,25 +145,27 @@ private fun fixtureRequestField(
     vararg names: String,
 ): Int? = names.firstNotNullOfOrNull { runCatching { XposedHelpers.getIntField(instance, it) }.getOrNull() }
 
-private val agentParameters =
-    listOf(
-        "INetworkAgent",
-        "Network",
-        "NetworkInfo",
-        "LinkProperties",
-        "NetworkCapabilities",
-        "LocalNetworkConfig",
-        "NetworkScore",
-        "Context",
-        "Handler",
-        "NetworkAgentConfig",
-        "ConnectivityService",
-        "INetd",
-        "IDnsResolver",
-        "int",
-        "int",
-        "boolean",
-        "int",
-        "QosCallbackTracker",
-        "Dependencies",
-    )
+// The Connectivity module can update independently of the platform SDK.
+// Only accept complete signatures with known argument order.
+internal enum class FixtureAgentLayout(
+    val localConfig: Boolean,
+    val appSpecific: Boolean,
+) {
+    BASE(false, false),
+    LOCAL_NETWORK(true, false),
+    APP_SPECIFIC(true, true),
+    ;
+
+    val parameters =
+        buildList {
+            addAll(listOf("INetworkAgent", "Network", "NetworkInfo", "LinkProperties", "NetworkCapabilities"))
+            if (localConfig) add("LocalNetworkConfig")
+            addAll(listOf("NetworkScore", "Context", "Handler", "NetworkAgentConfig", "ConnectivityService"))
+            addAll(listOf("INetd", "IDnsResolver", "int", "int"))
+            if (appSpecific) add("boolean")
+            addAll(listOf("int", "QosCallbackTracker", "ConnectivityService\$Dependencies"))
+        }
+}
+
+internal fun fixtureAgentLayout(parameters: List<String>): FixtureAgentLayout? =
+    FixtureAgentLayout.entries.singleOrNull { it.parameters == parameters }

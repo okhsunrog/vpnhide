@@ -88,7 +88,11 @@ internal class FrameworkFixtureHooks {
     }
 
     private fun installNetworkDispatch(type: Class<*>) {
-        val dispatch = runCatching { FrameworkNetworkDispatchFixture(type) }.getOrNull() ?: return
+        val dispatch =
+            runCatching { FrameworkNetworkDispatchFixture(type) }.getOrElse {
+                HookLog.i("diagnostics: cannot prepare network dispatch for ${type.name}: ${it.javaClass.simpleName}")
+                return
+            }
         for (name in listOf("getVpnUnderlyingNetworks", "getNetworkAgentInfoForNetwork")) {
             XposedBridge.hookAllMethods(type, name, networkInputHook(name))
         }

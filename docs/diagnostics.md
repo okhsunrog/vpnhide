@@ -193,6 +193,12 @@ interfaces rather than guessing from prefixes. In Protected the ordinary route
 must survive and the test VPN marker must not be visible. Missing observations,
 missing test routes and contradictory callbacks cannot establish success.
 
+The default-network, callback and PendingIntent controls use the installed
+Connectivity module's `NetworkAgentInfo` constructor. The adapter matches
+the full parameter order, including the optional local network configuration
+and app-specific flag, using binary class names without package prefixes.
+An unknown signature leaves these controls unconfirmed.
+
 Creating the test networks can take longer than checking an existing phase.
 When the Java module has reported in this boot, Core allows the initial
 Prepared reply up to one quarter of the existing 25-second framework
