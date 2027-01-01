@@ -73,7 +73,7 @@ impl FrozenPayload {
         }
         Ok(Self {
             file,
-            sha256: format!("{:x}", hash.finalize()),
+            sha256: hex::encode(hash.finalize()),
             bytes,
         })
     }
@@ -103,10 +103,7 @@ mod tests {
         assert_eq!(input.stream_position().unwrap(), 5);
         std::fs::write(path, b"replacement").unwrap();
         assert_eq!(frozen.bytes, 11);
-        assert_eq!(
-            frozen.sha256,
-            format!("{:x}", Sha256::digest(b"final bytes"))
-        );
+        assert_eq!(frozen.sha256, hex::encode(Sha256::digest(b"final bytes")));
         let file = frozen.file();
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
         assert!(flags >= 0);

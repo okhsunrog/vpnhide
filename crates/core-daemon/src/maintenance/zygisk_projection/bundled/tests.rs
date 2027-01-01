@@ -371,7 +371,7 @@ fn update_uses_only_incoming_bytes_and_carries_no_old_grant() {
             let mut bytes = fs::read(&lib).unwrap();
             bytes.extend_from_slice(b"updated");
             payload.bytes = bytes.len() as u64;
-            payload.sha256 = format!("{:x}", Sha256::digest(&bytes));
+            payload.sha256 = hex::encode(Sha256::digest(&bytes));
             fs::write(lib, bytes).unwrap();
         }
     }

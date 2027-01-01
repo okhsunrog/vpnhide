@@ -19,7 +19,7 @@ fn identity(path: &Path) -> FileIdentity {
     let bytes = fs::read(path).unwrap();
     FileIdentity {
         bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: hex::encode(Sha256::digest(&bytes)),
     }
 }
 fn fixture() -> Fixture {
@@ -38,7 +38,7 @@ fn fixture_with_gki_versions(versioned: bool) -> Fixture {
             }
             let bytes = vpnhide_artifact_model::fixtures::init_contract_payload(true);
             payload["bytes"] = bytes.len().into();
-            payload["sha256"] = format!("{:x}", Sha256::digest(&bytes)).into();
+            payload["sha256"] = hex::encode(Sha256::digest(&bytes)).into();
             let kind: vpnhide_artifact_model::manifest::PayloadKind =
                 serde_json::from_value(payload["implementation"].clone()).unwrap();
             fs::write(root.path().join(kind.relative_path().unwrap()), bytes).unwrap();

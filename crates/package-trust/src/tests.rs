@@ -21,7 +21,7 @@ fn fixture() -> (TrustStore, EcdsaKeyPair, Descriptor) {
         module_id: "vpnhide_core".into(),
         source_commit: "a".repeat(40),
         build_sequence: 42,
-        package_sha256: format!("{:x}", Sha256::digest(b"package")),
+        package_sha256: hex(&Sha256::digest(b"package")),
         package_bytes: 7,
         rpc: 22,
         journal_min: 1,
@@ -229,7 +229,7 @@ fn bounded_strict_parse_and_signed_invalid_metadata_fail_closed() {
 fn vpnhide_package_trust_runtime() -> RuntimeIdentity {
     let item = FileIdentity {
         bytes: 7,
-        sha256: format!("{:x}", Sha256::digest(b"package")),
+        sha256: hex(&Sha256::digest(b"package")),
     };
     RuntimeIdentity {
         daemon_arm64: item.clone(),

@@ -61,7 +61,7 @@ impl Catalog {
             payload.file.read_exact_at(&mut bytes, 0)?;
             check_deadline(deadline)?;
             if payload.file.metadata()?.len() != payload.metadata.bytes
-                || format!("{:x}", Sha256::digest(&bytes)) != payload.metadata.sha256
+                || hex::encode(Sha256::digest(&bytes)) != payload.metadata.sha256
             {
                 return Err(invalid("GKI payload changed during qualification"));
             }
@@ -97,7 +97,7 @@ impl Catalog {
             .take(MAX_MANIFEST_BYTES + 1)
             .read_to_end(&mut bytes)?;
         let manifest = Manifest::parse(&bytes)?;
-        let manifest_sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let manifest_sha256 = hex::encode(Sha256::digest(&bytes));
         let mut payloads = Vec::with_capacity(manifest.payloads.len());
         for metadata in &manifest.payloads {
             check_deadline(deadline)?;
@@ -118,7 +118,7 @@ impl Catalog {
                 count += read as u64;
                 digest.update(&buffer[..read]);
             }
-            if count != metadata.bytes || format!("{:x}", digest.finalize()) != metadata.sha256 {
+            if count != metadata.bytes || hex::encode(digest.finalize()) != metadata.sha256 {
                 return Err(invalid("payload digest mismatch"));
             }
             file.rewind()?;

@@ -268,7 +268,7 @@ impl ZygiskAuthorityRecord {
             operation: self.operation.0,
             boot_id: a.boot_id.clone(),
             generation: a.generation,
-            policy_sha256: format!("{:x}", Sha256::digest(self.intent.wire.as_bytes())),
+            policy_sha256: hex::encode(Sha256::digest(self.intent.wire.as_bytes())),
             directory_device: a.directory_identity.0,
             directory_inode: a.directory_identity.1,
         })

@@ -69,7 +69,7 @@ fn bytes(
         return Err(invalid());
     }
     use sha2::{Digest, Sha256};
-    if format!("{:x}", Sha256::digest(&bytes)) != image.identity.sha256 {
+    if hex::encode(Sha256::digest(&bytes)) != image.identity.sha256 {
         return Err(invalid());
     }
     Ok((bytes, image))

@@ -25,10 +25,9 @@ impl PreflightPlan {
         let series = resolution.series.ok_or("unknown Linux series")?;
         let plan = Self {
             boot_id,
-            manifest_sha256: format!(
-                "{:x}",
-                Sha256::digest(serde_json::to_vec(&catalog.manifest).map_err(|e| e.to_string())?)
-            ),
+            manifest_sha256: hex::encode(Sha256::digest(
+                serde_json::to_vec(&catalog.manifest).map_err(|e| e.to_string())?,
+            )),
             series,
             candidates: resolution
                 .candidates

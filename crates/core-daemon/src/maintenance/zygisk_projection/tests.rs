@@ -38,7 +38,7 @@ fn fixture_libraries(min_bytes: usize) -> (tempfile::TempDir, PreparedProjection
             let mut data = fs::read(&path).unwrap();
             data.resize(min_bytes.max(data.len()), 0);
             payload.bytes = data.len() as u64;
-            payload.sha256 = format!("{:x}", Sha256::digest(&data));
+            payload.sha256 = hex::encode(Sha256::digest(&data));
             fs::write(path, data).unwrap();
         }
         fs::write(manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();

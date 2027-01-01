@@ -392,10 +392,9 @@ pub(crate) use reconcile::GenerationProof;
 
 pub(crate) fn request_hash(request: &CoreReplacementRequest) -> String {
     use sha2::{Digest, Sha256};
-    format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(request).expect("maintenance request encoding"))
-    )
+    hex::encode(Sha256::digest(
+        serde_json::to_vec(request).expect("maintenance request encoding"),
+    ))
 }
 fn valid_boot(boot: &str) -> bool {
     boot.len() == 36

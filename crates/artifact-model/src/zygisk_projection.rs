@@ -24,7 +24,7 @@ pub struct Descriptor {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 fn hash(value: &str, len: usize) -> bool {
     value.len() == len

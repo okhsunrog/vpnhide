@@ -86,7 +86,7 @@ loading. Missing confirmation alone cannot identify the cause.
 
 Requirements:
 
-- Rust 1.99.1 (edition 2024), pinned by the workspace `rust-toolchain.toml`
+- Rust 1.101.0 (edition 2024), pinned by the workspace `rust-toolchain.toml`
 - `rustup show` (installs the pinned toolchain and Android targets)
 - `cargo install cargo-ndk`
 - Android NDK (auto-detected under `~/Android/Sdk/ndk/`; any recent NDK that ships `libclang_rt.builtins-aarch64-android.a` works)

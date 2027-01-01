@@ -4,7 +4,22 @@
 use super::{CanonicalConfig, ConfigEdit, JournalEntry, NativeBackend, PhaseOutcome};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{io, sync::Arc};
+
+// Stream the same JSON bytes as before without allocating a second copy of the config.
+#[derive(Default)]
+struct ReceiptHash(Sha256);
+
+impl io::Write for ReceiptHash {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -24,9 +39,9 @@ impl<T> From<T> for ReceiptValue<T> {
 
 impl<T: Serialize + Eq> ReceiptValue<T> {
     pub(crate) fn fingerprint(value: &T) -> [u8; 32] {
-        let mut hash = Sha256::new();
+        let mut hash = ReceiptHash::default();
         serde_json::to_writer(&mut hash, value).expect("typed receipt value serializes");
-        hash.finalize().into()
+        hash.0.finalize().into()
     }
 
     fn compact(&mut self) {

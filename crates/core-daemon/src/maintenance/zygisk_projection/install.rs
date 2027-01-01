@@ -50,7 +50,7 @@ impl InstallIntent {
                 .is_some_and(|file| {
                     use sha2::{Digest, Sha256};
                     file.identity.sha256
-                        == format!("{:x}", Sha256::digest(self.previous_manifest.as_bytes()))
+                        == hex::encode(Sha256::digest(self.previous_manifest.as_bytes()))
                 });
         old_manifest_valid
             && native_command
@@ -95,10 +95,9 @@ impl InstallIntent {
     }
     pub(crate) fn digest(&self) -> String {
         use sha2::{Digest, Sha256};
-        format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(self).expect("install intent"))
-        )
+        hex::encode(Sha256::digest(
+            serde_json::to_vec(self).expect("install intent"),
+        ))
     }
     /// Independent later user intent wins. A prior generation is never reused
     /// as this boot's authorization; this is only a bounded continuity source.

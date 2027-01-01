@@ -68,7 +68,7 @@ fn producer(path: &Path, component: &str, files: &[(&str, Vec<u8>)], overrides: 
     let mut entries = Vec::new();
     for (name, bytes) in files {
         meta["files"][name] =
-            json!({"bytes":bytes.len(), "sha256":format!("{:x}",Sha256::digest(bytes))});
+            json!({"bytes":bytes.len(), "sha256":hex::encode(Sha256::digest(bytes))});
         entries.push(((*name).to_string(), bytes.clone(), 0o100644, 0));
     }
     for (key, value) in overrides.as_object().unwrap() {
@@ -396,7 +396,7 @@ fn descriptor_binds_exact_package_runtime_and_typed_compatibility() {
     assert_eq!(d.package_bytes, fs::metadata(&p).unwrap().len());
     assert_eq!(
         d.package_sha256,
-        format!("{:x}", Sha256::digest(fs::read(&p).unwrap()))
+        hex::encode(Sha256::digest(fs::read(&p).unwrap()))
     );
     assert_eq!(d.rpc, vpnhide_build_contract::RPC_VERSION);
     assert_eq!(d.journal_max, vpnhide_build_contract::JOURNAL_VERSION);
