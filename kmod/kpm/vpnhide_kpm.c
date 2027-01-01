@@ -2037,7 +2037,9 @@ static long vpnhide_kpm_init(const char *args, const char *event,
 		      ": unsupported kernel layout — refusing to install\n");
 		return -1; /* never guess offsets */
 	}
-	if (off == &vpnhide_off_4_19_backport)
+	if (off == &vpnhide_off_4_14_mtk)
+		logki(MODNAME ": 4.14 MTK batch RX and CFI layout detected\n");
+	else if (off == &vpnhide_off_4_19_backport)
 		logki(MODNAME ": 4.19 networking backport detected\n");
 	vfs_off = vpnhide_select_vfs_offsets((unsigned int)kver);
 	if (resolve_symbols() != 0) {

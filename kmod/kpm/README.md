@@ -226,6 +226,14 @@ and checks for a kernel panic. The field offsets in `kver_offsets.h` and the
 versioned `struct file::f_path` references come from the corresponding kernel
 sources and are accepted only after this harness passes.
 
+Linux 4.14.186 has a second tested layout for the
+[camellian Android 13 sources](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/f4e416aea06c81f1e661d0524c0554f0538d11cb).
+This build combines batch RX, bridge netfilter and Clang CFI. KPM requires
+the matching kernel version and the batch RX, RTNL trace, CFI and conntrack
+symbols before using its packet and IPv6 offsets. The IPv4 address count
+requires a unique matching device layout. Both the AOSP reference and the
+vendor network code were exercised in ARM64 QEMU.
+
 Linux 4.19 has two tested network layouts. The AOSP reference uses the older
 route arguments. The [LineageOS MT6785 tree](https://github.com/LineageOS/android_kernel_xiaomi_mt6785/tree/f97aad3ac38091d7e18adcdf822b0e5d3082a43a)
 backports nexthops and `fib_rt_info`. Both report the same packed kernel

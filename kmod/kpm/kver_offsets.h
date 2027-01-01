@@ -144,6 +144,7 @@ static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_4_9[] = {
 };
 static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_4_14[] = {
 	{ 272, 80, 704, 16, 16, 72, 2 },
+	{ 272, 80, 728, 16, 16, 72, 2 }, /* WIRELESS_EXT and VLAN_8021Q */
 };
 static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_4_19[] = {
 	{ 272, 80, 696, 16, 16, 76, 2 },
@@ -179,8 +180,10 @@ vpnhide_select_ifconf_offsets(unsigned int kver, int backported_419,
 		return vpnhide_ifconf_off_4_4;
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 9))
 		return vpnhide_ifconf_off_4_9;
-	if (VPNHIDE_KVER_FAMILY(kver, 4, 14))
+	if (VPNHIDE_KVER_FAMILY(kver, 4, 14)) {
+		*count = 2;
 		return vpnhide_ifconf_off_4_14;
+	}
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 19))
 		return backported_419 ? vpnhide_ifconf_off_4_19_backport :
 					vpnhide_ifconf_off_4_19;
@@ -556,6 +559,31 @@ static const struct vpnhide_offsets vpnhide_off_4_14 = {
 	.fib_rule_uid_end = 124,
 };
 
+/* MiCode camellian-t-oss f4e416ae, 4.14.186. NET_RX_BATCH_SOLUTION
+ * adds a separate list_head to sk_buff and BRIDGE_NETFILTER adds a
+ * pointer. CFI adds a callback to the timer in inet6_ifaddr.dad_work.
+ * The route and rule structures still use the 4.14 ABI. */
+static const struct vpnhide_offsets vpnhide_off_4_14_mtk = {
+	.skb_len = 144,
+	.socket_sk = 32,
+	.sock_net = 48,
+	.seqfile_size = 8,
+	.seqfile_count = 24,
+	.in_ifaddr_ifa_dev = 24,
+	.inet6_ifaddr_idev = 176,
+	.addr_fill_argno = 6,
+	.fib_info_fib_nhs = 80,
+	.fib_info_fib_nh = 104,
+	.fib_dump_fi_arg = 9,
+	.rt6_via_dst = 1,
+	.rt6_dst = 256,
+	.fib_rule_table = 36,
+	.fib_rule_iifname = 88,
+	.fib_rule_oifname = 104,
+	.fib_rule_uid_start = 120,
+	.fib_rule_uid_end = 124,
+};
+
 /* 4.9 (AOSP common android-4.9-q cuttlefish_defconfig + QEMU-validated).
  * The route/ioctl ABIs match the 4.14 table, but the older delayed_work layout
  * moves inet6_ifaddr.idev to 184. Keep this separate: using the 4.14 offset
@@ -631,8 +659,13 @@ vpnhide_select_offsets(unsigned int kver, unsigned long (*lookup)(const char *))
 			return &vpnhide_off_4_19_backport;
 		return 0;
 	}
-	if (VPNHIDE_KVER_FAMILY(kver, 4, 14))
+	if (VPNHIDE_KVER_FAMILY(kver, 4, 14)) {
+		if (kver == VPNHIDE_KVER(4, 14, 186) &&
+		    lookup("netif_rx_list_ni") && lookup("rtnl_get_btrace") &&
+		    lookup("__cfi_check") && lookup("nf_ct_get_tuple"))
+			return &vpnhide_off_4_14_mtk;
 		return &vpnhide_off_4_14;
+	}
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 9) || VPNHIDE_KVER_FAMILY(kver, 4, 4))
 		return &vpnhide_off_4_9; /* 4.4 is byte-identical to 4.9, see the table */
 	return 0; /* never guess a layout for an unvalidated minor family */

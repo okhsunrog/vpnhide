@@ -23,6 +23,7 @@ static unsigned int golden_socket;
 static int depth, lock_calls, unlock_calls, last_arity, sock_error;
 static int read_helper, sock_helper, lock_helpers;
 static int backport_v4, backport_v6, backport_fnhe;
+static unsigned int mtk_symbols;
 static const void *fault;
 enum {
 	FILE_AT = 0,
@@ -94,6 +95,14 @@ static long read_kernel(void *dst, const void *src, unsigned long size)
 }
 static unsigned long kallsyms_lookup_name(const char *name)
 {
+	if (!strcmp(name, "netif_rx_list_ni"))
+		return mtk_symbols & 1;
+	if (!strcmp(name, "rtnl_get_btrace"))
+		return mtk_symbols & 2;
+	if (!strcmp(name, "__cfi_check"))
+		return mtk_symbols & 4;
+	if (!strcmp(name, "nf_ct_get_tuple"))
+		return mtk_symbols & 8;
 	if (!strcmp(name, "fib_nh_common_init"))
 		return backport_v4;
 	if (!strcmp(name, "fib6_nh_init"))
@@ -237,6 +246,30 @@ static void controls(unsigned int version, unsigned int ip, unsigned int head,
 	refused(400000);
 	assert(reads < 25000); /* cyclic input cannot strand a kernel caller */
 }
+static void check_414_layouts(void)
+{
+	const unsigned int version = VPNHIDE_KVER(4, 14, 186);
+
+	for (mtk_symbols = 0; mtk_symbols < 15; mtk_symbols++) {
+		off = vpnhide_select_offsets(version, kallsyms_lookup_name);
+		assert(off && off->skb_len == 120 &&
+		       off->inet6_ifaddr_idev == 168);
+	}
+	off = vpnhide_select_offsets(version, kallsyms_lookup_name);
+	assert(off && off->skb_len == 144 && off->inet6_ifaddr_idev == 176);
+	assert(off->rt6_via_dst && off->rt6_dst == 256);
+	assert(off->fib_dump_fi_arg == 9 && off->fib_info_fib_nh == 104);
+	controls(version, 728, 272, 80, 72);
+	setup(version);
+	pointer(DEV1 + 704, at(INDEV1));
+	pointer(DEV2 + 704, at(INDEV2));
+	refused(120);
+	assert(vpnhide_select_offsets(VPNHIDE_KVER(4, 14, 185),
+				      kallsyms_lookup_name) ==
+	       &vpnhide_off_4_14);
+	mtk_symbols = 0;
+}
+
 static void check_419_layouts(void)
 {
 	const unsigned int version = VPNHIDE_KVER(4, 19, 255);
@@ -273,6 +306,7 @@ int main(void)
 	controls((4 << 16) + (4 << 8), 696, 272, 80, 72);
 	controls((4 << 16) + (9 << 8), 720, 288, 80, 72);
 	controls((4 << 16) + (14 << 8), 704, 272, 80, 72);
+	check_414_layouts();
 	controls((4 << 16) + (19 << 8), 696, 272, 80, 76);
 	check_419_layouts();
 	controls((5 << 16) + (4 << 8), 720, 144, 80, 76);
