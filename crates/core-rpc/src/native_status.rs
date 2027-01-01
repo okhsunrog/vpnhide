@@ -377,20 +377,21 @@ impl crate::StateSnapshot {
             .selected
             .clone()
             .or_else(|| view.observed.map(unknown_source));
-        view.required_hooks = self
-            .config
-            .as_ref()
-            .zip(view.displayed.as_ref())
-            .map(|(config, source)| desired_hooks(config, source.backend));
-        view.installed_hooks = view
-            .runtime
-            .as_ref()
-            .filter(|status| {
-                view.displayed
-                    .as_ref()
-                    .is_some_and(|source| source.backend == status.backend)
-            })
-            .map(|status| status.installed_hooks);
+        let current = view.runtime.as_ref().filter(|status| {
+            view.displayed
+                .as_ref()
+                .is_some_and(|source| source.backend == status.backend)
+        });
+        view.required_hooks =
+            self.config
+                .as_ref()
+                .zip(view.displayed.as_ref())
+                .map(|(config, source)| {
+                    let gated =
+                        current.map_or(0, |s| s.backend.kernel_gated_hooks(s.kernel_version));
+                    desired_hooks(config, source.backend) & !gated
+                });
+        view.installed_hooks = current.map(|status| status.installed_hooks);
         view.missing_hooks = view
             .required_hooks
             .zip(view.installed_hooks)

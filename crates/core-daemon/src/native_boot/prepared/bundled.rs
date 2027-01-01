@@ -535,8 +535,14 @@ fn resident_support(
         NativeBackend::Kpm => Backend::Kpm,
         NativeBackend::Zygisk => return None,
     };
-    (status.backend == expected as u32 && status.allows_configuration())
-        .then(|| compiled(status.hooks, wire_capacity, true))
+    // Admission compares policy coverage, not just installed hook bits.
+    (status.backend == expected as u32 && status.allows_configuration()).then(|| {
+        compiled(
+            status.hooks | backend.kernel_gated_hooks(status.kver),
+            wire_capacity,
+            true,
+        )
+    })
 }
 
 /// Rebind only the same active generation. A staged/replaced bundle cannot change
@@ -960,6 +966,29 @@ mod tests {
         raw.extend_from_slice(b"\n ");
         fs::write(path, raw).unwrap();
         assert!(prepared.validate_binding().is_err());
+    }
+
+    #[test]
+    fn legacy_kpm_admits_bind_without_claiming_other_missing_hooks() {
+        let bind = Hook::SocketBindInterface.bit();
+        let support = |kver| {
+            resident_support(
+                vpnhide_protocol::Status {
+                    backend: Backend::Kpm as u32,
+                    kver,
+                    hooks: 0x3ff,
+                    error: 0,
+                },
+                NativeBackend::Kpm,
+                1023,
+            )
+            .unwrap()
+            .hooks
+        };
+        assert_eq!(support(0x413ff), 0x3ff | bind);
+        assert_eq!(support(0x50300), 0x3ff);
+        assert_eq!(support(0), 0x3ff);
+        assert_eq!(NativeBackend::Kmod.kernel_gated_hooks(0x413ff), 0);
     }
 
     #[test]

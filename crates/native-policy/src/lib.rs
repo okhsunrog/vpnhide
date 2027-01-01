@@ -62,6 +62,17 @@ pub struct Limits {
 }
 
 impl NativeHookFamily {
+    /// KPM deliberately leaves binding to the kernel's CAP_NET_RAW check
+    /// before Linux 5.3 (see socket_bind_hook_required in vpnhide_kpm.c).
+    /// An absent version is not evidence that the kernel covers the check.
+    pub fn kernel_gated_hooks(self, kver: u32) -> u32 {
+        if self == Self::Kpm && (0x040400..0x050300).contains(&kver) {
+            Hook::SocketBindInterface.bit()
+        } else {
+            0
+        }
+    }
+
     pub fn limits(self) -> Limits {
         Limits {
             target_uids: vpnhide_protocol::MAX_TARGET_UIDS,

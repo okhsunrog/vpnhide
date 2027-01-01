@@ -170,6 +170,41 @@ mod tests {
     }
 
     #[test]
+    fn legacy_kpm_does_not_need_the_bind_hook_but_missing_filters_still_count() {
+        let mut snapshot = state(NativeBackend::Kpm);
+        let status = status_mut(&mut snapshot);
+        status.kernel_version = 0x413ff;
+        status.installed_hooks = 0x3ff;
+        let view = snapshot.native_view();
+        assert_eq!(view.installed_hooks, Some(0x3ff));
+        assert_eq!(view.required_hooks, Some(0x3ff));
+        assert_eq!(view.missing_hooks, Some(0));
+        assert_eq!(view.setup, NativeSetupHealth::SetupReady);
+
+        status_mut(&mut snapshot).installed_hooks &= !Hook::DevIoctl.bit();
+        assert_eq!(
+            snapshot.native_view().missing_hooks,
+            Some(Hook::DevIoctl.bit())
+        );
+        assert_eq!(
+            snapshot.native_view().setup,
+            NativeSetupHealth::PartialHooks
+        );
+        status_mut(&mut snapshot).installed_hooks = 0x3ff;
+        for version in [0, 0x50300, 0x50401] {
+            status_mut(&mut snapshot).kernel_version = version;
+            assert_eq!(
+                snapshot.native_view().missing_hooks,
+                Some(Hook::SocketBindInterface.bit())
+            );
+            assert_eq!(
+                snapshot.native_view().setup,
+                NativeSetupHealth::PartialHooks
+            );
+        }
+    }
+
+    #[test]
     fn only_failed_current_selection_explains_provider_or_kpm_inventory_problems() {
         use NativeSetupHealth as H;
         let mut s = state(NativeBackend::Zygisk);

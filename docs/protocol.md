@@ -276,6 +276,9 @@ error <code>
   native `CAP_NET_RAW` gate below 5.3, so a full install there is 10 bits and
   `error 0x0`, not `partial_hooks`. Readers must judge completeness from the
   backend's own `error`, not by diffing `hooks` against the universal set.
+  Core excludes that bit from the installation requirements for a live
+  pre-5.3 KPM and applies the same rule to backend selection. It keeps the
+  installed mask verbatim. The socket self-test still measures actual access.
 - `error <code>` — `0x0` = healthy; non-zero is the single dominant fault code
   (§5.1). At most one `error` line.
 
