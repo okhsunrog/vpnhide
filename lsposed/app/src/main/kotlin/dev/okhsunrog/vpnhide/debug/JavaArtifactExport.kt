@@ -13,8 +13,8 @@ internal data class JavaArtifacts(
     val status: String,
 ) : AutoCloseable {
     override fun close() {
-        entries.forEach { runCatching { it.file.delete() } }
-        entries.mapNotNull { it.file.parentFile }.distinct().forEach { runCatching { it.delete() } }
+        entries.forEach { val _ = runCatching { it.file.delete() } }
+        entries.mapNotNull { it.file.parentFile }.distinct().forEach { val _ = runCatching { it.delete() } }
     }
 }
 

@@ -47,7 +47,7 @@ internal fun CanonicalPreferenceSwitch(
         progress = requested != null || pending != null,
         onDisabledClick =
             if (state.mode != ConfigCoordinatorMode.Open) {
-                { checkWrite() }
+                { val _ = checkWrite() }
             } else {
                 null
             },
@@ -56,7 +56,7 @@ internal fun CanonicalPreferenceSwitch(
             requested = value
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    write(value)
+                    val _ = write(value)
                 } finally {
                     requested = null
                 }

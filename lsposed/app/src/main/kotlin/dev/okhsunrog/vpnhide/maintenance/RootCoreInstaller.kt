@@ -44,7 +44,7 @@ internal object RootCoreInstaller {
             Thread.currentThread().interrupt()
             InstallResult.Unknown
         } finally {
-            runCatching { child.inputStream.close() }
+            val _ = runCatching { child.inputStream.close() }
         }
     }
 }

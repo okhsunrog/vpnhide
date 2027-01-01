@@ -309,7 +309,7 @@ private fun captureCallbacks(
     try {
         Thread.sleep(captureMs)
     } finally {
-        registered.forEach { runCatching { cm.unregisterNetworkCallback(it) } }
+        registered.forEach { val _ = runCatching { cm.unregisterNetworkCallback(it) } }
     }
     return sink.sortedBy { it.tMs }
 }
@@ -347,10 +347,10 @@ private fun capturePendingIntent(
         )
     } finally {
         intents.forEach { pi ->
-            runCatching { cm.unregisterNetworkCallback(pi) }
-            runCatching { pi.cancel() }
+            val _ = runCatching { cm.unregisterNetworkCallback(pi) }
+            val _ = runCatching { pi.cancel() }
         }
-        runCatching { context.unregisterReceiver(receiver) }
+        val _ = runCatching { context.unregisterReceiver(receiver) }
     }
 }
 

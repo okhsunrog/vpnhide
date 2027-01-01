@@ -104,7 +104,7 @@ internal class ObservationCoordinator<T>(
         val transition = reduceObservation(previous, event)
         mutableState.value = transition.state
         // Only short synchronous invalidation callbacks run here, never reads or waits.
-        runCatching { changed(previous, transition.state) }
+        val _ = runCatching { changed(previous, transition.state) }
         transition.effects.forEach { effect ->
             when (effect) {
                 is ObservationEffect.Load -> {

@@ -113,7 +113,7 @@ internal fun HelpScreen(
             }
 
             else -> {
-                runCatching { uriHandler.openUri(href) }
+                val _ = runCatching { uriHandler.openUri(href) }
             }
         }
     }

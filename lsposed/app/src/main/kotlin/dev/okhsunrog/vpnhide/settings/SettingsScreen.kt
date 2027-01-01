@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -51,7 +54,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -72,7 +75,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
@@ -858,7 +860,7 @@ private fun SuperkeySettingsSection() {
     val repository by CanonicalConfigRepository.state.collectAsStateWithLifecycle()
     val pending = CanonicalToggle.RememberSuperkey in repository.pending
     val checkWrite = LocalConfigWriteAccess.current
-    var superkey by remember { mutableStateOf("") }
+    val superkey = remember { TextFieldState() }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val remembered = targets?.apatchSuperkeySaved == true
@@ -884,15 +886,13 @@ private fun SuperkeySettingsSection() {
                 ),
             icon = Icons.Default.Lock,
         )
-        OutlinedTextField(
-            value = superkey,
-            onValueChange = {
-                superkey = it
-                status = null
-            },
+        LaunchedEffect(superkey.text) {
+            if (superkey.text.isNotEmpty()) status = null
+        }
+        OutlinedSecureTextField(
+            state = superkey,
+            textObfuscationMode = TextObfuscationMode.Hidden,
             label = { Text(stringResource(R.string.settings_superkey_placeholder)) },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -908,7 +908,7 @@ private fun SuperkeySettingsSection() {
                         saving = false
                         status = if (exit == 0) clearedMessage else failedMessage
                         if (exit == 0) {
-                            superkey = ""
+                            superkey.clearText()
                         }
                     }
                 },
@@ -924,17 +924,17 @@ private fun SuperkeySettingsSection() {
                     }
                     saving = true
                     status = null
-                    val keyToWrite = superkey
+                    val keyToWrite = superkey.text.toString()
                     scope.launch {
                         val exit = withContext(Dispatchers.IO) { writeSuperkeySetting(remember = true, superkey = keyToWrite) }
                         saving = false
                         status = if (exit == 0) storedMessage else failedMessage
                         if (exit == 0) {
-                            superkey = ""
+                            superkey.clearText()
                         }
                     }
                 },
-                enabled = !saving && !pending && superkey.isNotBlank() && targets != null,
+                enabled = !saving && !pending && superkey.text.isNotBlank() && targets != null,
                 modifier = Modifier.weight(1f),
             ) {
                 if (saving || pending) {

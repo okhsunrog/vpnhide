@@ -10,7 +10,7 @@ internal object JavaHookDiagnostics {
         key: String,
         value: String,
     ) {
-        runCatching { LsposedStats.setJavaDiagnostics(report.record(key, value)) }
+        val _ = runCatching { LsposedStats.setJavaDiagnostics(report.record(key, value)) }
     }
 
     fun inspect(

@@ -40,8 +40,9 @@ internal fun discardJavaArtifacts(
     files: List<File>,
 ) {
     files.take(13).forEach { file ->
-        runCatching {
-            javaArtifactEntries(exportRoot, listOf(file), requireManifest = false).forEach { it.file.delete() }
-        }
+        val _ =
+            runCatching {
+                javaArtifactEntries(exportRoot, listOf(file), requireManifest = false).forEach { it.file.delete() }
+            }
     }
 }

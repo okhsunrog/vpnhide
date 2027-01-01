@@ -154,7 +154,7 @@ class CoreDownloadTest {
                 readReleaseAsset(ZIP, {
                     attempts++
                     Response(it, status, ZIP)
-                }) { it.readBytes() }
+                }) { error("Unexpected response body for HTTP $status") }
             }
             assertTrue(attempts in 1..4)
         }

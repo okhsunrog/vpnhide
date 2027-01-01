@@ -206,7 +206,7 @@ internal object CoreRoot {
         val client = transport ?: return CoreEffectOutcome.FailedKnown
         return try {
             if (acquire) client.acquireDebugLease(id) else client.releaseDebugLease(id)
-            runCatching { CoreSessions.client?.read() }
+            val _ = runCatching { CoreSessions.client?.read() }
             CoreEffectOutcome.Ok
         } catch (e: CancellationException) {
             throw e

@@ -95,7 +95,7 @@ internal class FrameworkFixtureChannel {
             // This ACK is only consumed by the live run. Atomic publication is sufficient.
             Os.rename(temporary, "$FRAMEWORK_DIRECTORY/$FRAMEWORK_ACK_FILE")
         } finally {
-            runCatching { Os.remove(temporary) }
+            val _ = runCatching { Os.remove(temporary) }
         }
     }
 

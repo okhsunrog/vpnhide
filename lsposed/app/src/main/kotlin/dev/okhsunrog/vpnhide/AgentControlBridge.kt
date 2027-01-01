@@ -109,8 +109,8 @@ private class BridgeServer(
 
     fun stop() {
         running = false
-        runCatching { socket.close() }
-        runCatching { activeClient?.close() }
+        val _ = runCatching { socket.close() }
+        val _ = runCatching { activeClient?.close() }
         if (::worker.isInitialized) worker.interrupt()
     }
 
