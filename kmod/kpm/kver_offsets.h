@@ -587,14 +587,7 @@ static const struct vpnhide_offsets vpnhide_off_4_14_mtk = {
 /* 4.9 (AOSP common android-4.9-q cuttlefish_defconfig + QEMU-validated).
  * The route/ioctl ABIs match the 4.14 table, but the older delayed_work layout
  * moves inet6_ifaddr.idev to 184. Keep this separate: using the 4.14 offset
- * makes RTM_GETADDR dereference unrelated state on 4.9.
- *
- * Also covers 4.4 (AOSP common android-4.4-p, 4.4.302): every structure and hook
- * signature the KPM reads is byte-identical to 4.9 (verified against the 4.4-p
- * tree), and a separate harness run boots a from-source 4.4 Image. The
- * inet6_ifaddr/delayed_work prefix that pins idev@184 is unchanged from 4.9, and
- * vfs_getattr still takes two args (the kver<4.11 gate in vpnhide_kpm.c already
- * covers both). */
+ * makes RTM_GETADDR dereference unrelated state on 4.9. */
 static const struct vpnhide_offsets vpnhide_off_4_9 = {
 	.skb_len = 120,
 	.netdev_name = 0,
@@ -618,6 +611,30 @@ static const struct vpnhide_offsets vpnhide_off_4_9 = {
 	.rt6_via_dst = 1,
 	/* Android 4.9 starts dst_entry with rcu_head + child; dev follows at +24.
 	 * Android 4.14 moved dev to the first field, hence its separate +0 value. */
+	.rt6_dst_dev = 24,
+	.rt6_dst = 256,
+	.fib_rule_table = 36,
+	.fib_rule_iifname = 88,
+	.fib_rule_oifname = 104,
+	.fib_rule_uid_start = 120,
+	.fib_rule_uid_end = 124,
+};
+
+/* Android 4.4-p (875c0cc8). Both inet6_fill_ifaddr and
+ * inet6_ifa_finish_destroy use idev at 192, eight bytes past 4.9. */
+static const struct vpnhide_offsets vpnhide_off_4_4 = {
+	.skb_len = 120,
+	.socket_sk = 32,
+	.sock_net = 48,
+	.seqfile_size = 8,
+	.seqfile_count = 24,
+	.in_ifaddr_ifa_dev = 24,
+	.inet6_ifaddr_idev = 192,
+	.addr_fill_argno = 6,
+	.fib_info_fib_nhs = 80,
+	.fib_info_fib_nh = 104,
+	.fib_dump_fi_arg = 9,
+	.rt6_via_dst = 1,
 	.rt6_dst_dev = 24,
 	.rt6_dst = 256,
 	.fib_rule_table = 36,
@@ -666,8 +683,10 @@ vpnhide_select_offsets(unsigned int kver, unsigned long (*lookup)(const char *))
 			return &vpnhide_off_4_14_mtk;
 		return &vpnhide_off_4_14;
 	}
-	if (VPNHIDE_KVER_FAMILY(kver, 4, 9) || VPNHIDE_KVER_FAMILY(kver, 4, 4))
-		return &vpnhide_off_4_9; /* 4.4 is byte-identical to 4.9, see the table */
+	if (VPNHIDE_KVER_FAMILY(kver, 4, 9))
+		return &vpnhide_off_4_9;
+	if (VPNHIDE_KVER_FAMILY(kver, 4, 4))
+		return &vpnhide_off_4_4;
 	return 0; /* never guess a layout for an unvalidated minor family */
 }
 

@@ -304,7 +304,9 @@ int main(void)
 {
 	_Static_assert(sizeof(void *) == 8, "models the ARM64 kernel");
 	controls((4 << 16) + (4 << 8), 696, 272, 80, 72);
+	assert(off->inet6_ifaddr_idev == 192);
 	controls((4 << 16) + (9 << 8), 720, 288, 80, 72);
+	assert(off->inet6_ifaddr_idev == 184);
 	controls((4 << 16) + (14 << 8), 704, 272, 80, 72);
 	check_414_layouts();
 	controls((4 << 16) + (19 << 8), 696, 272, 80, 76);

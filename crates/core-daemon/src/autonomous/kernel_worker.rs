@@ -50,6 +50,17 @@ fn drop_privileges(uid: u32, gid: u32, parent: libc::pid_t) -> io::Result<()> {
     Ok(())
 }
 
+fn no_new_privs_consistent(child: &str) -> io::Result<bool> {
+    // Both prctl checks are mandatory: we set the flag before exec and the
+    // child reads it back before signalling readiness. Older kernels (4.4,
+    // 4.9) do not expose this field in procfs for any process.
+    if let Some(value) = child.lines().find_map(|s| s.strip_prefix("NoNewPrivs:")) {
+        return Ok(value.trim() == "1");
+    }
+    let parent = process::bounded_text(Path::new("/proc/self/status"), 16 * 1024)?;
+    Ok(!parent.lines().any(|s| s.starts_with("NoNewPrivs:")))
+}
+
 fn identity(
     pid: u32,
     uid: u32,
@@ -78,7 +89,7 @@ fn identity(
         || !matches_ids("Gid:", gid)
         || field("Groups:") != "3003"
         || field("Threads:") != "1"
-        || field("NoNewPrivs:") != "1"
+        || !no_new_privs_consistent(&status)?
         || ["CapInh:", "CapPrm:", "CapEff:", "CapAmb:"]
             .into_iter()
             .any(|key| u64::from_str_radix(field(key), 16) != Ok(0))
@@ -207,3 +218,19 @@ fn observe_probes(interface: &str, routes: Option<&RouteFixtureSpec>) -> NativeM
 
 mod twin;
 pub use twin::{TWIN_MODE, TwinMeasurements, observe_twin, twin_worker};
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_missing_proc_field_must_also_be_missing_for_core() {
+        use super::no_new_privs_consistent;
+        assert!(no_new_privs_consistent("NoNewPrivs:\t1\n").unwrap());
+        assert!(!no_new_privs_consistent("NoNewPrivs:\t0\n").unwrap());
+        assert!(!no_new_privs_consistent("NoNewPrivs:\n").unwrap());
+        let parent = std::fs::read_to_string("/proc/self/status").unwrap();
+        assert_eq!(
+            no_new_privs_consistent("Threads:\t1\n").unwrap(),
+            !parent.lines().any(|line| line.starts_with("NoNewPrivs:"))
+        );
+    }
+}

@@ -199,7 +199,7 @@ offset table but can still fail to register a probe. Therefore:
 KPM installs ten base hooks and the optional filesystem-path group. On Linux
 5.3 and later it also intercepts interface binding before socket state changes.
 On older kernels it relies on the kernel's own permission check. The bind
-probe checks socket state from another UID. The 4.14 and 4.19 TUN tests require the
+probe checks socket state from another UID. The 4.x TUN tests require the
 same permission denial on both interfaces in both boots.
 
 CI builds one relocatable `.kpm`, embeds it with KernelPatch, and boots these

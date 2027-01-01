@@ -165,6 +165,12 @@ no routing lookup. Creation and cleanup check the exact marker, priority,
 action, interface or UID, and both readers. A missing protocol alone cannot
 identify a rule for deletion.
 
+The two TUNs used for the routing checks carry explicit host routes only.
+Assigning the destinations as local addresses would also create IPv6
+loopback routes on Linux 4.4 and 4.9. The address and interface probes
+have their own TUNs. Where `statx` returns `ENOSYS`, the direct path probe
+uses the ABI's older stat-at syscall. Access denials remain denials.
+
 The two KPM QEMU boots use
 different policies to test exposure and concealment independently.
 Non-target UID checks belong in QEMU only.

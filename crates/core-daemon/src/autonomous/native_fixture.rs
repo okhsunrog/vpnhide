@@ -159,27 +159,37 @@ pub struct NativeCompletion {
     pub binding: vpnhide_diagnostic_model::ScopedBindResult,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Vpn,
+    Twin,
+    Route,
+}
+
 impl TunFixture {
     pub fn create(session: u64) -> io::Result<Self> {
         Self::create_detailed(session).map_err(|failure| failure.error)
     }
     pub fn create_detailed(session: u64) -> Result<Self, FixtureCreateFailure> {
-        Self::create_detailed_inner(session, SetupFault::None, false)
+        Self::create_detailed_inner(session, SetupFault::None, Purpose::Vpn)
+    }
+    pub(super) fn for_routes(session: u64) -> Result<Self, FixtureCreateFailure> {
+        Self::create_detailed_inner(session, SetupFault::None, Purpose::Route)
     }
     pub fn create_twin(session: u64) -> Result<Self, FixtureCreateFailure> {
         Self::create_detailed_inner(
             NativeFixtureSpec::twin_session(session),
             SetupFault::None,
-            true,
+            Purpose::Twin,
         )
     }
     fn create_detailed_inner(
         session: u64,
         fault: SetupFault,
-        twin: bool,
+        purpose: Purpose,
     ) -> Result<Self, FixtureCreateFailure> {
         let mut ownership = SetupOwnership::default();
-        Self::create_owned(session, &mut ownership, fault, twin).map_err(|error| {
+        Self::create_owned(session, &mut ownership, fault, purpose).map_err(|error| {
             let cleanup = ownership.spec.map(|spec| {
                 let observed = fixture::observe(&spec.interface.name);
                 let cleaned = vpnhide_diagnostic_model::cleanup_confirmed(&spec, &observed);
@@ -194,21 +204,23 @@ impl TunFixture {
     }
     #[cfg(feature = "fixture-oracle")]
     pub fn failed_setup_for_oracle(session: u64) -> FixtureCreateFailure {
-        match Self::create_detailed_inner(session, SetupFault::AfterAllocation, false) {
+        match Self::create_detailed_inner(session, SetupFault::AfterAllocation, Purpose::Vpn) {
             Err(failure) => failure,
             Ok(_) => panic!("setup fault did not fire"),
         }
     }
     #[cfg(feature = "fixture-oracle")]
     pub fn partial_address_setup_for_oracle(session: u64) -> io::Result<Self> {
-        Self::create_detailed_inner(session, SetupFault::AfterIpv4, false).map_err(|v| v.error)
+        Self::create_detailed_inner(session, SetupFault::AfterIpv4, Purpose::Vpn)
+            .map_err(|v| v.error)
     }
     fn create_owned(
         session: u64,
         ownership: &mut SetupOwnership,
         fault: SetupFault,
-        twin: bool,
+        purpose: Purpose,
     ) -> io::Result<Self> {
+        let twin = purpose == Purpose::Twin;
         let name = if twin {
             NativeFixtureSpec::generated_name(session, true)
         } else {
@@ -291,11 +303,16 @@ impl TunFixture {
         }
         let index = fixture::index(&name)
             .map_err(|e| invalid(format!("fixture index unavailable: {e:?}")))?;
-        let address_setup = addresses::install(
-            ownership.spec.as_ref().expect("allocated identity"),
-            &negative,
-            fault,
-        );
+        // Routes have their own explicit destinations. Assigning those IPs
+        // as local addresses creates extra routes via lo on 4.4 and 4.9.
+        let address_setup = match purpose {
+            Purpose::Route => Ok(()),
+            Purpose::Vpn | Purpose::Twin => addresses::install(
+                ownership.spec.as_ref().expect("allocated identity"),
+                &negative,
+                fault,
+            ),
+        };
         let root_start = fixture::observe(&name);
         let spec = NativeFixtureSpec {
             session,

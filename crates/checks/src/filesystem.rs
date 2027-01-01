@@ -26,10 +26,42 @@ fn outcome(result: libc::c_long) -> Sample<bool> {
         Sample::Error(ProbeError::Errno(errno))
     }
 }
-// Linux UAPI include/uapi/linux/stat.h: statx is exactly 256 bytes on both
-// ARM ABIs. No raw kernel stat/stat64 layout or private offsets are guessed.
+// Linux statx is 256 bytes on both ARM ABIs. The older stat/stat64 results
+// also fit this aligned buffer. Only the return value is used.
 #[repr(C, align(8))]
-struct StatxBytes([u8; 256]);
+struct StatBytes([u8; 256]);
+
+fn direct_stat(path: &CStr) -> libc::c_long {
+    let mut value = StatBytes([0; 256]);
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_statx,
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            0,
+            1u32,
+            value.0.as_mut_ptr(),
+        )
+    };
+    // Linux 4.4 and 4.9 lack statx. Preserve all path results and denials.
+    if rc != -1 || io::Error::last_os_error().raw_os_error() != Some(libc::ENOSYS) {
+        return rc;
+    }
+    #[cfg(target_pointer_width = "64")]
+    let stat_at = libc::SYS_newfstatat;
+    #[cfg(target_pointer_width = "32")]
+    let stat_at = libc::SYS_fstatat64;
+    unsafe {
+        libc::syscall(
+            stat_at,
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            value.0.as_mut_ptr(),
+            0,
+        )
+    }
+}
+
 fn lookup(path: &CStr, actor: NativeReadActor, vector: FilesystemVector) -> Sample<bool> {
     match vector {
         FilesystemVector::Stat => {
@@ -39,17 +71,7 @@ fn lookup(path: &CStr, actor: NativeReadActor, vector: FilesystemVector) -> Samp
                         let mut value: libc::stat = std::mem::zeroed();
                         libc::stat(path.as_ptr(), &mut value) as libc::c_long
                     }
-                    NativeReadActor::Syscall => {
-                        let mut value = StatxBytes([0; 256]);
-                        libc::syscall(
-                            libc::SYS_statx,
-                            libc::AT_FDCWD,
-                            path.as_ptr(),
-                            0,
-                            1u32,
-                            value.0.as_mut_ptr(),
-                        )
-                    }
+                    NativeReadActor::Syscall => direct_stat(path),
                 }
             };
             outcome(result)
@@ -119,8 +141,8 @@ mod tests {
     use super::*;
     #[test]
     fn actual_host_lookup_actors_see_loopback_and_absent_owned_name() {
-        assert_eq!(std::mem::size_of::<StatxBytes>(), 256);
-        assert_eq!(std::mem::align_of::<StatxBytes>(), 8);
+        assert_eq!(std::mem::size_of::<StatBytes>(), 256);
+        assert_eq!(std::mem::align_of::<StatBytes>(), 8);
         for name in ["tunabcdef123456", "vhtabcdef123456"] {
             let measured = observe(name);
             assert!(measured.bounded());

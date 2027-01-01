@@ -28,6 +28,17 @@ fn production_route_fixture_coexists_with_native_fixture_and_reclaims_both() -> 
     let observed = vpnhide_checks::route::observe().scoped(&issued);
     assert!(observed.scoped_for(&issued));
     let mut worker = vpnhide_checks::fixture::observe(&native.spec.interface.name);
+    // Neither route destination is a local IP. Otherwise the kernel may
+    // synthesize an extra route through lo, even with no VPN exposed.
+    let addresses = worker.addresses.as_ref().unwrap();
+    assert_eq!(addresses.actors.len(), 2);
+    for ordinary in [false, true] {
+        let (v4, v6) = vpnhide_diagnostic_model::fixture_addresses(issued.role_session(ordinary));
+        for actor in &addresses.actors {
+            let rows = actor.netlink.value().expect("complete address dump");
+            assert!(!rows.iter().any(|a| a.address == v4 || a.address == v6));
+        }
+    }
     worker.routes = Some(observed.clone());
     let transported = serde_json::to_vec(&worker).expect("serialize combined report");
     assert!(transported.len() < vpnhide_core_rpc::MAX_FRAME_BYTES);

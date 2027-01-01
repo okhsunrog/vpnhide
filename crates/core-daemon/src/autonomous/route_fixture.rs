@@ -215,7 +215,7 @@ impl RouteFixture {
         if !plan.current() {
             return Err(invalid("route creation namespace/boot changed"));
         }
-        let down = match TunFixture::create_detailed(plan.spec.role_session(ordinary)) {
+        let down = match TunFixture::for_routes(plan.spec.role_session(ordinary)) {
             Ok(v) => v,
             Err(failure) => {
                 plan.created |= failure.resource_created;
