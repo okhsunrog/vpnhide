@@ -148,6 +148,9 @@ static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_4_14[] = {
 static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_4_19[] = {
 	{ 272, 80, 696, 16, 16, 76, 2 },
 };
+static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_4_19_backport[] = {
+	{ 264, 80, 720, 16, 16, 76, 1 },
+};
 static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_5_4[] = {
 	{ 144, 80, 720, 16, 16, 76, 2 },
 };
@@ -168,7 +171,8 @@ static const struct vpnhide_ifconf_offsets vpnhide_ifconf_off_6_12[] = {
 	{ 144, 352, 968, 16, 16, 76, 1 },
 };
 static inline const struct vpnhide_ifconf_offsets *
-vpnhide_select_ifconf_offsets(unsigned int kver, unsigned int *count)
+vpnhide_select_ifconf_offsets(unsigned int kver, int backported_419,
+			      unsigned int *count)
 {
 	*count = 1;
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 4))
@@ -178,7 +182,8 @@ vpnhide_select_ifconf_offsets(unsigned int kver, unsigned int *count)
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 14))
 		return vpnhide_ifconf_off_4_14;
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 19))
-		return vpnhide_ifconf_off_4_19;
+		return backported_419 ? vpnhide_ifconf_off_4_19_backport :
+					vpnhide_ifconf_off_4_19;
 	if (VPNHIDE_KVER_FAMILY(kver, 5, 4))
 		return vpnhide_ifconf_off_5_4;
 	if (VPNHIDE_KVER_FAMILY(kver, 5, 10)) {
@@ -469,6 +474,39 @@ static const struct vpnhide_offsets vpnhide_off_4_19 = {
 	.fib_rule_uid_end = 124,
 };
 
+/* Android 4.19 with the nexthop and fib_rt_info backports. Measured on
+ * LineageOS mt6785 f97aad3ac380. This keeps the six-argument address
+ * fillers and 4.x socket, but neither the AOSP 4.19 FIB nor its skb layout.
+ * The patch level alone cannot distinguish these kernels.
+ */
+static const struct vpnhide_offsets vpnhide_off_4_19_backport = {
+	.skb_len = 128,
+	.netdev_name = 0,
+	.socket_sk = 32,
+	.sock_net = 48,
+	.seqfile_buf = 0,
+	.seqfile_size = 8,
+	.seqfile_count = 24,
+	.in_ifaddr_ifa_dev = 24,
+	.in_device_dev = 0,
+	.inet6_ifaddr_idev = 216,
+	.inet6_dev_dev = 0,
+	.addr_fill_argno = 6,
+	.fib_info_fib_nhs = 96,
+	.fib_info_nh = 104,
+	.fib_info_fib_nh = 128,
+	.fib_dump_fi_arg = 4,
+	.fib_dump_fi_via_fri = 1,
+	.fib6_info_nh = 152,
+	.fib6_info_fib6_nh = 160,
+	.fib6_info_fib6_dst = 64,
+	.fib_rule_table = 36,
+	.fib_rule_iifname = 88,
+	.fib_rule_oifname = 104,
+	.fib_rule_uid_start = 120,
+	.fib_rule_uid_end = 124,
+};
+
 /* 4.14 (AOSP common android-4.14-q cuttlefish_defconfig + QEMU-validated).
  * fib_dump_info uses the legacy
  * <5.6 prototype (fi at arg 9), there are no nexthop objects, and IPv6 still
@@ -567,7 +605,7 @@ static const struct vpnhide_offsets vpnhide_off_4_9 = {
  * rather than selecting an unverified layout.
  */
 static inline const struct vpnhide_offsets *
-vpnhide_select_offsets(unsigned int kver)
+vpnhide_select_offsets(unsigned int kver, unsigned long (*lookup)(const char *))
 {
 	if (VPNHIDE_KVER_FAMILY(kver, 6, 12))
 		return &vpnhide_off_6_12;
@@ -579,8 +617,20 @@ vpnhide_select_offsets(unsigned int kver)
 		return &vpnhide_off_5_x;
 	if (VPNHIDE_KVER_FAMILY(kver, 5, 4))
 		return &vpnhide_off_5_4;
-	if (VPNHIDE_KVER_FAMILY(kver, 4, 19))
-		return &vpnhide_off_4_19;
+	if (VPNHIDE_KVER_FAMILY(kver, 4, 19)) {
+		int v4 = !!lookup("fib_nh_common_init");
+		int v6 = !!lookup("fib6_nh_init");
+
+		if (!v4 && !v6)
+			return &vpnhide_off_4_19;
+		/* A partial backport cannot identify the calling convention
+		 * of fib_dump_info. In particular, never treat a table ID as
+		 * the address of a fib_rt_info. */
+		if (v4 && v6 && lookup("fib_dump_info_fnhe") &&
+		    lookup("copy_from_kernel_nofault"))
+			return &vpnhide_off_4_19_backport;
+		return 0;
+	}
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 14))
 		return &vpnhide_off_4_14;
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 9) || VPNHIDE_KVER_FAMILY(kver, 4, 4))
@@ -595,9 +645,8 @@ vpnhide_select_vfs_offsets(unsigned int kver)
 		return &vpnhide_vfs_off_6_12;
 	if (VPNHIDE_KVER_FAMILY(kver, 6, 6))
 		return &vpnhide_vfs_off_6_6;
-	if (vpnhide_select_offsets(kver))
-		return &vpnhide_vfs_off_through_6_1;
-	return 0;
+	/* Caller has already checked that the network layout is supported. */
+	return &vpnhide_vfs_off_through_6_1;
 }
 
 #endif /* VPNHIDE_KVER_OFFSETS_H */

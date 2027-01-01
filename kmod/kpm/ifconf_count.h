@@ -17,8 +17,9 @@ static long (*ifconf_kernel_read)(void *, const void *, unsigned long);
 
 static void resolve_ifconf_count_symbols(void)
 {
-	ifconf_offsets = vpnhide_select_ifconf_offsets((unsigned int)kver,
-						       &ifconf_offset_count);
+	ifconf_offsets = vpnhide_select_ifconf_offsets(
+		(unsigned int)kver, off == &vpnhide_off_4_19_backport,
+		&ifconf_offset_count);
 	ifconf_sock_from_file = (void *)kallsyms_lookup_name("sock_from_file");
 	ifconf_rtnl_lock = (void *)kallsyms_lookup_name("rtnl_lock");
 	ifconf_rtnl_unlock = (void *)kallsyms_lookup_name("rtnl_unlock");

@@ -196,11 +196,11 @@ offset table but can still fail to register a probe. Therefore:
 
 ## Validation and support boundary
 
-The KPM implements the same 11 always-on logical kernel hooks as the `.ko`,
-including pre-mutation denial of `SO_BINDTODEVICE` and `SO_BINDTOIFINDEX`, plus
-the optional filesystem-path hook group. The bind probe checks socket state
-from another UID so an errno-only override cannot pass. Shared host tests cover
-the filtering and wire-format logic.
+KPM installs ten base hooks and the optional filesystem-path group. On Linux
+5.3 and later it also intercepts interface binding before socket state changes.
+On older kernels it relies on the kernel's own permission check. The bind
+probe checks socket state from another UID. The 4.19 TUN test requires the
+same permission denial on both interfaces in both boots.
 
 CI builds one relocatable `.kpm`, embeds it with KernelPatch, and boots these
 reference images:
@@ -225,6 +225,17 @@ address, route, policy-rule, ioctl, socket-bind, and filesystem-path behavior
 and checks for a kernel panic. The field offsets in `kver_offsets.h` and the
 versioned `struct file::f_path` references come from the corresponding kernel
 sources and are accepted only after this harness passes.
+
+Linux 4.19 has two tested network layouts. The AOSP reference uses the older
+route arguments. The [LineageOS MT6785 tree](https://github.com/LineageOS/android_kernel_xiaomi_mt6785/tree/f97aad3ac38091d7e18adcdf822b0e5d3082a43a)
+backports nexthops and `fib_rt_info`. Both report the same packed kernel
+version. KPM checks the IPv4 and IPv6 nexthop helpers together with
+`fib_dump_info_fnhe` and `copy_from_kernel_nofault` before selecting the
+backport layout. A partial nexthop match stops activation before registration.
+The host test covers both layouts and mixed markers. The backport was also
+tested locally in ARM64 QEMU with its original network code and QEMU platform
+drivers. Use `VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin` to check IPv6 addresses
+and ordinary routes alongside the full suite.
 
 On ARM64 Cuttlefish with `6.12.74-android16-6`, a separate `RTM_GETADDR` probe
 compared the exact IPv6 bytes of a temporary TUN address. The corrected

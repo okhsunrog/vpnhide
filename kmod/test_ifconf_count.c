@@ -22,6 +22,7 @@ static const struct vpnhide_offsets *off;
 static unsigned int golden_socket;
 static int depth, lock_calls, unlock_calls, last_arity, sock_error;
 static int read_helper, sock_helper, lock_helpers;
+static int backport_v4, backport_v6, backport_fnhe;
 static const void *fault;
 enum {
 	FILE_AT = 0,
@@ -93,10 +94,19 @@ static long read_kernel(void *dst, const void *src, unsigned long size)
 }
 static unsigned long kallsyms_lookup_name(const char *name)
 {
+	if (!strcmp(name, "fib_nh_common_init"))
+		return backport_v4;
+	if (!strcmp(name, "fib6_nh_init"))
+		return backport_v6;
+	if (!strcmp(name, "fib_dump_info_fnhe"))
+		return backport_fnhe;
 	if (!strcmp(name, "sock_from_file"))
 		return !sock_helper ?
 			       0 :
-			       (unsigned long)(kver < ((5 << 16) + (11 << 8)) ?
+			       (unsigned long)(!backport_v4 && kver < ((5
+									<< 16) +
+								       (11
+									<< 8)) ?
 						       (void *)socket_two :
 						       (void *)socket_one);
 	if (!strcmp(name, "rtnl_lock"))
@@ -116,13 +126,13 @@ static void setup(unsigned int version)
 {
 	unsigned int list = golden_list;
 	kver = version;
-	off = vpnhide_select_offsets(version);
 	memset(memory, 0, sizeof(memory));
 	depth = lock_calls = unlock_calls = last_arity = sock_error = 0;
 	reads = 0;
 	fault = 0;
 	read_helper = sock_helper = 1;
 	lock_helpers = 3;
+	off = vpnhide_select_offsets(version, kallsyms_lookup_name);
 	golden_socket = version < (5 << 16) ? 32 : 24;
 	pointer(SOCKET_AT + golden_socket, at(SK_AT));
 	pointer(SK_AT + 48, at(NET_AT));
@@ -167,7 +177,8 @@ static void controls(unsigned int version, unsigned int ip, unsigned int head,
 	setup(version);
 	assert(ifconf_project_length(at(FILE_AT), 120, &result) &&
 	       result == 40);
-	assert(last_arity == (version < ((5 << 16) + (11 << 8)) ? 2 : 1));
+	assert(last_arity ==
+	       (!backport_v4 && version < ((5 << 16) + (11 << 8)) ? 2 : 1));
 	assert(lock_calls == 1 && unlock_calls == 1 && !depth);
 	refused(80);
 	refused(160);
@@ -226,6 +237,36 @@ static void controls(unsigned int version, unsigned int ip, unsigned int head,
 	refused(400000);
 	assert(reads < 25000); /* cyclic input cannot strand a kernel caller */
 }
+static void check_419_layouts(void)
+{
+	const unsigned int version = VPNHIDE_KVER(4, 19, 255);
+
+	/* Both the AOSP reference and the backported tree report 4.19.255.
+	 * No partial set of routing markers may switch calling conventions. */
+	read_helper = 1;
+	for (int flags = 0; flags < 8; flags++) {
+		backport_v4 = flags & 1;
+		backport_v6 = flags & 2;
+		backport_fnhe = flags & 4;
+		off = vpnhide_select_offsets(version, kallsyms_lookup_name);
+		if (!backport_v4 && !backport_v6) {
+			assert(off && off->skb_len == 120);
+			assert(off->fib_dump_fi_arg == 9 &&
+			       !off->fib_dump_fi_via_fri);
+		} else if (flags != 7) {
+			assert(!off);
+		}
+	}
+	assert(off && off->skb_len == 128 && off->inet6_ifaddr_idev == 216);
+	assert(off->fib_dump_fi_arg == 4 && off->fib_dump_fi_via_fri);
+	assert(off->fib_info_nh == 104 && off->fib_info_fib_nh == 128);
+	assert(off->fib6_info_nh == 152 && off->fib6_info_fib6_nh == 160);
+	read_helper = 0;
+	assert(!vpnhide_select_offsets(version, kallsyms_lookup_name));
+	controls(version, 720, 264, 80, 76);
+	backport_v4 = backport_v6 = backport_fnhe = 0;
+}
+
 int main(void)
 {
 	_Static_assert(sizeof(void *) == 8, "models the ARM64 kernel");
@@ -233,6 +274,7 @@ int main(void)
 	controls((4 << 16) + (9 << 8), 720, 288, 80, 72);
 	controls((4 << 16) + (14 << 8), 704, 272, 80, 72);
 	controls((4 << 16) + (19 << 8), 696, 272, 80, 76);
+	check_419_layouts();
 	controls((5 << 16) + (4 << 8), 720, 144, 80, 76);
 	controls((5 << 16) + (10 << 8), 720, 144, 72, 76);
 	controls((5 << 16) + (10 << 8), 728, 144, 72, 76);

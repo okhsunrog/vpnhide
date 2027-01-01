@@ -509,10 +509,18 @@ static void mark_skb_for_filter(void *raw_fargs, void *skb)
 static void finish_skb_filter(void *raw_fargs, enum vpnhide_hook_id hook_id)
 {
 	hook_fargs0_t *fargs = raw_fargs;
+	void *skb;
+	unsigned int before;
 
 	if (!fargs->local.data0 || (long)fargs->ret < 0)
 		return;
-	_skb_trim((void *)fargs->local.data1, (unsigned int)fargs->local.data2);
+	skb = (void *)fargs->local.data1;
+	before = (unsigned int)fargs->local.data2;
+	/* A stale len offset can read an unchanged zero (e.g. nf_bridge)
+	 * and discard every ordinary record that preceded this one. */
+	if (*(unsigned int *)((char *)skb + off->skb_len) <= before)
+		return;
+	_skb_trim(skb, before);
 	fargs->ret = 0;
 	record_hook_hit(hook_id);
 }
@@ -1196,9 +1204,12 @@ static void fib_dump_before(hook_fargs12_t *fargs, void *udata)
 	void *fi, *dev;
 
 	reset_skb_filter(fargs);
-	if (!hook_active(VPNHIDE_HOOK_FIB_DUMP_INFO) || !skb || !p)
+	if (!hook_active(VPNHIDE_HOOK_FIB_DUMP_INFO) || !skb ||
+	    !ptr_is_kernel(p))
 		return;
 	fi = off->fib_dump_fi_via_fri ? *(void **)p : p; /* fib_rt_info.fi @0 */
+	if (!ptr_is_kernel(fi))
+		return;
 	dev = dev_from_fib_info(fi);
 	if (!dev)
 		return;
@@ -2020,13 +2031,15 @@ static long vpnhide_kpm_init(const char *args, const char *event,
 
 	/* `kver` is KernelPatch's running-kernel version (common.h), encoded
 	 * the same way as VPNHIDE_KVER. NULL table = unsupported → bail. */
-	off = vpnhide_select_offsets((unsigned int)kver);
-	vfs_off = vpnhide_select_vfs_offsets((unsigned int)kver);
-	if (!off || !vfs_off) {
+	off = vpnhide_select_offsets((unsigned int)kver, kallsyms_lookup_name);
+	if (!off) {
 		logki(MODNAME
-		      ": unsupported kernel version — refusing to install\n");
+		      ": unsupported kernel layout — refusing to install\n");
 		return -1; /* never guess offsets */
 	}
+	if (off == &vpnhide_off_4_19_backport)
+		logki(MODNAME ": 4.19 networking backport detected\n");
+	vfs_off = vpnhide_select_vfs_offsets((unsigned int)kver);
 	if (resolve_symbols() != 0) {
 		logki(MODNAME ": symbol resolution failed\n");
 		return -1;
