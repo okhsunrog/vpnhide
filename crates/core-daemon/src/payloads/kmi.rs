@@ -75,15 +75,19 @@ fn family(profile: &str) -> &str {
     }
 }
 
-// The first number after the Android token is the generation. Neither the
-// patch level nor a later local-version or build number identifies a profile.
+// Only the leading <kernel>-android<release>-<generation> identifies a
+// declared GKI branch. A token in a vendor suffix remains a hint.
 fn generation(release: &str) -> Option<u32> {
-    let mut fields = release.split('-').skip(1);
-    if fields.next()? != "android16" {
+    let mut fields = release.split('-');
+    if fields.next()?.split('.').count() != 3 {
+        return None;
+    }
+    let android = fields.next()?.strip_prefix("android")?;
+    if android.is_empty() || !android.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let number = fields.next()?;
-    if number.starts_with('0') || !number.bytes().all(|c| c.is_ascii_digit()) {
+    if (number.starts_with('0') && number != "0") || !number.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
     number.parse().ok()
@@ -103,6 +107,16 @@ pub fn resolve(manifest: &Manifest, release: &str) -> std::io::Result<KmiResolut
     manifest.validate()?;
     let (series, release_hint, conflicting_hints) = release_hints(release);
     let declared = generation(release);
+    // The 5.x catalog separates Android branches, not generations. A
+    // numbered GKI release selects its branch even if vendor modules omit
+    // the Android tag. Contrary live evidence still vetoes it below.
+    let numbered_branch = matches!(
+        series,
+        Some(LinuxSeries {
+            major: 5,
+            minor: 10 | 15
+        })
+    ) && declared.is_some();
     let mut candidates: Vec<_> = manifest
         .payloads
         .iter()
@@ -114,6 +128,7 @@ pub fn resolve(manifest: &Manifest, release: &str) -> std::io::Result<KmiResolut
             let (_, version) = kmi.split_once('-')?;
             (series.is_some()
                 && self::series(version) == series
+                && (!numbered_branch || release_hint.as_deref() == Some(kmi))
                 && compatible_generation(kmi, declared))
             .then(|| KmiCandidate {
                 payload_index,
@@ -345,6 +360,9 @@ mod tests {
         assert!(conflict.conflicting_hints);
         assert!(conflict.module_hint.is_none());
         observed.modules.pop();
+        let numbered = resolve_with_modules(&manifest, "5.15.123-android14-11", &observed).unwrap();
+        assert!(numbered.conflicting_hints);
+        assert!(numbered.module_hint.is_none());
         assert!(
             resolve_with_modules(&manifest, "5.15.123-android14", &observed)
                 .unwrap()

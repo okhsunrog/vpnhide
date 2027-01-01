@@ -415,6 +415,72 @@ fn current_module_quorum_reaches_selection_without_relaxing_architecture_or_conf
 }
 
 #[test]
+fn numbered_gki_release_selects_the_right_branch_for_auto_and_manual_kmod() {
+    use vpnhide_core_rpc::BackendChoice;
+    let mut device = device();
+    device.kpm = Runtime::Absent;
+    // A vendor tree may fill the evidence buffer without a single Android tag.
+    device.module_evidence.incomplete = true;
+    for (release, expected) in [
+        ("5.15.197-android13-2-gabc-ab123", "android13-5.15"),
+        ("5.15.216-android14-11", "android14-5.15"),
+        ("5.10.149-android12-9-gabcd", "android12-5.10"),
+        ("5.10.269-android13-0", "android13-5.10"),
+    ] {
+        device.kernel_release = release.into();
+        let mut catalog = manifest();
+        for choice in [
+            BackendChoice::Auto,
+            BackendChoice::Fixed { backend: B::Kmod },
+        ] {
+            catalog.payloads.reverse();
+            let report = assess_choice(
+                &catalog,
+                &device,
+                &[(B::Kmod, policy())],
+                &support(),
+                choice,
+                None,
+            )
+            .unwrap();
+            assert_eq!(report.decision, Decision::Select(B::Kmod), "{release}");
+            let [index] = report.candidates[1].payload_indices[..] else {
+                panic!("{release}")
+            };
+            assert_eq!(
+                catalog.payloads[index].implementation,
+                PayloadKind::Kmod {
+                    kmi: expected.into()
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn malformed_or_conflicting_gki_labels_cannot_choose_a_kernel_branch() {
+    let mut device = device();
+    device.kpm = Runtime::Absent;
+    for release in [
+        "5.15.197-custom-android13-2",
+        "5.15.197-android13-2a",
+        "5.15.197-android13-02",
+        "5.15.197-android13-2-android14",
+        "5.15.197-android16-2",
+        "5.15-android13-2",
+    ] {
+        device.kernel_release = release.into();
+        assert_eq!(
+            assess(&manifest(), &device, policy(), &support())
+                .unwrap()
+                .decision,
+            Decision::NoEligibleCandidate,
+            "{release}"
+        );
+    }
+}
+
+#[test]
 fn ambiguous_kmi_is_never_selected_by_uname_hint_or_catalog_order() {
     let mut device = device();
     device.kernel_release = "5.15.104-android14-custom".into();

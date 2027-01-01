@@ -76,7 +76,18 @@ An explicit generation in the Android 16 kernel release excludes other
 generations within that family. A contrary live module vetoes selection.
 Without a generation, require the existing complete, distinct live module
 quorum to agree on one. Neither patch level nor list order breaks a tie.
-The previous rules for 5.10 and 5.15 remain in effect.
+
+### 1 January 2027 · numbered GKI releases on 5.10 and 5.15
+
+These catalogs contain one payload per Android branch. A complete
+[GKI release](https://source.android.com/docs/core/architecture/kernel/gki-versioning)
+such as `5.15.197-android13-2` selects that branch even when vendor modules
+omit the Android label. A bare Android token or a number elsewhere in a
+custom suffix cannot settle a tie. The existing live-module quorum can
+still resolve an otherwise ambiguous release. Conflicting evidence still
+vetoes selection, including evidence from a partial inventory. Auto and
+manual kmod use the same resolver. The loader still checks the selected
+file. No other branch is tried on a failed load.
 
 Manifest schema 2 requires all eight profiles. Schema 1 remains readable
 with exactly the seven original profiles in a complete bundle. A reader
