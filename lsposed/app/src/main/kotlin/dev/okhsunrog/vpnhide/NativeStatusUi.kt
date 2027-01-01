@@ -13,17 +13,20 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticSnapshot
 import dev.okhsunrog.vpnhide.ui.components.EnhancedCard
 import uniffi.vpnhide_core_ffi.CoreNativeImplementationSource
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
 
 /** Wording only. Setup readiness never replaces Core's independent diagnostic result. */
 @Composable
-internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
+internal fun NativeCoreStatusCard(diagnostics: AutonomousDiagnosticSnapshot) {
+    val snapshot = diagnostics.sources.core.nativeStatusSnapshot()
     val model = snapshot.model
     val backend = model?.displayed?.backend
     val current = snapshot.current
-    val status = if (current) model?.setup else null
+    val covered = diagnostics.hideCoveredBindWarning()
+    val status = model?.setup?.takeIf { current && !covered }
     val color =
         when (status) {
             Setup.RUNTIME_CONFLICT, Setup.DELIVERY_FAILED, Setup.BACKEND_ERROR -> {
@@ -47,20 +50,22 @@ internal fun NativeCoreStatusCard(snapshot: NativeStatusSnapshot) {
                 fontWeight = FontWeight.Bold,
             )
             if (backend != null) Text(stringResource(nativeBackendNameResource(backend)), style = MaterialTheme.typography.bodyLarge)
-            val capacity = snapshot.deliveryCapacity()
-            val message =
-                if (capacity == null) {
-                    stringResource(nativeSetupResource(status, backend))
-                } else {
-                    stringResource(
-                        R.string.native_status_capacity,
-                        capacity.total,
-                        capacity.capacity,
-                        capacity.overflow,
-                        capacity.packageList(LocalResources.current),
-                    )
-                }
-            Text(message, style = MaterialTheme.typography.bodyMedium)
+            if (!covered) {
+                val capacity = snapshot.deliveryCapacity()
+                val message =
+                    if (capacity == null) {
+                        stringResource(nativeSetupResource(status, backend))
+                    } else {
+                        stringResource(
+                            R.string.native_status_capacity,
+                            capacity.total,
+                            capacity.capacity,
+                            capacity.overflow,
+                            capacity.packageList(LocalResources.current),
+                        )
+                    }
+                Text(message, style = MaterialTheme.typography.bodyMedium)
+            }
             if (current && model?.kpmObservationError != null && status != Setup.KPM_INVENTORY_UNAVAILABLE) {
                 Text(stringResource(R.string.native_status_kpm_unavailable), style = MaterialTheme.typography.bodySmall)
             }

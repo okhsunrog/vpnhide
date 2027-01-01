@@ -1,5 +1,7 @@
 package dev.okhsunrog.vpnhide
 
+import dev.okhsunrog.vpnhide.diagnostics.AutonomousDiagnosticSnapshot
+import dev.okhsunrog.vpnhide.generated.HookIds
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -10,6 +12,8 @@ import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
+import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDeliveryId
 import uniffi.vpnhide_core_ffi.CoreNativeAttemptDisposition
 import uniffi.vpnhide_core_ffi.CoreNativeAttemptView
@@ -22,6 +26,7 @@ import uniffi.vpnhide_core_ffi.CoreNativeReadModel
 import uniffi.vpnhide_core_ffi.CoreNativeRuntimeStatus
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
 import uniffi.vpnhide_core_ffi.CoreObservationFreshness
+import uniffi.vpnhide_core_ffi.CoreRequiredCheck
 import java.util.Locale
 
 /** Only the debug JSON uses lower-case strings. UI consumers keep the generated enums. */
@@ -147,6 +152,16 @@ internal data class NativeStatusSnapshot(
     val configRevision: Long?,
     val model: NativeStatusInfo?,
 )
+
+/** Only the card presentation changes. Keep the actual hook mask and setup status for support. */
+internal fun AutonomousDiagnosticSnapshot.hideCoveredBindWarning(): Boolean {
+    val native = sources.core.state?.nativeStatus ?: return false
+    if (!current || assessment?.phase != CoreAssessmentPhase.FINISHED) return false
+    if (native.setup != CoreNativeSetupHealth.PARTIAL_HOOKS || native.applied != NativeBackendId.Kpm) return false
+    if (native.missingHooks != HookIds.Hook.SOCKET_BIND_INTERFACE.bit) return false
+    val binding = assessment.checks.singleOrNull { it.check == CoreRequiredCheck.BIND_TO_DEVICE } ?: return false
+    return binding.outcome == CoreCheckOutcome.Proven && binding.androidAccessDenied
+}
 
 /** Show suggestions only for a current failure of this selected recipient. */
 internal fun NativeStatusSnapshot.deliveryCapacity(): NativeCapacityRefusal? {

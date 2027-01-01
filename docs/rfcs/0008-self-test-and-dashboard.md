@@ -72,6 +72,14 @@ implementation inside Core and app selection in Hiding. A passing test with
 no user targets shows readiness for setup. Keep the UI provisional until the
 maintainer reviews the release design.
 
+**2 January 2027 · KPM binding warning.** The 1.3.1
+[warning](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/DashboardIssues.kt#L592-L605)
+distinguished missing hooks from observed leaks. Omit the partial-hook
+warning in the Core and self-test cards when KPM lacks only the interface
+binding hook and the current, finished test confirms Android denied binding.
+Keep the hook mask, setup status and check outcome available for support.
+Kernel version alone cannot resolve this warning.
+
 **31 December 2026 · Pending path hooks.** Use the existing reboot warning
 on the Dashboard while kmod or KPM waits to enable path hiding, including
 when the only measured leaks are the optional sysfs and filesystem checks.

@@ -156,7 +156,7 @@ internal fun DashboardOverview(
                         core.installedVersion?.takeUnless { it == core.runningVersion }?.let {
                             Text(stringResource(R.string.dashboard_core_installed, it))
                         }
-                        if (native.current) NativeCoreStatusCard(native)
+                        if (native.current) NativeCoreStatusCard(snapshot)
                         heartbeat?.let {
                             Text(stringResource(workerHookLabel(it.status)))
                             if (it.requestedHooks != null && it.installedHooks != null) {

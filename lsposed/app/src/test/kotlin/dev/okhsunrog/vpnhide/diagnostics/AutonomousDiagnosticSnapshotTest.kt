@@ -3,6 +3,7 @@ package dev.okhsunrog.vpnhide.diagnostics
 import dev.okhsunrog.vpnhide.ConfigCoordinatorView
 import dev.okhsunrog.vpnhide.CoreSessionUpdate
 import dev.okhsunrog.vpnhide.CoreStateView
+import dev.okhsunrog.vpnhide.NativeBackendId
 import dev.okhsunrog.vpnhide.ObservationRequest
 import dev.okhsunrog.vpnhide.ObservationState
 import dev.okhsunrog.vpnhide.ObservedValue
@@ -10,6 +11,10 @@ import dev.okhsunrog.vpnhide.ReadReason
 import dev.okhsunrog.vpnhide.RootCanonicalRead
 import dev.okhsunrog.vpnhide.RootSnapshot
 import dev.okhsunrog.vpnhide.belongsTo
+import dev.okhsunrog.vpnhide.bit
+import dev.okhsunrog.vpnhide.generated.HookIds
+import dev.okhsunrog.vpnhide.hideCoveredBindWarning
+import dev.okhsunrog.vpnhide.sampleNativeStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +44,7 @@ import uniffi.vpnhide_core_ffi.CoreFrameworkControlFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkEvidencePhase
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailureScope
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
 import uniffi.vpnhide_core_ffi.CoreReaderCoverage
 import uniffi.vpnhide_core_ffi.CoreRequiredCheck
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
@@ -102,6 +108,46 @@ class AutonomousDiagnosticSnapshotTest {
 
     private fun observed(root: RootSnapshot) =
         ObservationState(lastGood = ObservedValue(root, ObservationRequest(root.observationId, 0, 0, ReadReason.Background), 0))
+
+    @Test
+    fun `only a current proven Android denial explains a lone missing KPM bind hook`() {
+        val bind = HookIds.Hook.SOCKET_BIND_INTERFACE.bit
+        val row = CoreCheckAssessment(CoreRequiredCheck.BIND_TO_DEVICE, CoreCheckOutcome.Proven, true, emptyList())
+        val done = assessment().copy(phase = CoreAssessmentPhase.FINISHED, checks = listOf(row))
+
+        fun snapshot(
+            missing: Long = bind,
+            backend: NativeBackendId = NativeBackendId.Kpm,
+        ): AutonomousDiagnosticSnapshot {
+            val base = update()
+            val native = requireNotNull(sampleNativeStatus(backend).model)
+            val partial = native.copy(setup = CoreNativeSetupHealth.PARTIAL_HOOKS, missingHooks = missing)
+            val core = base.copy(state = base.state?.copy(nativeStatus = partial, autonomousAssessment = done))
+            return autonomousDiagnosticSnapshot(AutonomousDiagnosticSources(core, ObservationState(), config(core)), 1, 0)
+        }
+
+        val current = snapshot()
+        assertTrue(current.hideCoveredBindWarning())
+        assertEquals(
+            bind,
+            current.sources.core.state
+                ?.nativeStatus
+                ?.missingHooks,
+        )
+        assertFalse(snapshot(missing = bind or HookIds.Hook.DEV_IOCTL.bit).hideCoveredBindWarning())
+        assertFalse(snapshot(backend = NativeBackendId.Kmod).hideCoveredBindWarning())
+        assertFalse(current.copy(run = current.run?.copy(stale = true)).hideCoveredBindWarning())
+        assertFalse(current.copy(availability = AutonomousAvailability.ConfigUnjoined).hideCoveredBindWarning())
+        assertFalse(current.copy(assessment = done.copy(phase = CoreAssessmentPhase.RUNNING)).hideCoveredBindWarning())
+        for (other in listOf(
+            row.copy(check = CoreRequiredCheck.NETLINK_LINKS),
+            row.copy(androidAccessDenied = false),
+            row.copy(outcome = CoreCheckOutcome.Leaked),
+            row.copy(outcome = CoreCheckOutcome.Unverified(CoreUnverifiedReason.AndroidAccessDenied)),
+        )) {
+            assertFalse(current.copy(assessment = done.copy(checks = listOf(other))).hideCoveredBindWarning())
+        }
+    }
 
     @Test
     fun `Dashboard root projection requires both observation and generation`() {

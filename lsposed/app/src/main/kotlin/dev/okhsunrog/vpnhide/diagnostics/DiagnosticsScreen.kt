@@ -48,7 +48,6 @@ import dev.okhsunrog.vpnhide.debug.StateContentOptions
 import dev.okhsunrog.vpnhide.debug.exportDebug
 import dev.okhsunrog.vpnhide.generated.IfaceLists
 import dev.okhsunrog.vpnhide.hook.HookLog
-import dev.okhsunrog.vpnhide.nativeStatusSnapshot
 import dev.okhsunrog.vpnhide.next
 import dev.okhsunrog.vpnhide.shareFileViaProvider
 import dev.okhsunrog.vpnhide.startup.StartupCoordinator
@@ -86,7 +85,7 @@ fun DiagnosticsScreen(
         Spacer(Modifier.height(8.dp))
         AutonomousDiagnosticStatusCard(snapshot) { retryDiagnosticsAndDashboard(context, selfNeedsRestart) }
         Spacer(Modifier.height(12.dp))
-        NativeCoreStatusCard(snapshot.sources.core.nativeStatusSnapshot())
+        NativeCoreStatusCard(snapshot)
         Spacer(Modifier.height(12.dp))
         AutonomousDiagnosticRows(snapshot)
         Spacer(Modifier.height(16.dp))

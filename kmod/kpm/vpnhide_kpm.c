@@ -787,16 +787,10 @@ static int socket_bind_uses_index_hook(void)
  * Whether a bind hook is REQUIRED on this kernel — i.e. whether the KPM must
  * cover SO_BINDTODEVICE/SO_BINDTOIFINDEX itself, or the native gate already does.
  *
- * Below 5.3 the first such bind already requires CAP_NET_RAW, so the kernel's
- * own gate closes the vector and the KPM intentionally installs no bind hook
- * (hooking the setsockopt wrapper there would be a TOCTOU on the raw user
- * pointer, and there is no post-copy *_locked helper to hook instead). On those
- * kernels the hook is NOT expected: not installing it is complete, not partial.
- *
- * From 5.3 up the post-copy helper exists (or is backported) and the CAP_NET_RAW
- * gate is NOT a reliable substitute — a LineageOS 5.4 build let an app bind tun0
- * with the gate compiled in — so the hook is required and its absence is a real
- * gap worth reporting.
+ * 5.3 is the KPM support threshold. Older supported kernels rely on the
+ * kernel's own CAP_NET_RAW check. Upstream relaxed the first bind in 5.7,
+ * but some 5.4 trees already allow it. Keep reporting the actual installed
+ * mask even when the self-test confirms denial for its unprivileged process.
  */
 static int socket_bind_hook_required(void)
 {

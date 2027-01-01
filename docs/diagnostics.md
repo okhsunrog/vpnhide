@@ -126,6 +126,11 @@ pass the normal controls, including teardown. The result is `Proven` with
 It does not establish that a backend intercepted the request. An observed
 binding leak wins, and a missing readback or a partial denial remains unverified.
 
+If this is the only hook missing from KPM, the Core card omits its warning
+while the current, finished test confirms this restriction. Statistics and
+exports still report the partial installation. A stale or missing result
+cannot dismiss the warning.
+
 In the Zygisk app worker, GETLINK requires two permission denials at send
 time. For `/proc/net/dev` and `/proc/net/if_inet6`, both reads must be denied
 on both interfaces' samples. For `/proc/net/route` and `/proc/net/ipv6_route`,

@@ -46,6 +46,10 @@
   distinct. A transient fault should not permanently block independent work.
   Give the user a concrete action only when needed. Never convert timeouts or
   missing evidence into a pass. Review opportunities to delete complexity.
+- Reserve warnings for a problem that affects the user or requires an action.
+  When current evidence shows the OS already provides the requested protection,
+  keep the missing hook in technical details and exports. Preserve warnings
+  for real leaks, failed setup and unresolved gaps.
 - Use concrete Rust types and exhaustive enums for meaningful differences.
   Reuse one domain owner across clients. Keep Android UI, drafts, resource
   rendering and platform APIs in Kotlin. A language change alone is not a goal.

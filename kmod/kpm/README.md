@@ -196,9 +196,11 @@ offset table but can still fail to register a probe. Therefore:
 
 ## Validation and support boundary
 
-KPM installs ten base hooks and the optional filesystem-path group. On Linux
-5.3 and later it also intercepts interface binding before socket state changes.
-On older kernels it relies on the kernel's own permission check. The bind
+KPM installs ten base hooks and the optional filesystem-path group. Starting
+at Linux 5.3 it also tries to intercept interface binding before socket state
+changes. This is a KPM policy threshold. Upstream Linux relaxed the permission
+check for the first bind in [5.7](https://github.com/torvalds/linux/blob/v5.7/net/core/sock.c#L535-L550).
+On kernels below 5.3 KPM relies on the kernel's own permission check. The bind
 probe checks socket state from another UID. The 4.x TUN tests require the
 same permission denial on both interfaces in both boots. On 5.4 the first
 bind can succeed on some kernels. A permission denial only counts when the
