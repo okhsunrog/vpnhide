@@ -63,9 +63,16 @@ impl RuleRole {
         }
     }
 
+    /// Older kernels return FRA_TABLE but silently drop FRA_PROTOCOL. FR_ACT_NOP
+    /// never looks up this table. Keep the owner tag independent of the priority.
+    pub fn marker_table(self, spec: &RouteFixtureSpec) -> u32 {
+        0x5648_0000 | (((spec.session >> 28) as u32 & 0x3fff) << 2) | self as u32
+    }
+
     /// A partial rewrite can still reveal an issued test rule.
     pub fn exposes(self, spec: &RouteFixtureSpec, row: &ObservedRule) -> bool {
         row.priority == Some(self.priority(spec))
+            || row.table == self.marker_table(spec)
             || self
                 .output(spec)
                 .is_some_and(|name| row.output_name.as_deref() == Some(name))
@@ -80,9 +87,12 @@ impl RuleRole {
         row.priority == Some(self.priority(spec))
             && row.output_name.as_deref() == self.output(spec)
             && row.uid_range == self.uid(spec).map(|uid| [uid; 2])
-            && row.table == self.table()
             && row.action == DIAGNOSTIC_RULE_ACTION
-            && row.protocol == Some(DIAGNOSTIC_RULE_PROTOCOL)
+            && match row.protocol {
+                Some(DIAGNOSTIC_RULE_PROTOCOL) => row.table == self.table(),
+                None => row.table == self.marker_table(spec),
+                Some(_) => false,
+            }
             && row.goto.is_none()
             && !row.additional_selectors
             && (row.flags == 0 || (detached && self != Self::WorkerUid && row.flags == 0x10))

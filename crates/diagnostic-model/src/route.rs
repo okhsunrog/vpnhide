@@ -590,6 +590,46 @@ mod fixture_tests {
             },
         }
     }
+    #[test]
+    fn protocol_less_rules_need_the_exact_owner_table_and_selectors() {
+        let mut spec = spec();
+        spec.rule_uid = Some(10_042);
+        for (role, table) in [
+            (RuleRole::Vpn, 0x5648_0000),
+            (RuleRole::Ordinary, 0x5648_0001),
+            (RuleRole::WorkerUid, 0x5648_0002),
+        ] {
+            let mut row = ObservedRule {
+                priority: Some(role.priority(&spec)),
+                goto: None,
+                output_name: role.output(&spec).map(str::to_owned),
+                uid_range: role.uid(&spec).map(|uid| [uid; 2]),
+                table: role.table(),
+                protocol: Some(242),
+                action: 3,
+                flags: 0,
+                additional_selectors: false,
+            };
+            assert!(role.matches(&spec, &row, false));
+            row.protocol = None;
+            assert!(!role.matches(&spec, &row, true));
+            row.table = table;
+            assert!(role.matches(&spec, &row, false));
+            row.table ^= 4;
+            assert!(!role.matches(&spec, &row, true));
+            row.table = table;
+            row.protocol = Some(243);
+            assert!(!role.matches(&spec, &row, true));
+            row.protocol = None;
+            row.additional_selectors = true;
+            assert!(!role.matches(&spec, &row, true));
+            row.additional_selectors = false;
+            row.priority = None;
+            assert!(role.exposes(&spec, &row));
+            assert!(!role.matches(&spec, &row, true));
+        }
+    }
+
     fn rows(mode: u8) -> RouteMeasurement {
         RouteMeasurement {
             observations: RouteCheck::required()

@@ -158,6 +158,13 @@ optional RPC 53 fields default to a single read, which cannot certify
 Zygisk coverage. If the pair exceeds the frame budget, keep the primary
 observation first. A missing twin cannot erase a leak.
 
+On older kernels both IPv4 and IPv6 rule dumps can omit `FRA_PROTOCOL`.
+When all four complete, nonempty views omit the attribute, Core tags its
+no-op rules with a session and role in `FRA_TABLE`. The no-op action makes
+no routing lookup. Creation and cleanup check the exact marker, priority,
+action, interface or UID, and both readers. A missing protocol alone cannot
+identify a rule for deletion.
+
 The two KPM QEMU boots use
 different policies to test exposure and concealment independently.
 Non-target UID checks belong in QEMU only.

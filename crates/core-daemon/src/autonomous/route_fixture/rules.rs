@@ -11,8 +11,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use vpnhide_diagnostic_model::{
-    DIAGNOSTIC_RULE_ACTION, DIAGNOSTIC_RULE_PROTOCOL, NativeReadActor, RouteFixtureSpec,
-    RouteMeasurement, RouteSurface, RuleRole,
+    DIAGNOSTIC_RULE_ACTION, DIAGNOSTIC_RULE_PROTOCOL, NativeReadActor, ObservedRule,
+    RouteFixtureSpec, RouteMeasurement, RouteSurface, RuleRole,
 };
 
 const FILE: &str = "diagnostic-rules.json";
@@ -108,7 +108,46 @@ impl Store {
     }
 }
 
-fn request(spec: &RouteFixtureSpec, surface: RouteSurface, role: RuleRole, add: bool) -> Vec<u8> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    Protocol,
+    Table,
+}
+
+impl Marker {
+    fn for_dump(sample: &RouteMeasurement) -> Self {
+        // AOSP 4.4 through 4.14 return no protocol even for the built-in
+        // rules. Use the actual dump so backports keep the normal format.
+        if !sample.observations.is_empty()
+            && sample
+                .observations
+                .iter()
+                .all(|v| !v.rules.is_empty() && v.rules.iter().all(|row| row.protocol.is_none()))
+        {
+            Self::Table
+        } else {
+            Self::Protocol
+        }
+    }
+
+    fn owns(
+        self,
+        spec: &RouteFixtureSpec,
+        role: RuleRole,
+        row: &ObservedRule,
+        detached: bool,
+    ) -> bool {
+        row.protocol.is_some() == (self == Self::Protocol) && role.matches(spec, row, detached)
+    }
+}
+
+fn request(
+    spec: &RouteFixtureSpec,
+    surface: RouteSurface,
+    role: RuleRole,
+    marker: Marker,
+    add: bool,
+) -> Vec<u8> {
     let mut bytes = vec![0; 16];
     bytes[4..6].copy_from_slice(&(if add { 32u16 } else { 33u16 }).to_ne_bytes());
     bytes[6..8].copy_from_slice(&(if add { 0x605u16 } else { 5u16 }).to_ne_bytes());
@@ -139,14 +178,22 @@ fn request(spec: &RouteFixtureSpec, surface: RouteSurface, role: RuleRole, add: 
         bytes.resize((bytes.len() + 3) & !3, 0);
     };
     attr(6, &role.priority(spec).to_ne_bytes()); // FRA_PRIORITY
-    attr(21, &[DIAGNOSTIC_RULE_PROTOCOL]); // FRA_PROTOCOL
+    let table = match marker {
+        Marker::Protocol => {
+            attr(21, &[DIAGNOSTIC_RULE_PROTOCOL]); // FRA_PROTOCOL
+            role.table()
+        }
+        Marker::Table => role.marker_table(spec),
+    };
     if let Some(name) = role.output(spec) {
         attr(17, &[name.as_bytes(), &[0]].concat()); // FRA_OIFNAME
     }
     if let Some(uid) = role.uid(spec) {
         let uid = uid.to_ne_bytes();
         attr(20, &[uid, uid].concat()); // FRA_UID_RANGE
-        attr(15, &role.table().to_ne_bytes()); // FRA_TABLE
+    }
+    if table != 0 {
+        attr(15, &table.to_ne_bytes()); // FRA_TABLE
     }
     let length = bytes.len() as u32;
     bytes[..4].copy_from_slice(&length.to_ne_bytes());
@@ -176,6 +223,7 @@ fn absent(spec: &RouteFixtureSpec, sample: &RouteMeasurement, check_goto: bool) 
 fn remove(spec: &RouteFixtureSpec) -> io::Result<RouteMeasurement> {
     let present = vpnhide_checks::rule::observe();
     complete(&present)?;
+    let marker = Marker::for_dump(&present);
     for surface in FAMILIES {
         for role in RuleRole::ALL {
             let mut owned = false;
@@ -186,7 +234,8 @@ fn remove(spec: &RouteFixtureSpec) -> io::Result<RouteMeasurement> {
             {
                 let mut slot = view.rules.iter().filter(|row| role.exposes(spec, row));
                 let first = slot.next();
-                if slot.next().is_some() || first.is_some_and(|row| !role.matches(spec, row, true))
+                if slot.next().is_some()
+                    || first.is_some_and(|row| !marker.owns(spec, role, row, true))
                 {
                     return Err(invalid(
                         "policy rule identity conflicts with cleanup receipt",
@@ -200,9 +249,9 @@ fn remove(spec: &RouteFixtureSpec) -> io::Result<RouteMeasurement> {
             }
             if owned {
                 // Independent readback, not the ACK, settles deletion. Include
-                // action, preference, protocol and every issued selector.
+                // action, preference, owner marker and every issued selector.
                 let _ = mutate(
-                    &request(spec, surface, role, false),
+                    &request(spec, surface, role, marker, false),
                     "delete diagnostic rule",
                 );
             }
@@ -240,6 +289,7 @@ impl RuleFixture {
                 "diagnostic policy rule slot or goto target is already in use",
             ));
         }
+        let marker = Marker::for_dump(&negative);
         store.publish(&Receipt {
             environment,
             spec: spec.clone(),
@@ -247,7 +297,10 @@ impl RuleFixture {
         let start = (|| {
             for surface in FAMILIES {
                 for role in RuleRole::ALL {
-                    mutate(&request(spec, surface, role, true), "add diagnostic rule")?;
+                    mutate(
+                        &request(spec, surface, role, marker, true),
+                        "add diagnostic rule",
+                    )?;
                 }
             }
             let sample = vpnhide_checks::rule::observe();
@@ -256,7 +309,7 @@ impl RuleFixture {
                 !RuleRole::ALL.into_iter().all(|role| {
                     let mut rows = v.rules.iter().filter(|row| role.exposes(spec, row));
                     rows.next()
-                        .is_some_and(|row| role.matches(spec, row, false))
+                        .is_some_and(|row| marker.owns(spec, role, row, false))
                         && rows.next().is_none()
                 })
             }) {
