@@ -72,6 +72,12 @@ implementation inside Core and app selection in Hiding. A passing test with
 no user targets shows readiness for setup. Keep the UI provisional until the
 maintainer reviews the release design.
 
+**2 January 2027 · Versions on the Dashboard.** Keep component versions
+visible in screenshots, as on the [1.3.1 component cards](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/DashboardScreen.kt#L976-L1024).
+Show the installed APK version and the running Core version under the layer
+tiles. Omit the Core label until the connected process reports its build.
+The installed ZIP may be a different version and stays in Core details.
+
 **2 January 2027 · KPM binding warning.** The 1.3.1
 [warning](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/DashboardIssues.kt#L592-L605)
 distinguished missing hooks from observed leaks. Omit the partial-hook

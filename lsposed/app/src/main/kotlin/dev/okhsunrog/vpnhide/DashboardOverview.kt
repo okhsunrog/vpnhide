@@ -131,6 +131,7 @@ internal fun DashboardOverview(
                     Modifier.weight(1f),
                 ) { detail = OverviewLayer.Core }
             }
+            OverviewVersions(core.runningVersion)
         }
     }
     detail?.let { layer ->
@@ -184,6 +185,21 @@ internal fun DashboardOverview(
             },
             confirmButton = { TextButton(onClick = { detail = null }) { Text(stringResource(R.string.config_close)) } },
         )
+    }
+}
+
+@Composable
+private fun OverviewVersions(runningCore: String?) {
+    val style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Let long development versions wrap as separate labels so screenshots keep both commit IDs.
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+    ) {
+        Text(stringResource(R.string.dashboard_apk_build, BuildConfig.VERSION_NAME), style = style)
+        if (!runningCore.isNullOrBlank()) {
+            Text(stringResource(R.string.dashboard_core_build, runningCore), style = style)
+        }
     }
 }
 

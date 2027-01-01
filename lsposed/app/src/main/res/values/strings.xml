@@ -164,6 +164,8 @@
     <string name="dashboard_setup_help">Setup guide</string>
     <string name="dashboard_java">Java</string>
     <string name="dashboard_core">Core</string>
+    <string name="dashboard_apk_build" translatable="false">APK %1$s</string>
+    <string name="dashboard_core_build" translatable="false">Core %1$s</string>
     <string name="dashboard_load_failed_title">Dashboard data unavailable</string>
     <string name="dashboard_load_failed_message">VPN Hide could not collect the root state needed for this screen. Check your root manager if permission was interrupted, then tap Retry.</string>
     <string name="dashboard_refresh_failed_message">Refresh failed. Showing the previous dashboard data.</string>
