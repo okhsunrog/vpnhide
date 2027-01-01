@@ -2,7 +2,7 @@
 #
 # Bakes in everything needed for all three modules:
 #   - Rust + NDK + cargo-ndk (zygisk)
-#   - JDK 17 (lsposed, test-app)
+#   - JDK 21 (lsposed, test-app)
 #   - Google AOSP clang + cross-compile tools (kmod)
 #
 # Rebuilt by ci-image.yml when this Dockerfile changes (and monthly).
@@ -16,7 +16,7 @@ RUN apt-get update && \
         ca-certificates curl unzip zip xz-utils \
         build-essential pkg-config \
         cmake ninja-build \
-        openjdk-17-jdk-headless \
+        openjdk-21-jdk-headless \
         bc kmod cpio flex bison libssl-dev libelf-dev \
         binutils-aarch64-linux-gnu \
         clang-format \
@@ -25,7 +25,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # ── ktlint (for lsposed / test-app Kotlin) ──────────────────────────
-ENV KTLINT_VERSION=1.8.0
+ENV KTLINT_VERSION=2.0.0
 RUN curl -fsSL -o /usr/local/bin/ktlint \
         "https://github.com/pinterest/ktlint/releases/download/${KTLINT_VERSION}/ktlint" && \
     chmod +x /usr/local/bin/ktlint
@@ -36,12 +36,12 @@ ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tool
 
 RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" && \
     curl -fsSL -o /tmp/cmdline-tools.zip \
-        "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" && \
+        "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip" && \
     unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools && \
     mv /tmp/cmdline-tools/cmdline-tools "${ANDROID_HOME}/cmdline-tools/latest" && \
     rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools && \
     yes | sdkmanager --licenses > /dev/null 2>&1 && \
-    sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" && \
+    sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" && \
     chmod -R a+rx "${ANDROID_HOME}"
 
 # ── Rust toolchain (for zygisk) ──────────────────────────────────────
@@ -51,7 +51,7 @@ RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" && \
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH \
-    RUST_VERSION=1.99.1 \
+    RUST_VERSION=1.101.0 \
     CARGO_NDK_VERSION=4.1.2
 
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
@@ -62,7 +62,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
     chmod -R a+w /usr/local/rustup /usr/local/cargo
 
 # ── Android NDK (for zygisk) ─────────────────────────────────────────
-ENV ANDROID_NDK_VERSION=r28c
+ENV ANDROID_NDK_VERSION=r30
 ENV ANDROID_NDK_HOME=/opt/android-ndk
 # cargo-ndk (invoked by the buildAppNative Gradle task) reads ANDROID_NDK_HOME;
 # set ANDROID_NDK_ROOT too for any tool that looks it up instead.
