@@ -62,7 +62,9 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
     chmod -R a+w /usr/local/rustup /usr/local/cargo
 
 # ── Android NDK (for zygisk) ─────────────────────────────────────────
-ENV ANDROID_NDK_VERSION=r30
+# The static bionic probes must also run on the 4.4 and 4.9 QEMU kernels.
+# With r30 they abort in arc4random before main on MADV_WIPEONFORK.
+ENV ANDROID_NDK_VERSION=r29
 ENV ANDROID_NDK_HOME=/opt/android-ndk
 # cargo-ndk (invoked by the buildAppNative Gradle task) reads ANDROID_NDK_HOME;
 # set ANDROID_NDK_ROOT too for any tool that looks it up instead.

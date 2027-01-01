@@ -54,7 +54,7 @@ val rustAssetsDir = layout.buildDirectory.dir("rustNative/assets")
 // Resolve SDK/NDK to plain values at configuration time so the task action
 // captures no Project references (configuration-cache safe). NDK version mirrors
 // android.ndkVersion below.
-val rustNdkVersion = "30.0.16248370"
+val rustNdkVersion = "29.0.14206865"
 val rustSdkDir =
     run {
         val lp = rootProject.file("local.properties")
