@@ -111,7 +111,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "baseline" => false,
             _ => return Err("invalid KPM twin phase".into()),
         };
-        return twin_control::measure(10000, 10000, true, enabled);
+        return twin_control::measure(
+            10000,
+            10000,
+            true,
+            enabled,
+            vpnhide_core_rpc::NativeBackend::Kpm,
+        );
     }
     if args.as_slice() == ["preflight-catalog"] {
         return preflight_control::run();

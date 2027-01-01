@@ -30,10 +30,10 @@ pub fn verify(uid: u32, gid: u32, filesystem: bool) -> Result<(), Box<dyn std::e
         vpnhide_core_daemon::activation::deliver_native(control, backend, &wire)
     };
     set_filter(true)?;
-    let enabled = measure(uid, gid, filesystem, true);
+    let enabled = measure(uid, gid, filesystem, true, backend);
     set_filter(false)?;
     enabled?;
-    measure(uid, gid, filesystem, false)?;
+    measure(uid, gid, filesystem, false, backend)?;
     println!("NATIVE_TWIN_ORACLE=PASS backend={backend:?} filesystem={filesystem} uid={uid}");
     Ok(())
 }
@@ -43,6 +43,7 @@ pub fn measure(
     gid: u32,
     filesystem: bool,
     enabled: bool,
+    backend: NativeBackend,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let rule_dir = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -82,6 +83,24 @@ pub fn measure(
         serde_json::to_string(&candidate)?
     );
     verify_routes(routes, &observations.vpn, enabled)?;
+    // On legacy KPM the kernel itself must deny both interfaces, including
+    // during the unfiltered boot. The separate socket probe checks readback.
+    let kernel = vpnhide_activator::sys::uname()?;
+    let series = vpnhide_core_daemon::payloads::kmi::series(&kernel.release)
+        .ok_or("unknown test kernel series")?;
+    let gated = backend.kernel_gated_hooks(series.major << 16 | series.minor << 8);
+    let binding_ok = if gated & Hook::SocketBindInterface.bit() != 0 {
+        candidate.bind_request_denied
+            && candidate.binding.controls.is_empty()
+            && candidate.binding.leaked.is_empty()
+    } else if enabled {
+        candidate.binding.complete()
+    } else {
+        candidate.binding.leaked.len() == BindActor::ALL.len()
+    };
+    if !binding_ok {
+        return Err("unexpected TUN binding result".into());
+    }
     if enabled {
         if !complete(&candidate, filesystem) {
             return Err("native twin failed to confirm filtering".into());
@@ -126,7 +145,6 @@ fn verify_routes(
 fn complete(result: &PairedNativeResult, filesystem: bool) -> bool {
     matches!(&result.native, ScopedNativeResult::Proven { checks } if checks.len() == 4)
         && result.addresses.complete()
-        && result.binding.complete()
         && result.proc_interfaces.complete()
         && (!filesystem || (result.sys_interfaces.complete() && result.filesystem.complete()))
 }
@@ -135,7 +153,6 @@ fn leaks(result: &PairedNativeResult, filesystem: bool) -> bool {
     matches!(&result.native, ScopedNativeResult::Leaked { checks, incomplete }
         if checks.len() == 4 && incomplete.is_empty())
         && result.addresses.leaked.len() == AddressCheck::required().len()
-        && result.binding.leaked.len() == BindActor::ALL.len()
         && result.proc_interfaces.leaked.len() == ProcInterfaceCheck::required().len()
         && (!filesystem
             || (result.sys_interfaces.leaked.len() == SysInterfaceCheck::required().len()
