@@ -727,7 +727,7 @@ jobs:
     env:
       VPNHIDE_QEMU_GUEST_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/vpnhide-tooling
       VPNHIDE_NATIVE_FIXTURE_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/native-fixture-oracle
-      VPNHIDE_QEMU_NATIVE_FIXTURE_MODE: ${{ startsWith(matrix.ver, '4.') && 'twin' || '' }}
+      VPNHIDE_QEMU_NATIVE_FIXTURE_MODE: twin
       VPNHIDE_GAI_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/gai
       VPNHIDE_IFC_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/ifconf
       VPNHIDE_BIND_BIN: ${{ github.workspace }}/.artifacts/qemu-native-probes/bind-probe

@@ -24,6 +24,7 @@ static int depth, lock_calls, unlock_calls, last_arity, sock_error;
 static int read_helper, sock_helper, lock_helpers;
 static int backport_v4, backport_v6, backport_fnhe;
 static unsigned int mtk_symbols;
+static unsigned int ux_symbols;
 static const void *fault;
 enum {
 	FILE_AT = 0,
@@ -95,6 +96,10 @@ static long read_kernel(void *dst, const void *src, unsigned long size)
 }
 static unsigned long kallsyms_lookup_name(const char *name)
 {
+	if (!strcmp(name, "is_uxwork"))
+		return ux_symbols & 1;
+	if (!strcmp(name, "system_ux_wq"))
+		return ux_symbols & 2;
 	if (!strcmp(name, "netif_rx_list_ni"))
 		return mtk_symbols & 1;
 	if (!strcmp(name, "rtnl_get_btrace"))
@@ -246,6 +251,23 @@ static void controls(unsigned int version, unsigned int ip, unsigned int head,
 	refused(400000);
 	assert(reads < 25000); /* cyclic input cannot strand a kernel caller */
 }
+static void check_54_layouts(void)
+{
+	const unsigned int version = VPNHIDE_KVER(5, 4, 254);
+
+	for (ux_symbols = 0; ux_symbols < 4; ux_symbols++) {
+		off = vpnhide_select_offsets(version, kallsyms_lookup_name);
+		assert(off &&
+		       off->inet6_ifaddr_idev == (ux_symbols == 3 ? 224 : 216));
+		struct vpnhide_offsets remaining = *off;
+		remaining.inet6_ifaddr_idev = 216;
+		assert(!memcmp(&remaining, &vpnhide_off_5_4,
+			       sizeof(remaining)));
+		controls(version, 720, 144, 80, 76);
+	}
+	ux_symbols = 0;
+}
+
 static void check_414_layouts(void)
 {
 	const unsigned int version = VPNHIDE_KVER(4, 14, 186);
@@ -312,6 +334,7 @@ int main(void)
 	controls((4 << 16) + (19 << 8), 696, 272, 80, 76);
 	check_419_layouts();
 	controls((5 << 16) + (4 << 8), 720, 144, 80, 76);
+	check_54_layouts();
 	controls((5 << 16) + (10 << 8), 720, 144, 72, 76);
 	controls((5 << 16) + (10 << 8), 728, 144, 72, 76);
 	controls((5 << 16) + (15 << 8), 744, 144, 64, 76);

@@ -170,6 +170,9 @@ Assigning the destinations as local addresses would also create IPv6
 loopback routes on Linux 4.4 and 4.9. The address and interface probes
 have their own TUNs. Where `statx` returns `ENOSYS`, the direct path probe
 uses the ABI's older stat-at syscall. Access denials remain denials.
+With debug logging enabled before a run, an incomplete address measurement
+logs the size queries and filled byte count or the probe error for each
+`SIOCGIFCONF` sample. These entries omit interface names and addresses.
 
 The two KPM QEMU boots use
 different policies to test exposure and concealment independently.

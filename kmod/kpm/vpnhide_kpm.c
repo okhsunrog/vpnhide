@@ -2041,6 +2041,8 @@ static long vpnhide_kpm_init(const char *args, const char *event,
 		logki(MODNAME ": 4.14 MTK batch RX and CFI layout detected\n");
 	else if (off == &vpnhide_off_4_19_backport)
 		logki(MODNAME ": 4.19 networking backport detected\n");
+	else if (off == &vpnhide_off_5_4_ux)
+		logki(MODNAME ": 5.4 extended work_struct detected\n");
 	vfs_off = vpnhide_select_vfs_offsets((unsigned int)kver);
 	if (resolve_symbols() != 0) {
 		logki(MODNAME ": symbol resolution failed\n");

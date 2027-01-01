@@ -41,6 +41,24 @@ fn trace(debug: bool, session: u64, stage: &str) {
     }
 }
 
+// Never log the list itself. An incomplete ioctl row can come from either
+// reader or from a control sample before or after the protected read.
+fn trace_ifconf(session: u64, stage: &str, sample: &AddressMeasurement) {
+    for reader in &sample.actors {
+        let detail = match &reader.ifconf {
+            Sample::Value(v) => format!(
+                "before={} filled={} after={} record={}",
+                v.size_before, v.used_bytes, v.size_after, v.record_bytes
+            ),
+            Sample::Error(error) => format!("error={error:?}"),
+        };
+        crate::alog::info(&format!(
+            "diagnostics: ifconf session={session} stage={stage} reader={:?} {detail}",
+            reader.actor
+        ));
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WorkerIdentity {
     process: ProcessIdentity,
@@ -934,18 +952,23 @@ impl Coordinator {
         } else {
             (fixture.finish_observation(protected), true)
         };
-        let address_snapshot_unstable = !completion.addresses.complete()
-            && [
-                Some(&fixture.negative),
-                Some(&fixture.root_start),
-                Some(protected),
-                Some(&completion.root_end),
-                Some(&completion.cleanup),
-            ]
-            .into_iter()
-            .flatten()
-            .filter_map(|sample| sample.addresses.as_ref())
-            .any(AddressMeasurement::ifconf_size_changed);
+        let mut address_snapshot_unstable = false;
+        if !completion.addresses.complete() {
+            for (stage, sample) in [
+                ("negative", &fixture.negative),
+                ("start", &fixture.root_start),
+                ("protected", protected),
+                ("end", &completion.root_end),
+                ("cleanup", &completion.cleanup),
+            ] {
+                if let Some(addresses) = &sample.addresses {
+                    address_snapshot_unstable |= addresses.ifconf_size_changed();
+                    if debug {
+                        trace_ifconf(session, stage, addresses);
+                    }
+                }
+            }
+        }
         let native_clean = self.remember_native_cleanup(&spec, &completion.cleanup) && twin_clean;
         let (routes, route_clean) = self.finish_route_fixture(routes, protected, native_collector);
         let android_twin = twin_sample.and(collector);

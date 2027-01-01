@@ -200,7 +200,9 @@ KPM installs ten base hooks and the optional filesystem-path group. On Linux
 5.3 and later it also intercepts interface binding before socket state changes.
 On older kernels it relies on the kernel's own permission check. The bind
 probe checks socket state from another UID. The 4.x TUN tests require the
-same permission denial on both interfaces in both boots.
+same permission denial on both interfaces in both boots. On 5.4 the first
+bind can succeed on some kernels. A permission denial only counts when the
+paired controls confirm it and both boots leave the socket unbound.
 
 CI builds one relocatable `.kpm`, embeds it with KernelPatch, and boots these
 reference images:
@@ -244,6 +246,12 @@ The host test covers both layouts and mixed markers. The backport was also
 tested locally in ARM64 QEMU with its original network code and QEMU platform
 drivers. Use `VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin` to check IPv6 addresses
 and ordinary routes alongside the full suite.
+
+On Linux 5.4, the [OnePlus SM8350 sources](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8350/tree/21e927b4f4c13414a8bfc8d9b8ed20a1cdc2efa0)
+add a field to `work_struct` for Scheduler Assist. KPM selects the extended
+layout only when both `system_ux_wq` and the [`is_uxwork` accessor](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8350/blob/4272b551d556300601d90087be7577dab65d0351/vendor/oplus/kernel/oplus_performance/sched_assist/sched_assist_workqueue.c)
+are present. The TUN pair checks direct IPv6 netlink enumeration, even when
+`getifaddrs` alone reports no VPN interface.
 
 On ARM64 Cuttlefish with `6.12.74-android16-6`, a separate `RTM_GETADDR` probe
 compared the exact IPv6 bytes of a temporary TUN address. The corrected

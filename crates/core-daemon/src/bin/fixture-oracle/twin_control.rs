@@ -83,13 +83,18 @@ pub fn measure(
         serde_json::to_string(&candidate)?
     );
     verify_routes(routes, &observations.vpn, enabled)?;
-    // On legacy KPM the kernel itself must deny both interfaces, including
-    // during the unfiltered boot. The separate socket probe checks readback.
+    // On 4.x the kernel must deny both interfaces in both boots. On 5.4
+    // the first bind can be permitted or gated, depending on backports.
+    // The KPM harness separately checks errno and socket readback across
+    // boots, so a one-sided denial cannot pass as a native gate.
     let kernel = vpnhide_activator::sys::uname()?;
     let series = vpnhide_core_daemon::payloads::kmi::series(&kernel.release)
         .ok_or("unknown test kernel series")?;
     let gated = backend.kernel_gated_hooks(series.major << 16 | series.minor << 8);
-    let binding_ok = if gated & Hook::SocketBindInterface.bit() != 0 {
+    let measured_54_gate = backend == NativeBackend::Kpm
+        && (series.major, series.minor) == (5, 4)
+        && candidate.bind_request_denied;
+    let binding_ok = if gated & Hook::SocketBindInterface.bit() != 0 || measured_54_gate {
         candidate.bind_request_denied
             && candidate.binding.controls.is_empty()
             && candidate.binding.leaked.is_empty()

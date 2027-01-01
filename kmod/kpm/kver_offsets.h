@@ -428,6 +428,32 @@ static const struct vpnhide_offsets vpnhide_off_5_4 = {
 	.fib_rule_uid_end = 124,
 };
 
+/* OnePlus SM8350, 5.4.254 (21e927b4). Scheduler Assist adds ux_work to
+ * work_struct, growing inet6_ifaddr.dad_work by eight bytes. The socket,
+ * packet, IPv4, route and rule offsets match the Android 5.4 reference. */
+static const struct vpnhide_offsets vpnhide_off_5_4_ux = {
+	.skb_len = 112,
+	.socket_sk = 24,
+	.sock_net = 48,
+	.seqfile_size = 8,
+	.seqfile_count = 24,
+	.in_ifaddr_ifa_dev = 24,
+	.inet6_ifaddr_idev = 224,
+	.addr_fill_argno = 3,
+	.fib_info_fib_nhs = 96,
+	.fib_info_nh = 104,
+	.fib_info_fib_nh = 128,
+	.fib_dump_fi_arg = 9,
+	.fib6_info_nh = 152,
+	.fib6_info_fib6_nh = 160,
+	.fib6_info_fib6_dst = 64,
+	.fib_rule_table = 36,
+	.fib_rule_iifname = 88,
+	.fib_rule_oifname = 104,
+	.fib_rule_uid_start = 120,
+	.fib_rule_uid_end = 124,
+};
+
 /* 4.19 (AOSP common android-4.19-q cuttlefish_defconfig + QEMU-validated).
  * Pre-nexthop
  * kernel: fib_info/fib6_info have NO `struct nexthop *nh` field (so the nh
@@ -660,8 +686,11 @@ vpnhide_select_offsets(unsigned int kver, unsigned long (*lookup)(const char *))
 		return &vpnhide_off_5_15;
 	if (VPNHIDE_KVER_FAMILY(kver, 5, 10))
 		return &vpnhide_off_5_x;
-	if (VPNHIDE_KVER_FAMILY(kver, 5, 4))
+	if (VPNHIDE_KVER_FAMILY(kver, 5, 4)) {
+		if (lookup("is_uxwork") && lookup("system_ux_wq"))
+			return &vpnhide_off_5_4_ux;
 		return &vpnhide_off_5_4;
+	}
 	if (VPNHIDE_KVER_FAMILY(kver, 4, 19)) {
 		int v4 = !!lookup("fib_nh_common_init");
 		int v6 = !!lookup("fib6_nh_init");
