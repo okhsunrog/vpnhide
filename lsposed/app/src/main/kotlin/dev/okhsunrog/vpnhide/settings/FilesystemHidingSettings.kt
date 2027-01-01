@@ -143,7 +143,7 @@ internal fun FilesystemHidingSettingsSection() {
             progress = saving || pending != null,
             onDisabledClick =
                 if (repository.mode != ConfigCoordinatorMode.Open) {
-                    { checkWrite() }
+                    { val _ = checkWrite() }
                 } else {
                     null
                 },

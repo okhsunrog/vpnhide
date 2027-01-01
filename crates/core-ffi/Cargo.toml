@@ -33,7 +33,7 @@ vpnhide_protocol = { path = "../protocol" }
 vpnhide_migration_policy = { path = "../migration-policy" }
 vpnhide_diagnostic_model = { path = "../diagnostic-model" }
 vpnhide_checks = { path = "../checks" }
-uniffi = { version = "0.32", features = ["tokio"] }
+uniffi = { version = "0.33", features = ["tokio"] }
 vpnhide_core_client = { version = "0.1.0", path = "../core-client" }
 vpnhide_core_rpc = { path = "../core-rpc" }
 vpnhide_native_policy = { path = "../native-policy" }

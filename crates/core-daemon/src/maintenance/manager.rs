@@ -514,7 +514,7 @@ fn installer_fingerprint(root: &Path, uid: u32) -> io::Result<String> {
         }
     }
     let bytes = serde_json::to_vec(&(linked, candidates)).map_err(io::Error::other)?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 #[cfg(test)]

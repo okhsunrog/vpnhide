@@ -193,6 +193,16 @@ impl BackendChoiceStatus {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackendMigrationOffer {
+    pub source_commit: String,
+    pub target: BackendChoice,
+    pub displayed: bool,
+    pub kept: bool,
+    pub operation: Option<OperationId>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,14 +318,4 @@ mod tests {
             }
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BackendMigrationOffer {
-    pub source_commit: String,
-    pub target: BackendChoice,
-    pub displayed: bool,
-    pub kept: bool,
-    pub operation: Option<OperationId>,
 }

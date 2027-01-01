@@ -295,7 +295,7 @@ private fun InstallPrompt(
                 result == InstallResult.RootUnavailable
             ) {
                 TextButton(onClick = {
-                    runCatching { handler.openUri(state.manualUrl) }
+                    val _ = runCatching { handler.openUri(state.manualUrl) }
                     CoreInstallation.dismiss()
                 }) {
                     Text(stringResource(R.string.core_install_manual))

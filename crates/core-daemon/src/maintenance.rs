@@ -106,7 +106,7 @@ impl SourceIdentity {
             mode: m.mode(),
             modified: (m.mtime(), m.mtime_nsec()),
             changed: (m.ctime(), m.ctime_nsec()),
-            sha256: format!("{:x}", Sha256::digest(bytes)),
+            sha256: hex::encode(Sha256::digest(bytes)),
         })
     }
     fn same_body(&self, other: &Self) -> bool {

@@ -486,7 +486,7 @@ internal fun CoreDownloadButton(
         return
     }
     val uriHandler = LocalUriHandler.current
-    EnhancedOutlinedButton(onClick = { runCatching { uriHandler.openUri(url) } }) {
+    EnhancedOutlinedButton(onClick = { val _ = runCatching { uriHandler.openUri(url) } }) {
         Text(
             if (needsPair) {
                 stringResource(R.string.core_open_release)
@@ -563,7 +563,7 @@ private fun UpdateAvailableCard(info: AvailableUpdate) {
             if (source == null) {
                 EnhancedButton(
                     onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.url))) }
+                        val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.url))) }
                     },
                 ) {
                     Text(stringResource(if (info.target == UpdateTarget.BOTH) R.string.update_open_release else R.string.update_download))

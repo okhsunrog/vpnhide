@@ -63,10 +63,9 @@ impl BundleIdentity {
 }
 
 pub(crate) fn manifest_digest(manifest: &Manifest) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(manifest).expect("manifest serialization"))
-    )
+    hex::encode(Sha256::digest(
+        serde_json::to_vec(manifest).expect("manifest serialization"),
+    ))
 }
 
 pub(super) fn active_root(env: &NativeEnv) -> Result<Option<PathBuf>, String> {
@@ -961,7 +960,7 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .manifest_file_sha256,
-            format!("{:x}", Sha256::digest(&raw))
+            hex::encode(Sha256::digest(&raw))
         );
         raw.extend_from_slice(b"\n ");
         fs::write(path, raw).unwrap();
@@ -1178,7 +1177,7 @@ mod tests {
             &bytes,
         )
         .unwrap();
-        payload.sha256 = format!("{:x}", Sha256::digest(&bytes));
+        payload.sha256 = hex::encode(Sha256::digest(&bytes));
         payload.bytes = bytes.len() as u64;
         fs::write(manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
         // Historical readers still retain/fence these exact bytes. They cannot
@@ -1222,7 +1221,7 @@ mod tests {
                     implementation: kind,
                     version: "test".into(),
                     source_commit: "a".repeat(40),
-                    sha256: format!("{:x}", Sha256::digest(&bytes)),
+                    sha256: hex::encode(Sha256::digest(&bytes)),
                     bytes: bytes.len() as u64,
                     control_version: 2,
                     preflight_protocol: None,
@@ -1981,7 +1980,7 @@ mod tests {
             let bytes =
                 fs::read(root.join(payload.implementation.relative_path().unwrap())).unwrap();
             payload.bytes = bytes.len() as u64;
-            payload.sha256 = format!("{:x}", Sha256::digest(&bytes));
+            payload.sha256 = hex::encode(Sha256::digest(&bytes));
         }
         fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
         let prepared = Prepared::bind_bundle(

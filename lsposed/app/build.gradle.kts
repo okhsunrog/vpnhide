@@ -54,7 +54,7 @@ val rustAssetsDir = layout.buildDirectory.dir("rustNative/assets")
 // Resolve SDK/NDK to plain values at configuration time so the task action
 // captures no Project references (configuration-cache safe). NDK version mirrors
 // android.ndkVersion below.
-val rustNdkVersion = "28.2.13676358"
+val rustNdkVersion = "30.0.16248370"
 val rustSdkDir =
     run {
         val lp = rootProject.file("local.properties")
@@ -111,6 +111,7 @@ val buildAppNative =
         description = "Builds the core-ffi client library via cargo-ndk."
         workingDir = repoDir
         environment("ANDROID_NDK_HOME", rustNdkDir)
+        environment("ANDROID_NDK_ROOT", rustNdkDir)
         environment("NDK_HOME", rustNdkDir)
         // These crate roots contain only source/manifests/build scripts; target
         // output lives at the workspace root and is deliberately not an input.
@@ -253,13 +254,12 @@ tasks.named("preBuild").configure { dependsOn(buildAppNative, generateCoreFfiBin
 
 android {
     namespace = "dev.okhsunrog.vpnhide"
-    // 37 required transitively by material3 1.5.0-alpha22 (compose 1.12.0-alpha).
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
-    // Pin the latest stable NDK (r28.2); r28.0 and r29 are still beta. Without
-    // this AGP falls back to its bundled default, which lags behind. The Rust
-    // cdylibs (zygisk/lsposed native) cross-compile against it via cargo-ndk.
-    ndkVersion = "28.2.13676358"
+    // Keep AGP and cargo-ndk on the same SDK-managed NDK.
+    ndkVersion = rustNdkVersion
 
     // Effective build version from ../scripts/build-version.py:
     //   release tag    -> "0.6.2"
@@ -412,16 +412,16 @@ android {
 
     // Pick up the cargo-ndk outputs (buildAppNative) as jniLibs. buildAppNative runs via
     // preBuild, so the dir is populated before the merge/package tasks read it.
-    sourceSets["main"].jniLibs.srcDir(rustJniLibsDir.get().asFile)
+    sourceSets["main"].jniLibs.directories.add(rustJniLibsDir.get().asFile.absolutePath)
     // Generated UniFFI bindings (generateCoreFfiBindings, via preBuild).
     sourceSets["main"].kotlin.directories.add(coreFfiBindingsDir.get().asFile.absolutePath)
-    sourceSets["main"].assets.srcDir(rustAssetsDir.get().asFile)
+    sourceSets["main"].assets.directories.add(rustAssetsDir.get().asFile.absolutePath)
     // Shared helper response fixtures are consumed by the JVM parser tests and
     // the Rust checks crate, so a contract change cannot update only one side.
-    sourceSets["test"].resources.srcDir(repoDir.resolve("fixtures/core-probes"))
-    sourceSets["test"].resources.srcDir(repoDir.resolve("fixtures/migrations"))
+    sourceSets["test"].resources.directories.add(repoDir.resolve("fixtures/core-probes").absolutePath)
+    sourceSets["test"].resources.directories.add(repoDir.resolve("fixtures/migrations").absolutePath)
     // Offline guide assets synced from docs/help by syncHelpAssets (preBuild).
-    sourceSets["main"].assets.srcDir(helpAssetsDir.get().asFile)
+    sourceSets["main"].assets.directories.add(helpAssetsDir.get().asFile.absolutePath)
 
     // Skip Android Lint on test source sets. Our `src/test/` is pure JVM
     // unit-test logic (filter/recommendation builders) — no Android
@@ -505,12 +505,12 @@ dependencies {
     // JNA is the UniFFI Kotlin runtime's loader for the core-ffi cdylib (Native.register).
     // @aar pulls the per-ABI libjnidispatch.so. Every build type: core is the app's only
     // path to config mutations.
-    implementation("net.java.dev.jna:jna:5.17.0@aar")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Host JVM unit tests touch the bindings' types; the plain jar has no Android natives.
-    testImplementation("net.java.dev.jna:jna:5.17.0")
+    testImplementation("net.java.dev.jna:jna:5.19.1")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
     // Virtual-clock coroutine tests (runTest): the Situation grace re-emission.
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }

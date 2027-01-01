@@ -24,7 +24,7 @@ fn fixture() -> (tempfile::TempDir, Catalog, PreflightPlan) {
                 implementation: kind,
                 version: "test".into(),
                 source_commit: "a".repeat(40),
-                sha256: format!("{:x}", Sha256::digest(&bytes)),
+                sha256: hex::encode(Sha256::digest(&bytes)),
                 bytes: bytes.len() as u64,
                 control_version: 2,
                 preflight_protocol: Some(1),
@@ -72,7 +72,7 @@ fn final_snapshot_and_synced_intent_precede_effect_and_duplicate_never_dispatche
             assert!(journal::read(&path).unwrap().preflight_uncertain());
             let mut bytes = vec![0; prepared.payload().bytes as usize];
             file.read_exact_at(&mut bytes, 0).unwrap();
-            assert_eq!(format!("{:x}", Sha256::digest(bytes)), *sha);
+            assert_eq!(hex::encode(Sha256::digest(bytes)), *sha);
             sentinel(file)
         })
         .unwrap();

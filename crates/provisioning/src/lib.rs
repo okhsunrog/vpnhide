@@ -7,7 +7,7 @@ pub mod kernel;
 pub mod write;
 
 pub fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 fn digest(value: &str) -> bool {
     value.len() == 64

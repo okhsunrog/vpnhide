@@ -114,7 +114,7 @@ class BackgroundUpdateCheckWorker(
             val info = feed.notification(BuildConfig.VERSION_NAME, coreVersionForUpdate(runningCore, module), previous) ?: return@use
             if (showUpdateNotification(applicationContext, info)) {
                 // Finish the DataStore write before WorkManager can tear down the process.
-                runCatching { repository.setLastNotifiedUpdateVersion(info.notificationKey) }
+                val _ = runCatching { repository.setLastNotifiedUpdateVersion(info.notificationKey) }
             }
         }
         return Result.success()

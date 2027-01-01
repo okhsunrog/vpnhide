@@ -31,94 +31,6 @@ pub enum FrameworkCoverage {
     Unknown,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::DiagnosticPlan;
-    fn context(
-        native: NativeCoverage,
-        framework: FrameworkCoverage,
-        sdk: u32,
-    ) -> DiagnosticContext {
-        DiagnosticContext {
-            native,
-            framework,
-            android_sdk: Some(sdk),
-            filesystem: false,
-        }
-    }
-    #[test]
-    fn four_native_families_have_the_same_groups_but_distinct_syscall_coverage() {
-        use DiagnosticNativeBackend::*;
-        use RequiredCheck::*;
-        let native_groups = [
-            IoctlFlags,
-            IoctlMtu,
-            Getifaddrs,
-            NetlinkLinks,
-            IoctlAddresses,
-            BindToDevice,
-            NetlinkAddresses,
-            NetlinkRoutes,
-            NetlinkRules,
-            ProcRoutes,
-            ProcInterfaces,
-        ];
-        for backend in [Kmod, Builtin, Kpm, Zygisk] {
-            let input = context(
-                NativeCoverage::Backend(backend),
-                FrameworkCoverage::Absent,
-                37,
-            );
-            let plan = DiagnosticPlan::for_context(input);
-            assert_eq!(
-                input.native.twin_collector(),
-                Some(if backend == Zygisk {
-                    NativeCollector::AndroidWorker
-                } else {
-                    NativeCollector::CoreWorker
-                })
-            );
-            assert_eq!(plan.required.len(), 12);
-            for check in native_groups {
-                assert!(plan.required.contains(&check));
-                assert!(input.expects(check, NativeReadActor::Libc));
-                assert_eq!(
-                    input.expects(check, NativeReadActor::Syscall),
-                    backend != Zygisk && !matches!(check, IoctlFlags | IoctlMtu | NetlinkLinks)
-                );
-            }
-            assert!(plan.required.contains(&Ports));
-            assert!(!plan.required.contains(&FrameworkCapabilities));
-            assert!(!plan.required.contains(&Filesystem));
-        }
-    }
-    #[test]
-    fn framework_only_old_android_and_unknown_inputs_cannot_silently_shrink_expected_hooks() {
-        let mut input = context(NativeCoverage::Absent, FrameworkCoverage::Expected, 37);
-        assert_eq!(input.required().len(), 9);
-        assert!(input.required().iter().all(|check| !check.native()));
-        input.android_sdk = Some(30);
-        assert_eq!(input.required().len(), 8);
-        assert_eq!(
-            input.coverage(RequiredCheck::FrameworkPendingIntent),
-            vec![ReaderCoverage {
-                reader: DiagnosticReader::AndroidFramework,
-                applicability: Applicability::NotApplicable {
-                    reason: CoverageReason::AndroidApiBelow { minimum: 31 }
-                },
-            }]
-        );
-        input.android_sdk = None;
-        assert_eq!(input.required().len(), 9);
-        assert_eq!(DiagnosticContext::default().required().len(), 20);
-        input.native = NativeCoverage::Backend(DiagnosticNativeBackend::Kpm);
-        input.framework = FrameworkCoverage::Unknown;
-        assert_eq!(input.required().len(), 20);
-        input.filesystem = true;
-        assert_eq!(input.required().len(), 22);
-    }
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticContext {
     pub native: NativeCoverage,
@@ -294,5 +206,94 @@ impl DiagnosticContext {
                     .any(|row| row.applicability == Applicability::Expected)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DiagnosticPlan;
+    fn context(
+        native: NativeCoverage,
+        framework: FrameworkCoverage,
+        sdk: u32,
+    ) -> DiagnosticContext {
+        DiagnosticContext {
+            native,
+            framework,
+            android_sdk: Some(sdk),
+            filesystem: false,
+        }
+    }
+    #[test]
+    fn four_native_families_have_the_same_groups_but_distinct_syscall_coverage() {
+        use DiagnosticNativeBackend::*;
+        use RequiredCheck::*;
+        let native_groups = [
+            IoctlFlags,
+            IoctlMtu,
+            Getifaddrs,
+            NetlinkLinks,
+            IoctlAddresses,
+            BindToDevice,
+            NetlinkAddresses,
+            NetlinkRoutes,
+            NetlinkRules,
+            ProcRoutes,
+            ProcInterfaces,
+        ];
+        for backend in [Kmod, Builtin, Kpm, Zygisk] {
+            let input = context(
+                NativeCoverage::Backend(backend),
+                FrameworkCoverage::Absent,
+                37,
+            );
+            let plan = DiagnosticPlan::for_context(input);
+            assert_eq!(
+                input.native.twin_collector(),
+                Some(if backend == Zygisk {
+                    NativeCollector::AndroidWorker
+                } else {
+                    NativeCollector::CoreWorker
+                })
+            );
+            assert_eq!(plan.required.len(), 12);
+            for check in native_groups {
+                assert!(plan.required.contains(&check));
+                assert!(input.expects(check, NativeReadActor::Libc));
+                assert_eq!(
+                    input.expects(check, NativeReadActor::Syscall),
+                    backend != Zygisk && !matches!(check, IoctlFlags | IoctlMtu | NetlinkLinks)
+                );
+            }
+            assert!(plan.required.contains(&Ports));
+            assert!(!plan.required.contains(&FrameworkCapabilities));
+            assert!(!plan.required.contains(&Filesystem));
+        }
+    }
+    #[test]
+    fn framework_only_old_android_and_unknown_inputs_cannot_silently_shrink_expected_hooks() {
+        let mut input = context(NativeCoverage::Absent, FrameworkCoverage::Expected, 37);
+        assert_eq!(input.required().len(), 9);
+        assert!(input.required().iter().all(|check| !check.native()));
+        input.android_sdk = Some(30);
+        assert_eq!(input.required().len(), 8);
+        assert_eq!(
+            input.coverage(RequiredCheck::FrameworkPendingIntent),
+            vec![ReaderCoverage {
+                reader: DiagnosticReader::AndroidFramework,
+                applicability: Applicability::NotApplicable {
+                    reason: CoverageReason::AndroidApiBelow { minimum: 31 }
+                },
+            }]
+        );
+        input.android_sdk = None;
+        assert_eq!(input.required().len(), 9);
+        assert_eq!(DiagnosticContext::default().required().len(), 20);
+        input.native = NativeCoverage::Backend(DiagnosticNativeBackend::Kpm);
+        input.framework = FrameworkCoverage::Unknown;
+        assert_eq!(input.required().len(), 20);
+        input.filesystem = true;
+        assert_eq!(input.required().len(), 22);
     }
 }

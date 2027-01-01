@@ -91,7 +91,7 @@ impl FileIdentity {
         if total != self.bytes {
             return Err(TrustError::PackageSize);
         }
-        if format!("{:x}", hash.finalize()) != self.sha256 {
+        if hex::encode(hash.finalize()) != self.sha256 {
             return Err(TrustError::PackageHash);
         }
         Ok(())

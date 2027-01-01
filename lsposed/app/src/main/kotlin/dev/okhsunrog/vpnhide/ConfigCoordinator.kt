@@ -98,7 +98,11 @@ internal class ConfigCoordinator(
 
     init {
         scope.launch { for (message in messages) consume(message) }
-        scope.launch { for (request in refreshRequests) runCatching { refresh() } }
+        scope.launch {
+            for (request in refreshRequests) {
+                val _ = runCatching { refresh() }
+            }
+        }
     }
 
     suspend fun initialize(): ConfigCoordinatorMode {

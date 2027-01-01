@@ -46,7 +46,7 @@ fn fixture_payload(sequence: u64, payload: &[u8]) -> Fixture {
         module_id: "vpnhide_core".into(),
         source_commit: "a".repeat(40),
         build_sequence: sequence,
-        package_sha256: format!("{:x}", Sha256::digest(payload)),
+        package_sha256: hex::encode(Sha256::digest(payload)),
         package_bytes: payload.len() as u64,
         rpc: 22,
         journal_min: 1,
@@ -474,7 +474,7 @@ fn fifo_source_and_private_destination_do_not_block_or_become_packages() {
 fn vpnhide_package_trust_runtime() -> vpnhide_package_trust::RuntimeIdentity {
     let item = vpnhide_package_trust::FileIdentity {
         bytes: 7,
-        sha256: format!("{:x}", Sha256::digest(b"package")),
+        sha256: hex::encode(Sha256::digest(b"package")),
     };
     vpnhide_package_trust::RuntimeIdentity {
         daemon_arm64: item.clone(),

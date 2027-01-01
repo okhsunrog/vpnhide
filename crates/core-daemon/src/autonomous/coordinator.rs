@@ -150,7 +150,7 @@ impl Default for Coordinator {
 }
 
 fn hash(bytes: impl AsRef<[u8]>) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 fn platform_identity() -> Option<String> {
     // APEX updates change the mounted manifest even if Android build fingerprint

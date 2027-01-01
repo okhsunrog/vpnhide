@@ -528,7 +528,7 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
                 .as_ref()
                 .unwrap()
                 .sha256,
-            format!("{:x}", Sha256::digest(b"first payload"))
+            hex::encode(Sha256::digest(b"first payload"))
         );
         let after = point == "startup-after-effects";
         assert_eq!(root.join("loads").exists(), after);
@@ -642,7 +642,7 @@ async fn startup_crash_repair_never_replays_a_load_in_the_same_boot() {
                     .payload
                     .unwrap()
                     .sha256,
-                format!("{:x}", Sha256::digest(b"second payload"))
+                hex::encode(Sha256::digest(b"second payload"))
             );
         }
     }

@@ -120,7 +120,7 @@ fn bind(
     }
     Ok(BoundModule {
         source,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: hex::encode(Sha256::digest(&bytes)),
         metadata,
     })
 }

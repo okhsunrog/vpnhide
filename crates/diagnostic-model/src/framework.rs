@@ -775,6 +775,47 @@ pub fn evaluate_framework(
     result
 }
 
+/// Explicit desired phase makes a lost-reply retry idempotent; expiry is never extended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameworkWorkerPhase {
+    Prepared,
+    Raw,
+    Protected,
+    Revoked,
+    Finished,
+}
+impl FrameworkWorkerPhase {
+    pub fn authority_phase(self) -> Option<FrameworkPhase> {
+        match self {
+            Self::Prepared => Some(FrameworkPhase::Prepared),
+            Self::Raw => Some(FrameworkPhase::Raw),
+            Self::Protected => Some(FrameworkPhase::Protected),
+            Self::Revoked => Some(FrameworkPhase::Revoked),
+            Self::Finished => None,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameworkWorkerRequest {
+    pub session: u64,
+    pub core_epoch: u64,
+    pub hook_sha256: String,
+    pub phase: FrameworkWorkerPhase,
+    pub previous: Option<FrameworkObservation>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameworkWorkerTask {
+    pub phase: FrameworkWorkerPhase,
+    pub vpn_handle: u64,
+    pub ordinary_handle: u64,
+    pub vpn_marker: String,
+    pub ordinary_marker: String,
+    pub package_visibility: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2029,45 +2070,4 @@ mod tests {
             vec![FrameworkControlFailure::InvalidEnvelope]
         );
     }
-}
-
-/// Explicit desired phase makes a lost-reply retry idempotent; expiry is never extended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FrameworkWorkerPhase {
-    Prepared,
-    Raw,
-    Protected,
-    Revoked,
-    Finished,
-}
-impl FrameworkWorkerPhase {
-    pub fn authority_phase(self) -> Option<FrameworkPhase> {
-        match self {
-            Self::Prepared => Some(FrameworkPhase::Prepared),
-            Self::Raw => Some(FrameworkPhase::Raw),
-            Self::Protected => Some(FrameworkPhase::Protected),
-            Self::Revoked => Some(FrameworkPhase::Revoked),
-            Self::Finished => None,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FrameworkWorkerRequest {
-    pub session: u64,
-    pub core_epoch: u64,
-    pub hook_sha256: String,
-    pub phase: FrameworkWorkerPhase,
-    pub previous: Option<FrameworkObservation>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FrameworkWorkerTask {
-    pub phase: FrameworkWorkerPhase,
-    pub vpn_handle: u64,
-    pub ordinary_handle: u64,
-    pub vpn_marker: String,
-    pub ordinary_marker: String,
-    pub package_visibility: Option<String>,
 }

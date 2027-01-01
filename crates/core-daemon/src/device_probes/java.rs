@@ -223,7 +223,7 @@ fn capture(
     }
     output.sync_all()?;
     Ok(
-        json!({"source": source, "resolved": canonical, "bytes":copied, "sha256":format!("{:x}",hasher.finalize()), "dex":dex, "file":destination.file_name()}),
+        json!({"source": source, "resolved": canonical, "bytes":copied, "sha256":hex::encode(hasher.finalize()), "dex":dex, "file":destination.file_name()}),
     )
 }
 

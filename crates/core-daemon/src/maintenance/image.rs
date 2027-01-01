@@ -209,7 +209,7 @@ pub(super) fn read_file(
         inode: before.ino(),
         identity: FileIdentity {
             bytes: count,
-            sha256: format!("{:x}", hash.finalize()),
+            sha256: hex::encode(hash.finalize()),
         },
         modified: (before.mtime(), before.mtime_nsec()),
         changed: (before.ctime(), before.ctime_nsec()),

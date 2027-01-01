@@ -75,11 +75,12 @@ internal fun DonateModal(onDismiss: () -> Unit) {
         ).filter { it.address.isNotBlank() }
 
     fun open(url: String) {
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
+        val _ =
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
         onDismiss()
     }
 

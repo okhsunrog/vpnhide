@@ -70,10 +70,10 @@ internal suspend fun writeKernelBundleZip(
             // Never let a zip/IO failure (e.g. /data full while packing tens of MB of
             // images) escape and strand the caller's UI in a stuck state.
             HookLog.e("VpnHide: kernel bundle export error: ${t.message}")
-            runCatching { zipFile.delete() }
+            val _ = runCatching { zipFile.delete() }
             null
         } finally {
             // The images are tens of MB: drop core's copies once packed.
-            artifacts.forEach { runCatching { it.delete() } }
+            artifacts.forEach { val _ = runCatching { it.delete() } }
         }
     }

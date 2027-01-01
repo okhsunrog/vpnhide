@@ -15,16 +15,17 @@ archives = ["dep:zip", "dep:flate2", "dep:tempfile", "dep:libc", "dep:tar"]
 vpnhide_build_contract = { path = "../build-contract" }
 vpnhide_protocol = { path = "../protocol" }
 serde = { version = "1", features = ["derive"] }
-sha2 = "0.10"
+sha2 = "0.11"
 serde_json = "1"
 # ZipIterable avoids indexing attacker-selected entry counts before our bound.
 # That API is unstable and requires an exact pin, including patch version.
-zip = { version = "=9.2.2", default-features = false, features = ["deflate-flate2"], optional = true }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"], optional = true }
 flate2 = { version = "1", optional = true }
 tempfile = { version = "3", optional = true }
 libc = { version = "0.2", optional = true }
 
 tar = { version = "0.4.46", default-features = false, optional = true }
+hex = "0.4.3"
 
 [dev-dependencies]
 crc32fast = "1"

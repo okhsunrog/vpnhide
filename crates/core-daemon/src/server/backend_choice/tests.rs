@@ -31,7 +31,7 @@ fn fixture() -> (tempfile::TempDir, Arc<CoreState>, PreparedBackendChoice) {
             b"payload".to_vec()
         };
         payload.bytes = bytes.len() as u64;
-        payload.sha256 = format!("{:x}", Sha256::digest(&bytes));
+        payload.sha256 = hex::encode(Sha256::digest(&bytes));
         let path = bundle.join(payload.implementation.relative_path().unwrap());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
@@ -43,8 +43,8 @@ fn fixture() -> (tempfile::TempDir, Arc<CoreState>, PreparedBackendChoice) {
     let binding = BundleIdentity {
         zygisk_recipient: None,
         root: bundle,
-        manifest_sha256: format!("{:x}", Sha256::digest(&bytes)),
-        manifest_file_sha256: Some(format!("{:x}", Sha256::digest(&bytes))),
+        manifest_sha256: hex::encode(Sha256::digest(&bytes)),
+        manifest_file_sha256: Some(hex::encode(Sha256::digest(&bytes))),
         source_commit: catalog.manifest.bundle_commit.clone(),
         root_identity: Some((metadata.dev(), metadata.ino())),
         wire: String::new(),
@@ -355,10 +355,9 @@ fn production_writer_dispatches_withdrawal_once_and_keeps_current_backend_files(
     let binding = BundleIdentity {
         root: root.path().join("data/adb/modules/vpnhide_core"),
         root_identity: Some(catalog.root_identity),
-        manifest_sha256: format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&catalog.manifest).unwrap())
-        ),
+        manifest_sha256: hex::encode(Sha256::digest(
+            serde_json::to_vec(&catalog.manifest).unwrap(),
+        )),
         manifest_file_sha256: Some(catalog.manifest_sha256),
         source_commit: catalog.manifest.bundle_commit,
         wire: String::new(),
@@ -539,10 +538,9 @@ fn existing_separate_zygisk_is_adopted_only_by_warned_choice_on_the_same_writer(
             binding: BundleIdentity {
                 root: root.path().join("data/adb/modules/vpnhide_core"),
                 root_identity: Some(catalog.root_identity),
-                manifest_sha256: format!(
-                    "{:x}",
-                    Sha256::digest(serde_json::to_vec(&catalog.manifest).unwrap())
-                ),
+                manifest_sha256: hex::encode(Sha256::digest(
+                    serde_json::to_vec(&catalog.manifest).unwrap(),
+                )),
                 manifest_file_sha256: Some(catalog.manifest_sha256),
                 source_commit: catalog.manifest.bundle_commit,
                 wire: String::new(),

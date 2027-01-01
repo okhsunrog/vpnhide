@@ -68,7 +68,7 @@ pub fn passive_bundle_files() -> io::Result<BTreeMap<String, Vec<u8>>> {
             .unwrap()
             .to_owned();
         let bytes = gki_contract_payload(true);
-        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let sha256 = hex::encode(Sha256::digest(&bytes));
         payload["bytes"] = bytes.len().into();
         payload["sha256"] = sha256.clone().into();
         provenance["inputs"][format!("kmod:{kmi}")]["files"]["vpnhide_kmod.ko"] =
@@ -309,7 +309,7 @@ fn payload(implementation: PayloadKind) -> Payload {
         implementation,
         version: "test".into(),
         source_commit: "a".repeat(40),
-        sha256: format!("{:x}", Sha256::digest(b"payload")),
+        sha256: hex::encode(Sha256::digest(b"payload")),
         bytes: 7,
         control_version: 2,
         preflight_protocol: None,

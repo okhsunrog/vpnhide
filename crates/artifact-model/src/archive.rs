@@ -17,7 +17,7 @@ impl FileIdentity {
     pub fn of(bytes: &[u8]) -> Self {
         Self {
             bytes: bytes.len() as u64,
-            sha256: format!("{:x}", Sha256::digest(bytes)),
+            sha256: hex::encode(Sha256::digest(bytes)),
         }
     }
 }
@@ -520,7 +520,7 @@ pub fn inspect_package(
         module_id: "vpnhide_core".into(),
         source_commit: commit.into(),
         build_sequence: sequence,
-        package_sha256: format!("{:x}", Sha256::digest(package)),
+        package_sha256: hex::encode(Sha256::digest(package)),
         package_bytes: package.len() as u64,
         rpc: vpnhide_build_contract::RPC_VERSION,
         journal_min: vpnhide_build_contract::JOURNAL_MIN_READ,

@@ -600,7 +600,7 @@ mod tests {
         assert_eq!(proof.source, path);
         assert_eq!(
             proof.sha256,
-            format!("{:x}", Sha256::digest(b"original payload"))
+            hex::encode(Sha256::digest(b"original payload"))
         );
         assert_eq!(proof.bytes, 16);
         fs::write(&path, b"replaced payload").unwrap();

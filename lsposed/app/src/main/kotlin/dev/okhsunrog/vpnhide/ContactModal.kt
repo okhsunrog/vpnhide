@@ -34,9 +34,10 @@ internal fun ContactModal(onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
 
     fun open(url: String) {
-        runCatching {
-            uriHandler.openUri(url)
-        }
+        val _ =
+            runCatching {
+                uriHandler.openUri(url)
+            }
         onDismiss()
     }
 

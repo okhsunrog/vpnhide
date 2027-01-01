@@ -341,7 +341,7 @@ internal class FrameworkFixtureHooks {
             }
             param.result = active.objects.vpn
             active.evidence.recordActiveSource(active.objects.ordinary.networkHandle)
-            runCatching { acknowledge(active) }
+            val _ = runCatching { acknowledge(active) }
         }
     }
 
@@ -351,7 +351,7 @@ internal class FrameworkFixtureHooks {
             val active = current() ?: return
             if (active.authority.phase != FixturePhase.PROTECTED || network != active.objects.vpn) return
             active.evidence.recordActiveReplacement()
-            runCatching { acknowledge(active) }
+            val _ = runCatching { acknowledge(active) }
         }
     }
 
@@ -467,7 +467,7 @@ internal class FrameworkFixtureHooks {
             val active = current() ?: return
             if (active.authority.phase != FixturePhase.PROTECTED || network != active.objects.vpn) return
             active.evidence.recordPendingIntent(registration, cover?.networkHandle)
-            runCatching { acknowledge(active) }
+            val _ = runCatching { acknowledge(active) }
         }
     }
 
@@ -489,7 +489,7 @@ internal class FrameworkFixtureHooks {
             val start = if (HookLog.enabled) SystemClock.elapsedRealtime() else null
             synchronized(guard) {
                 if (state === active && channel.read() == authority && active.evidence.recordPackageSource(query, filtered)) {
-                    runCatching { acknowledge(active) }
+                    val _ = runCatching { acknowledge(active) }
                 }
             }
             if (start != null) {
@@ -510,7 +510,7 @@ internal class FrameworkFixtureHooks {
             val active = current() ?: return
             if (active.authority.phase != FixturePhase.PROTECTED || network != active.objects.vpn) return
             active.evidence.recordCallback(registration, lost)
-            runCatching { acknowledge(active) }
+            val _ = runCatching { acknowledge(active) }
         }
     }
 
@@ -630,9 +630,10 @@ internal class FrameworkFixtureHooks {
         synchronized(guard) {
             val active = current() ?: return
             if (active.evidence.record(flag, baseline)) {
-                runCatching {
-                    acknowledge(active)
-                }
+                val _ =
+                    runCatching {
+                        acknowledge(active)
+                    }
             }
         }
     }

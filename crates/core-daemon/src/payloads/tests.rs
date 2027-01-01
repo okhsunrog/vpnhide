@@ -76,7 +76,7 @@ fn catalog_rechecks_advertised_capability_against_the_exact_hashed_elf() {
     let elf = include_bytes!("../../../../fixtures/payloads/init-contract.elf").to_vec();
     let payload = &mut manifest.payloads[0];
     payload.bytes = elf.len() as u64;
-    payload.sha256 = format!("{:x}", Sha256::digest(&elf));
+    payload.sha256 = hex::encode(Sha256::digest(&elf));
     fs::write(
         root.path()
             .join(payload.implementation.relative_path().unwrap()),

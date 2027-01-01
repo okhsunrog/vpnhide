@@ -670,7 +670,7 @@ pub fn inspect(data: &[u8]) -> io::Result<KmodInspection> {
         }
     }
     Ok(KmodInspection {
-        sha256: format!("{:x}", Sha256::digest(data)),
+        sha256: hex::encode(Sha256::digest(data)),
         bytes: data.len() as u64,
         preflight_protocol: capability.preflight_protocol,
         init_contract: capability.init_contract,
