@@ -6,3 +6,4 @@
 changelog.d/*.md merge=union
 # Patch context/removal lines retain upstream whitespace for exact application.
 provisioning/kpatch-next/patches/*.patch whitespace=-blank-at-eol
+kmod/test/vendor/*.patch whitespace=-blank-at-eol,-space-before-tab

@@ -1,0 +1,54 @@
+QEMU only. Omit unavailable storage and sensor drivers on virt. Keep Scheduler Assist
+and declare its companion functions and return types for Clang.
+
+diff --git a/drivers/soc/Makefile b/drivers/soc/Makefile
+--- a/drivers/soc/Makefile
++++ b/drivers/soc/Makefile
+@@ -29,3 +29,2 @@ obj-y				+= xilinx/
+ obj-$(CONFIG_ARCH_ZX)		+= zte/
+-obj-y				+= oplus/storage/
+ #ifdef VENDOR_EDIT
+@@ -34,3 +33,2 @@ obj-$(CONFIG_OPLUS_SYSTEM_KERNEL)	+= oplus/system/
+ #ifdef OPLUS_FEATURE_SENSOR_SMEM
+-obj-y						+= oplus/sensor/
+ #endif
+diff --git a/drivers/soc/oplus/game_opt/cpu_load.c b/drivers/soc/oplus/game_opt/cpu_load.c
+--- a/drivers/soc/oplus/game_opt/cpu_load.c
++++ b/drivers/soc/oplus/game_opt/cpu_load.c
+@@ -234,3 +234,3 @@ static const struct file_operations cpu_load_proc_ops = {
+ 
+-int cpu_load_init()
++int cpu_load_init(void)
+ {
+diff --git a/drivers/soc/oplus/game_opt/cpufreq_limits.c b/drivers/soc/oplus/game_opt/cpufreq_limits.c
+--- a/drivers/soc/oplus/game_opt/cpufreq_limits.c
++++ b/drivers/soc/oplus/game_opt/cpufreq_limits.c
+@@ -275,3 +275,3 @@ static const struct file_operations cpu_max_freq_proc_ops = {
+ 
+-int cpufreq_limits_init()
++int cpufreq_limits_init(void)
+ {
+diff --git a/drivers/soc/oplus/game_opt/rt_info.c b/drivers/soc/oplus/game_opt/rt_info.c
+--- a/drivers/soc/oplus/game_opt/rt_info.c
++++ b/drivers/soc/oplus/game_opt/rt_info.c
+@@ -434,3 +434,3 @@ static const struct file_operations rt_num_proc_ops = {
+ 
+-int rt_info_init()
++int rt_info_init(void)
+ {
+diff --git a/drivers/staging/android/ion/ion_buffer.c b/drivers/staging/android/ion/ion_buffer.c
+--- a/drivers/staging/android/ion/ion_buffer.c
++++ b/drivers/staging/android/ion/ion_buffer.c
+@@ -152,3 +152,3 @@ pid_t alloc_svc_tgid;
+ /* TODO use task comm may not safe. */
+-inline is_allocator_svc(struct task_struct *tsk)
++inline int is_allocator_svc(struct task_struct *tsk)
+ {
+diff --git a/include/linux/mm.h b/include/linux/mm.h
+--- a/include/linux/mm.h
++++ b/include/linux/mm.h
+@@ -3874,3 +3874,3 @@ extern bool free_zram_is_ok(void);
+ #else
+-static inline free_zram_is_ok(void) { return false; }
++static inline bool free_zram_is_ok(void) { return false; }
+ #endif

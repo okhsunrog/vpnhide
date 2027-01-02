@@ -58,14 +58,15 @@ Vectors exercised by the typed Rust guest (`init.sh` only mounts pseudo-filesyst
 | proc-sys stat/readdir | `/proc/sys/net/ipv4/{conf,neigh}/vpn0` | `filesystem_iface_paths` |
 
 **Limits:** GitHub/QEMU runners have no KVM, so the VM runs under TCG (software
-emulation) — correct, just slow. The test kernel is *our* `kernel/common` build
+emulation) — correct, just slow. The default test kernel is *our* `kernel/common` build
 with `qemu.config` and `qemu-trim.config` merged, not a byte-identical vendor
 GKI release, so it does not cover vendor patches. (The trim switches off
 subsystems no vector reaches — storage stacks, on-disk filesystems, debug info
 — and never anything that moves a structure the backends read;
 `verify-trim-abi.sh` proves that by diffing `pahole` layouts both ways. See
-[docs/ci-kernel-config-trim.md](../../docs/ci-kernel-config-trim.md).) A device smoke-test is still the final word — but the
-gate is far tighter than "it compiled".
+[docs/ci-kernel-config-trim.md](../../docs/ci-kernel-config-trim.md).)
+The [vendor regression suite](#vendor-kernel-regressions) covers three other
+network layouts. Both suites still need separate device tests.
 
 ## Usage
 
@@ -142,8 +143,7 @@ Building a virtio GKI kernel takes ~15-40 min, so it must not run per-PR:
 ## KPM backend harness (`run-kpm.sh`)
 
 `run-kpm.sh` is the sibling for the [KPM backend](../kpm): instead of
-`insmod`-ing a `.ko`, it patches a bootable `Image` with KernelPatch
-(`kptools-linux` + `kpimg-linux`, fetched from the KernelPatch releases),
+`insmod`-ing a `.ko`, it patches a bootable `Image` with KernelPatch,
 embeds `vpnhide.kpm`, and boots the patched kernel under the same QEMU/TCG
 setup. The KPM loads at boot (KernelPatch hijacks `paging_init`), so there
 is no insmod and no `/proc` dependency — the same control-v2 snapshot used by
@@ -158,6 +158,11 @@ the first bind report `NATIVE-COVERED` (including Android common 5.4's
 backported `SO_BINDTOIFINDEX`); 4.x kernels without that option report
 `NOT-APPLICABLE`. `SKIP` is reserved for a probe that did not run, so neither
 result pretends that the KPM bind hook fired.
+
+Provide the executable `kptools-linux` and the matching `kpimg-linux` in
+`kmod/test/.cache/kp/` or set `VPNHIDE_KP_BIN` to their directory. The harness
+uses the local files. The [legacy CI image](../../.github/docker/kpm-qemu-legacy/Dockerfile)
+uses [KernelPatch 0.13.1](https://github.com/bmax121/KernelPatch/releases/tag/0.13.1).
 
 ```sh
 make -C kmod kpm                 # build vpnhide.kpm
@@ -184,6 +189,49 @@ Two knobs the KPM harness needs that the `.ko` one doesn't:
   on <5.5 kernels, and reading it directly only faulted on real PAN hardware (a
   Pixel 4a on 4.14) until SW PAN was turned on here — now the buggy build
   panics on the `target` boot of the 4.14 run, and the fixed build is clean.
+
+## Vendor kernel regressions
+
+Run this optional ARM64 suite after changing KPM network layouts or the
+native probes. AOSP kernels with the same version numbers can behave
+differently. In a control run the KPM from `v2.0.0-rc.1` passed both modes on
+all three corresponding AOSP branches but failed five of six vendor runs.
+
+| `--board` | Kernel sources | Regression exercised |
+|---|---|---|
+| `camellian` | Xiaomi 4.14.186 | IPv4 address count and IPv6 enumeration with bridge netfilter and Clang CFI |
+| `mt6785` | LineageOS 4.19.325 | Address enumeration and backported IPv4 and IPv6 route handling |
+| `sm8350` | OnePlus 5.4.254 | IPv6 enumeration with the Scheduler Assist extension to `work_struct` |
+
+Use an x86-64 Linux host with Git, patch, Docker with BuildKit, access to
+the [CI builder](../../.github/docker/ci/Dockerfile), and the KPM prerequisites
+above. The test step needs the project Rust toolchain, rustup, make, cpio,
+`qemu-system-aarch64` and Android NDK r29 in `ANDROID_NDK_HOME`.
+
+```sh
+git submodule update --init kmod/third_party/KernelPatch
+export CLANG_DIR="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+uv run kmod/test/vendor/run.py build
+uv run kmod/test/vendor/run.py test
+```
+
+Both commands accept `--board` and `--cache DIR` (default
+`kmod/test/.cache/vendor`). The build accepts `--jobs N` and
+`--builder IMAGE` for a local copy of the CI image. [The runner](vendor/run.py)
+pins the source revisions and the separate OnePlus toolchain. Each build
+applies the QEMU platform and compiler patches to a fresh tree. It preserves
+the vendor networking code and caches the resulting `.config` and `Image`.
+These images are for QEMU only. They cannot boot a phone.
+
+Rerun `test` without rebuilding the kernels when only the module changes.
+By default it builds the current KPM, guest and probes, and prepares Alpine
+with iproute2 once outside QEMU. Set `VPNHIDE_KPM` to compare a specific
+module. Each board runs the full suite and the paired TUN test, with two
+boots per mode. The shared Rust executor writes reports and serial logs
+under `run-*/<board>-<mode>/`. The command runs all requested cases and
+returns a failure if any case failed. See the [KPM coverage notes](../kpm/README.md#validation-and-support-boundary)
+for the differences between a successful filter, a kernel restriction and
+an unavailable operation.
 
 ## Design decisions
 

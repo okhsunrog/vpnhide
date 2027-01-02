@@ -1,0 +1,69 @@
+QEMU only. Use the QEMU console and generic scheduling without the MediaTek board.
+Adapt the assembler, symbol listing and missing stpcpy for Clang 17.
+
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -505,3 +505,3 @@ endif
+ GCC_TOOLCHAIN_DIR := $(dir $(shell which $(CROSS_COMPILE)elfedit))
+-CLANG_FLAGS	+= --prefix=$(GCC_TOOLCHAIN_DIR)
++CLANG_FLAGS	+= --prefix=$(GCC_TOOLCHAIN_DIR)$(notdir $(CROSS_COMPILE))
+ GCC_TOOLCHAIN	:= $(realpath $(GCC_TOOLCHAIN_DIR)/..)
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -74,3 +74,2 @@ obj-y	+= hqsysfs/
+ # BSP.System - 2020.12.5 - add memory feature
+-obj-y                           += mi-memory/
+ 
+diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -2744,3 +2744,3 @@ void console_unlock(void)
+ 				rem_nsec_con_write_pstore/1000,
+-				mtk8250_uart_dump()) < 0) {
++				"pl011") < 0) {
+ 			conwrite_stat_struct.con_write_statbuf[0] = 'N';
+diff --git a/kernel/sched/eas_plus.c b/kernel/sched/eas_plus.c
+--- a/kernel/sched/eas_plus.c
++++ b/kernel/sched/eas_plus.c
+@@ -1809,4 +1809,2 @@ static void task_rotate_work_func(struct work_struct *work)
+ 	if (ret == 0) {
+-		update_eas_uclamp_min(EAS_UCLAMP_KIR_BIG_TASK, CGROUP_TA,
+-				scale_to_percent(SCHED_CAPACITY_SCALE));
+ 		set_uclamp = true;
+@@ -1834,3 +1832,2 @@ static void task_rotate_reset_uclamp_work_func(struct work_struct *work)
+ {
+-	update_eas_uclamp_min(EAS_UCLAMP_KIR_BIG_TASK, CGROUP_TA, 0);
+ 	set_uclamp = false;
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -806,3 +806,3 @@ void post_init_entity_util_avg(struct sched_entity *se)
+ 	long cap = (long)(cpu_scale - cfs_rq->avg.util_avg) / 2;
+-	int forked_ramup_factor = sched_forked_ramup_factor();
++	int forked_ramup_factor = 0;
+ 
+diff --git a/lib/string.c b/lib/string.c
+--- a/lib/string.c
++++ b/lib/string.c
+@@ -1215 +1215,11 @@ module_init(string_selftest_init);
+ #endif	/* CONFIG_STRING_SELFTEST */
++
++/* Target supplied by recent LLVM for constant sprintf on this test build. */
++char *stpcpy(char *dst, const char *src)
++{
++	while ((*dst = *src) != '\0') {
++		dst++;
++		src++;
++	}
++	return dst;
++}
+diff --git a/scripts/generate_initcall_order.pl b/scripts/generate_initcall_order.pl
+--- a/scripts/generate_initcall_order.pl
++++ b/scripts/generate_initcall_order.pl
+@@ -43,3 +43,3 @@ sub find_initcalls {
+ 
+-	open(my $fh, "\"$nm\" -just-symbol-name -defined-only \"$object\" 2>/dev/null |")
++	open(my $fh, "\"$nm\" --just-symbol-name --defined-only \"$object\" 2>/dev/null |")
+ 		or die "$0: failed to execute \"$nm\": $!";

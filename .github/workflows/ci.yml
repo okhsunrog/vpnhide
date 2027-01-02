@@ -406,7 +406,7 @@ jobs:
             scripts/clean-device.sh scripts/update-json.sh lsposed/tests/check_no_root_exec.sh \
             kmod/test/run.sh kmod/test/run-signature.sh kmod/test/build-kernel.sh kmod/test/init.sh \
             kmod/test/verify-trim-abi.sh \
-            kmod/test/run-kpm.sh kmod/test/build-source-kernel.sh \
+            kmod/test/run-kpm.sh kmod/test/build-source-kernel.sh kmod/test/vendor/compile.sh \
             builtin/test/run.sh builtin/test/build-kernel.sh builtin/test/build-source-kernel.sh
 
       # C (kernel module)

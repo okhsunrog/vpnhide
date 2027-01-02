@@ -1,0 +1,72 @@
+QEMU only. Use the existing scheduler fallback on virt. Omit the
+unavailable MediaTek board, MMC debug and thermal callbacks, and call
+the timer API provided by this kernel for the PL011 serial port.
+
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -70,3 +70,3 @@
+ obj-$(CONFIG_MISC_RTSX)		+= cardreader/
+ obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
+-obj-y				+= mediatek/
++obj-$(CONFIG_ARCH_MEDIATEK)	+= mediatek/
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -53,4 +53,7 @@
+ #include "sdio_ops.h"
+ #include "../host/mtk-sd-dbg.h"
++#if !IS_ENABLED(CONFIG_MMC_MTK)
++#define dbg_add_host_log(...) do { } while (0)
++#endif
+ /* The max erase timeout, used when host->max_busy_timeout isn't specified */
+ #define MMC_ERASE_TIMEOUT_MS	(60 * 1000) /* 60 s */
+--- a/drivers/thermal/thermal_core.c
++++ b/drivers/thermal/thermal_core.c
+@@ -1021,5 +1021,7 @@
+ 		cpu = 1;
+ 
++#ifdef CONFIG_ARCH_MEDIATEK
+ 	mt_ppm_sysboost_set_freq_limit(BOOST_BY_XM_THERMAL, cpu, -1, max);
++#endif
+ 
+ 	return len;
+--- a/drivers/tty/serial/amba-pl011.c
++++ b/drivers/tty/serial/amba-pl011.c
+@@ -1220,5 +1220,5 @@
+ 	if (uap->using_rx_dma) {
+ 		if (uap->dmarx.poll_rate)
+-			timer_delete_sync(&uap->dmarx.timer);
++			del_timer_sync(&uap->dmarx.timer);
+ 		dmaengine_terminate_sync(uap->dmarx.chan);
+ 		/* Clean up the RX DMA */
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -6603,4 +6603,7 @@
+ int find_best_idle_cpu(struct task_struct *p, bool prefer_idle)
+ {
++#ifndef CONFIG_ARCH_MEDIATEK
++	return -1;
++#else
+ 	int i;
+ 	int best_idle_cpu = -1;
+@@ -6645,4 +6648,5 @@
+ 
+ 	return best_idle_cpu;
++#endif
+ }
+ 
+@@ -6680,4 +6684,7 @@
+ int select_max_spare_capacity(struct task_struct *p, int target)
+ {
++#ifndef CONFIG_ARCH_MEDIATEK
++	return target;
++#else
+ 	unsigned long max_spare_capacity = 0;
+ 	int max_spare_cpu = -1;
+@@ -6732,6 +6739,7 @@
+ 		return max_spare_cpu;
+ 	else
+ 		return task_cpu(p);
++#endif
+ }
+ 
+ static int

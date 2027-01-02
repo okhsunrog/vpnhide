@@ -228,7 +228,10 @@ For each image, the harness runs target/non-target A/B checks for interface,
 address, route, policy-rule, ioctl, socket-bind, and filesystem-path behavior
 and checks for a kernel panic. The field offsets in `kver_offsets.h` and the
 versioned `struct file::f_path` references come from the corresponding kernel
-sources and are accepted only after this harness passes.
+sources and are accepted only after this harness passes. The optional
+[vendor kernel regressions](../test/README.md#vendor-kernel-regressions)
+rebuild the three additional layouts below and run the full and paired TUN
+checks on each.
 
 Linux 4.14.186 has a second tested layout for the
 [camellian Android 13 sources](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/f4e416aea06c81f1e661d0524c0554f0538d11cb).

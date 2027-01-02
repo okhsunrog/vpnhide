@@ -1,0 +1,18 @@
+QEMU only. Build the external Scheduler Assist sources with complete C prototypes.
+
+diff --git a/vendor/oplus/kernel/oplus_performance/sched_assist/sched_assist_slide.c b/vendor/oplus/kernel/oplus_performance/sched_assist/sched_assist_slide.c
+--- a/vendor/oplus/kernel/oplus_performance/sched_assist/sched_assist_slide.c
++++ b/vendor/oplus/kernel/oplus_performance/sched_assist/sched_assist_slide.c
+@@ -138,3 +138,3 @@ u64 _slide_get_boost_load(int cpu) {
+ }
+-void adjust_sched_assist_input_ctrl() {
++void adjust_sched_assist_input_ctrl(void) {
+ 	static int input_boost_old = 0;
+diff --git a/vendor/oplus/kernel/oplus_performance/special_opt/special_opt.c b/vendor/oplus/kernel/oplus_performance/special_opt/special_opt.c
+--- a/vendor/oplus/kernel/oplus_performance/special_opt/special_opt.c
++++ b/vendor/oplus/kernel/oplus_performance/special_opt/special_opt.c
+@@ -121,3 +121,3 @@ static void cpupri_find_fitness_handler(void *data, struct task_struct *p, struc
+ 
+-static int register_vendor_hooks()
++static int register_vendor_hooks(void)
+ {
