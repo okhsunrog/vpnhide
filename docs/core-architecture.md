@@ -173,13 +173,16 @@ conflict. A telemetry record owns its backend identity. A reader cannot pair
 one backend's hook mask with another backend's name.
 
 The [KPM inventory](../crates/activator/src/kpm_inventory.rs) probes driver
-interfaces independently. [KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next/blob/5fcb1bab1b4240f76cc6a76b7402d3bcce43f1f6/uapi/supercall.h)
-has sized and legacy GET_INFO layouts. After a valid reply, an unsupported
-[SukiSU extension request](https://github.com/SukiSU-Nova/SukiSU-Nova/blob/48b5e405271caf2d6a0fe9cf5c787090c4f9d67e/uapi/extension.h#L70-L103)
-requires a separate valid Next version tag before ruling out that bridge.
-An unknown ABI, a denied call or incomplete evidence still blocks competing
-activation. A working extension ABI 2 still requires enumeration. The independent
-KPatch-Next and managed runtime observations remain in effect.
+interfaces independently. [KernelSU](https://github.com/tiann/KernelSU/blob/v3.3.2/uapi/supercall.h)
+and [BakaSU](https://github.com/Baka-SU/BakaSU/blob/v1.0.0/uapi/supercall.h)
+provide a sized `GET_INFO` with a UAPI version. A valid reply and explicit
+`ENOTTY` for both the [SukiSU extension](https://github.com/SukiSU-Nova/SukiSU-Nova/blob/v3.0.0/uapi/extension.h)
+and the [Next version tag](https://github.com/KernelSU-Next/KernelSU-Next/blob/v3.5.0/uapi/supercall.h)
+rule out that extension. The unversioned legacy layout still requires a valid
+Next tag when the extension is unsupported. Denied calls, malformed replies
+and unknown extension versions keep competing activation blocked. Extension
+ABI 2 still requires enumeration. KPatch-Next and managed runtimes are checked
+separately. The installed manager APK cannot determine kernel capabilities.
 
 A failed policy write leaves the startup decision intact. The direct path
 and the specialized runner pass the original [delivery result](../crates/core-daemon/src/activation.rs)

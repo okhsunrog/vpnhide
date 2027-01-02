@@ -113,8 +113,8 @@ pub(crate) fn contains(count: i64, after: i64, list: &[u8]) -> crate::Result<boo
     Ok(names.contains(&crate::KPM_NAME))
 }
 
-// KernelSU Next v3.1/v3.2 use the three-word GET_INFO. The sized request
-// adds UAPI version in v3.3. Neither interface implies SukiSU extensions.
+// KernelSU and Next v3.3 added a sized GET_INFO with a UAPI version.
+// GET_VERSION_TAG is a Next extension. Neither field identifies KPM.
 #[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
 mod ksu {
     use std::io;
@@ -125,7 +125,7 @@ mod ksu {
     #[derive(Debug, PartialEq, Eq)]
     pub(super) enum Driver {
         SukiV2,
-        NextWithoutExtensions,
+        WithoutExtensions,
         Unrecognized,
     }
 
@@ -143,10 +143,10 @@ mod ksu {
         extension_abi: impl FnOnce() -> io::Result<u32>,
         next_tag: impl FnOnce() -> io::Result<[u8; 32]>,
     ) -> Driver {
-        let details = match info(GET_INFO) {
-            Ok(reply) if reply[3] != 0 => reply,
+        let (details, versioned) = match info(GET_INFO) {
+            Ok(reply) if reply[3] != 0 => (reply, true),
             Err(e) if e.raw_os_error() == Some(libc::ENOTTY) => match info(GET_INFO_LEGACY) {
-                Ok(reply) => reply,
+                Ok(reply) => (reply, false),
                 Err(_) => return Driver::Unrecognized,
             },
             _ => return Driver::Unrecognized,
@@ -156,11 +156,16 @@ mod ksu {
         }
         match extension_abi() {
             Ok(2) => Driver::SukiV2,
-            // ENOTTY identifies an unsupported ioctl, not the driver. Also
-            // require Next's separate, read-only GET_VERSION_TAG contract.
-            Err(e) if e.raw_os_error() == Some(libc::ENOTTY) && next_tag().is_ok_and(valid_tag) => {
-                Driver::NextWithoutExtensions
-            }
+            // Upstream KernelSU and BakaSU explicitly report ENOTTY for
+            // both optional requests. Legacy GET_INFO alone is ambiguous.
+            // Don't treat a permission error or a malformed tag as absence.
+            Err(e) if e.raw_os_error() == Some(libc::ENOTTY) => match next_tag() {
+                Ok(tag) if valid_tag(tag) => Driver::WithoutExtensions,
+                Err(e) if versioned && e.raw_os_error() == Some(libc::ENOTTY) => {
+                    Driver::WithoutExtensions
+                }
+                _ => Driver::Unrecognized,
+            },
             _ => Driver::Unrecognized,
         }
     }
@@ -185,14 +190,27 @@ mod ksu {
                     assert_eq!(request, 0x8010_4b02);
                     Ok([33776, 0x20, 10004, uapi])
                 };
-                assert_eq!(identify(info, unsupported, tag), NextWithoutExtensions);
+                assert_eq!(identify(info, unsupported, tag), WithoutExtensions);
             }
             let legacy = |request| match request {
                 0x8010_4b02 => unsupported(),
                 0x8000_4b02 => Ok([32000, 1, 10004, 0]),
                 _ => panic!("unexpected request"),
             };
-            assert_eq!(identify(legacy, unsupported, tag), NextWithoutExtensions);
+            assert_eq!(identify(legacy, unsupported, tag), WithoutExtensions);
+        }
+
+        #[test]
+        fn upstream_kernel_su_has_a_versioned_info_reply_but_no_next_tag() {
+            // KernelSU v3.3.2 and a later build with KSU_FEATURE_MAX = 10004.
+            // The feature count is not a reliable way to identify a fork.
+            for fields in [[32767, 0x31, 7, 7], [32818, 0, 10004, 7], [35341, 1, 7, 7]] {
+                let info = |request| {
+                    assert_eq!(request, GET_INFO);
+                    Ok(fields)
+                };
+                assert_eq!(identify(info, unsupported, unsupported), WithoutExtensions);
+            }
         }
 
         #[test]
@@ -213,7 +231,16 @@ mod ksu {
                     Unrecognized
                 );
             }
-            assert_eq!(identify(info, unsupported, unsupported), Unrecognized);
+            let legacy = |request| match request {
+                GET_INFO => unsupported(),
+                GET_INFO_LEGACY => Ok([32000, 1, 10004, 0]),
+                _ => panic!(),
+            };
+            assert_eq!(identify(legacy, unsupported, unsupported), Unrecognized);
+            for err in [libc::EPERM, libc::EACCES, libc::EINVAL, libc::EIO] {
+                let failed = || Err(io::Error::from_raw_os_error(err));
+                assert_eq!(identify(info, unsupported, failed), Unrecognized);
+            }
             assert_eq!(identify(info, unsupported, || Ok([0; 32])), Unrecognized);
             assert_eq!(identify(info, unsupported, || Ok([b'v'; 32])), Unrecognized);
             for fields in [[0, 0, 1, 7], [20000, 0, 1, 0], [20000, 0, 0, 7]] {
@@ -349,7 +376,7 @@ mod native {
             },
         );
         match driver {
-            Driver::NextWithoutExtensions => return Ok(Inventory::default()),
+            Driver::WithoutExtensions => return Ok(Inventory::default()),
             Driver::Unrecognized => {
                 return Ok(Inventory {
                     driver_unrecognized: true,
