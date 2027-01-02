@@ -181,8 +181,12 @@ and the [Next version tag](https://github.com/KernelSU-Next/KernelSU-Next/blob/v
 rule out that extension. The unversioned legacy layout still requires a valid
 Next tag when the extension is unsupported. Denied calls, malformed replies
 and unknown extension versions keep competing activation blocked. Extension
-ABI 2 still requires enumeration. KPatch-Next and managed runtimes are checked
-separately. The installed manager APK cannot determine kernel capabilities.
+ABI 2 still requires enumeration. [SukiSU-Nova 3.0.0](https://github.com/SukiSU-Nova/SukiSU-Nova/blob/v3.0.0/kernel/extension/kpm.c#L56-L79)
+registers a KPM handler even when compiled without KPM. Treat this bridge as
+absent only if its version request returns `EOPNOTSUPP` and an ABI 2 GET
+explicitly reports zero for the supported handler. A failed GET or a zero
+value by itself does not establish absence. KPatch-Next and managed runtimes
+are checked separately. The installed manager APK cannot determine kernel capabilities.
 
 A failed policy write leaves the startup decision intact. The direct path
 and the specialized runner pass the original [delivery result](../crates/core-daemon/src/activation.rs)

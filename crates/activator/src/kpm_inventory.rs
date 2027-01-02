@@ -113,10 +113,23 @@ pub(crate) fn contains(count: i64, after: i64, list: &[u8]) -> crate::Result<boo
     Ok(names.contains(&crate::KPM_NAME))
 }
 
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+#[repr(C)]
+#[derive(Default)]
+struct Extension {
+    id: u32,
+    op: u32,
+    supported: u32,
+    api_version: u32,
+    value: u64,
+    user_ptr: u64,
+}
+
 // KernelSU and Next v3.3 added a sized GET_INFO with a UAPI version.
 // GET_VERSION_TAG is a Next extension. Neither field identifies KPM.
 #[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
 mod ksu {
+    use super::Extension;
     use std::io;
 
     const GET_INFO: u32 = 0x8010_4b02;
@@ -136,6 +149,34 @@ mod ksu {
                 && name.contains(&b'.')
                 && name.iter().all(u8::is_ascii_graphic)
         })
+    }
+
+    // SukiSU-Nova v3.0.0 registers "kpm" even without CONFIG_KPM.
+    // Only consult GET after the version ioctl explicitly reports disabled
+    // I/O. A zero value alone can also mean a bridge ABI mismatch.
+    pub(super) fn disabled_kpm(
+        error: &(dyn std::error::Error + 'static),
+        get: impl FnOnce(&mut Extension) -> io::Result<()>,
+    ) -> bool {
+        if error
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::raw_os_error)
+            != Some(libc::EOPNOTSUPP)
+        {
+            return false;
+        }
+        let mut state = Extension {
+            id: 0, // KSU_EXTENSION_KPM
+            op: 1, // KSU_EXTENSION_GET
+            api_version: 2,
+            value: u64::MAX,
+            ..Default::default()
+        };
+        get(&mut state).is_ok()
+            && state.id == 0
+            && state.api_version == 2
+            && state.supported & 1 != 0
+            && state.value == 0
     }
 
     pub(super) fn identify(
@@ -247,25 +288,41 @@ mod ksu {
                 assert_eq!(identify(|_| Ok(fields), || panic!(), no_tag), Unrecognized);
             }
         }
+
+        #[test]
+        fn registered_kpm_requires_unsupported_io_and_explicit_zero() {
+            let disabled = io::Error::from_raw_os_error(libc::EOPNOTSUPP);
+            let denied = io::Error::from_raw_os_error(libc::EACCES);
+            assert!(!disabled_kpm(&denied, |_| panic!()));
+            assert!(!disabled_kpm(&disabled, |_| Err(denied)));
+            assert!(!disabled_kpm(&disabled, |_| Ok(())));
+            for (api, supported, value, absent) in [
+                (2, 1, 0, true),
+                (2, 1, 1, false),
+                (2, 0, 0, false),
+                (3, 1, 0, false),
+            ] {
+                assert_eq!(
+                    disabled_kpm(&disabled, |state| {
+                        assert_eq!((state.id, state.op, state.api_version), (0, 1, 2));
+                        state.api_version = api;
+                        state.supported = supported;
+                        state.value = value;
+                        Ok(())
+                    }),
+                    absent
+                );
+            }
+        }
     }
 }
 
 #[cfg(all(target_os = "android", target_arch = "aarch64"))]
 mod native {
-    use super::{Inventory, contains};
+    use super::{Extension, Inventory, contains};
     use crate::Result;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-    #[repr(C)]
-    #[derive(Default)]
-    struct Extension {
-        id: u32,
-        op: u32,
-        supported: u32,
-        api_version: u32,
-        value: u64,
-        user_ptr: u64,
-    }
     #[repr(C)]
     #[derive(Default)]
     struct Desc {
@@ -425,7 +482,12 @@ mod native {
             return Ok(Inventory::default());
         }
         let mut version = [0u8; 256];
-        kpm(&fd, 7, version.as_mut_ptr() as u64, version.len() as u64)?;
+        if let Err(error) = kpm(&fd, 7, version.as_mut_ptr() as u64, version.len() as u64) {
+            if ksu::disabled_kpm(error.as_ref(), |state| extension(&fd, state)) {
+                return Ok(Inventory::default());
+            }
+            return Err(error);
+        }
         if ctext(&version)?.is_empty() {
             return Err("empty SukiSU KPM version".into());
         }
