@@ -62,8 +62,15 @@ internal fun installCommand(
     require(path == file.absolutePath && path.matches(Regex("/[a-zA-Z0-9._/-]+/cache/core-install/[a-f0-9]{64}/vpnhide-core[.]zip")))
     val binary =
         when (manager) {
-            RootManager.KernelSu, RootManager.KernelSuNext, RootManager.SukiSuNova, RootManager.BakaSu -> "/data/adb/ksud"
+            RootManager.KernelSu,
+            RootManager.KernelSuNext,
+            RootManager.KowSu,
+            RootManager.SukiSuNova,
+            RootManager.BakaSu,
+            -> "/data/adb/ksud"
+
             RootManager.APatch, RootManager.FolkPatch -> "/data/adb/apd"
+
             RootManager.Magisk -> "/data/adb/magisk/magisk"
         }
     val args = if (manager == RootManager.Magisk) "--install-module" else "module install"

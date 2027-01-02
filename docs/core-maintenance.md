@@ -26,8 +26,11 @@ There is no ZIP picker. The root manager owns module staging and promotion.
   access to a partial file. Another tap discards abandoned fragments for
   that package and checks cached bytes again before reuse.
 - By default, [manager entry points](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/maintenance/RootManager.kt)
-  scope the read grant to one file and one recipient. KernelSU Next uses
-  its module activity. KernelSU, SukiSU-Nova, BakaSU, APatch and FolkPatch
+  scope the read grant to one file and one recipient. KernelSU Next and
+  KowSU use explicit module activities. [KowSU](https://github.com/KOWX712/KernelSU/blob/6dce769e13c22b066ca72303ef2a35444d9de535/manager/app/src/main/AndroidManifest.xml#L113-L145)
+  accepts the same ZIP MIME type for modules and kernel images. Its
+  `com.kowx712.supermanager` package keeps the `me.weishu.kernelsu.FlashModule`
+  alias. KernelSU, SukiSU-Nova, BakaSU, APatch and FolkPatch
   receive a package-scoped ZIP intent. Android resolves the handler in the
   selected package, including renamed activities and aliases. Magisk 31.1
   or later receives an external ZIP request without a trusted token.

@@ -14,10 +14,15 @@ import dev.okhsunrog.vpnhide.settings.CoreInstallMethod
  */
 internal enum class RootManager(
     val title: String,
-    private val packageName: String,
+    val packageName: String,
+    val moduleActivity: String? = null,
 ) {
     KernelSu("KernelSU", "me.weishu.kernelsu"),
-    KernelSuNext("KernelSU Next", "com.rifsxd.ksunext"),
+    KernelSuNext("KernelSU Next", "com.rifsxd.ksunext", "com.rifsxd.ksunext.FlashModule"),
+
+    // Both FlashModule and FlashAnyKernel accept ZIPs. KowSU retains the
+    // original KernelSU activity namespace under its own application ID.
+    KowSu("KowSU", "com.kowx712.supermanager", "me.weishu.kernelsu.FlashModule"),
     SukiSuNova("SukiSU-Nova", "com.sukisu.nova"),
     BakaSu("BakaSU", "com.resukisu.resukisu"),
     Magisk("Magisk", "com.topjohnwu.magisk"),
@@ -27,26 +32,18 @@ internal enum class RootManager(
 
     private fun intent(uri: Uri): Intent {
         val intent =
-            when (this) {
-                KernelSuNext -> {
-                    Intent(Intent.ACTION_VIEW)
-                        .setClassName(packageName, "$packageName.FlashModule")
-                        .setDataAndType(uri, "application/zip")
-                }
-
-                // Some managers rename the handler at build time or use an
-                // activity alias. Resolve their ZIP filter inside this app only.
-                KernelSu, SukiSuNova, BakaSu, APatch, FolkPatch -> {
-                    Intent(Intent.ACTION_VIEW)
-                        .setPackage(packageName)
-                        .setDataAndType(uri, "application/zip")
-                }
-
-                Magisk -> {
-                    Intent("com.topjohnwu.magisk.intent.FLASH")
-                        .setClassName(packageName, "$packageName.ui.MainActivity")
-                        .putExtra("flash_action", "flash")
-                        .putExtra("flash_uri", uri.toString())
+            if (this == Magisk) {
+                Intent("com.topjohnwu.magisk.intent.FLASH")
+                    .setClassName(packageName, "$packageName.ui.MainActivity")
+                    .putExtra("flash_action", "flash")
+                    .putExtra("flash_uri", uri.toString())
+            } else {
+                Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/zip").apply {
+                    if (moduleActivity != null) {
+                        setClassName(packageName, moduleActivity)
+                    } else {
+                        setPackage(packageName)
+                    }
                 }
             }
         intent.clipData = ClipData.newRawUri("VPN Hide Core", uri)

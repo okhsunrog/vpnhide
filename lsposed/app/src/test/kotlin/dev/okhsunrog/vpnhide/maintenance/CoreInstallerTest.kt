@@ -28,6 +28,13 @@ class CoreInstallerTest {
     }
 
     @Test
+    fun `ZIP recipients with a kernel flasher explicitly target their module alias`() {
+        assertEquals("com.kowx712.supermanager", RootManager.KowSu.packageName)
+        assertEquals("me.weishu.kernelsu.FlashModule", RootManager.KowSu.moduleActivity)
+        assertEquals("com.rifsxd.ksunext.FlashModule", RootManager.KernelSuNext.moduleActivity)
+    }
+
+    @Test
     fun `direct buttons name the privilege before the tap`() {
         val install = CoreSource.Paired("ignored")
         val update = CoreSource.Update("ignored", "ignored", "2.0.2")
@@ -69,6 +76,7 @@ class CoreInstallerTest {
                 RootManager.Magisk to "\"/data/adb/magisk/magisk\" --install-module",
                 RootManager.KernelSu to "\"/data/adb/ksud\" module install",
                 RootManager.KernelSuNext to "\"/data/adb/ksud\" module install",
+                RootManager.KowSu to "\"/data/adb/ksud\" module install",
                 RootManager.SukiSuNova to "\"/data/adb/ksud\" module install",
                 RootManager.BakaSu to "\"/data/adb/ksud\" module install",
                 RootManager.APatch to "\"/data/adb/apd\" module install",

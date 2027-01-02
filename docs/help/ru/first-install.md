@@ -27,7 +27,7 @@ Core содержит нативные варианты и Ports. Для Java/Ap
 5. **Ports необязателен:** назначьте эту роль приложениям позже; он входит в Core.
 6. **Перезагрузите и разблокируйте** устройство.
 
-VPN Hide может передать Core в KernelSU, KernelSU Next, SukiSU-Nova, BakaSU,
+VPN Hide может передать Core в KernelSU, KernelSU Next, KowSU, SukiSU-Nova, BakaSU,
 Magisk (начиная с 31.1), APatch и FolkPatch. Если менеджер открылся без
 запроса на установку, проверьте, что именно он управляет root на телефоне.
 ZIP можно открыть вручную в разделе **Модули**. Перезагружайте телефон,
