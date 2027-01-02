@@ -424,13 +424,16 @@ impl CoreKpm {
     /// The whole snapshot shares one child-call budget; one already-running
     /// bounded transport call may overrun it. No detached reader survives timeout.
     pub fn read_state(&self) -> Result<Option<String>> {
-        self.read_state_with_budget(CHILD_COMMAND_TIMEOUT)
+        self.read_state_with_clock(std::time::Instant::now)
     }
 
-    fn read_state_with_budget(&self, budget: std::time::Duration) -> Result<Option<String>> {
-        let deadline = std::time::Instant::now() + budget;
+    fn read_state_with_clock(
+        &self,
+        now: impl Fn() -> std::time::Instant,
+    ) -> Result<Option<String>> {
+        let deadline = now() + CHILD_COMMAND_TIMEOUT;
         let check = || -> Result<()> {
-            if std::time::Instant::now() >= deadline {
+            if now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "KPM state snapshot deadline exceeded",
@@ -1525,7 +1528,6 @@ case "$1 $2" in
     "vpnhide 1 status") printf 'vpnhide 1 status\nbackend 0x1\nkver 0x60100\nhooks 0x3ff\nerror 0x0\n' ;;
     "vpnhide 1 stats"*)
       printf 'page\n' >> "${0%/*}/pages"
-      sleep 0.35
       printf 'vpnhide 1 stats\n0x2800 0x0:0x1\npage 0x0 0x2800 0x1' ;;
   esac ;;
 esac
@@ -1535,17 +1537,24 @@ esac
             client: KpmClient::KpatchCli { path: program },
             lock_path: root.join("control.lock"),
         };
+        // Expire at the first page, even if the earlier real CLI processes
+        // took longer to start than the entire former 250 ms test budget.
+        let pages = root.join("pages");
+        let start = std::time::Instant::now();
         let error = client
-            .read_state_with_budget(std::time::Duration::from_millis(250))
+            .read_state_with_clock(|| {
+                if pages.exists() {
+                    start + super::CHILD_COMMAND_TIMEOUT
+                } else {
+                    start
+                }
+            })
             .unwrap_err();
         assert_eq!(
             error.downcast_ref::<std::io::Error>().unwrap().kind(),
             std::io::ErrorKind::TimedOut
         );
-        assert_eq!(
-            std::fs::read_to_string(root.join("pages")).unwrap(),
-            "page\n"
-        );
+        assert_eq!(std::fs::read_to_string(pages).unwrap(), "page\n");
         std::fs::remove_dir_all(root).unwrap();
     }
 }
