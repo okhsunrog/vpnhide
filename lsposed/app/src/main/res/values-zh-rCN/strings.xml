@@ -648,6 +648,8 @@
     <string name="check_purpose_ports">测试进程能否连接到本应对它关闭的本地测试端口？此项使用专门的测试端口，无需运行 VPN。</string>
     <string name="check_purpose_filesystem">如果应用已知 VPN 接口名称，能否直接检查对应目录是否存在或打开它，而无需先列出目录？</string>
     <string name="check_partial_denial">Android 限制了部分请求，但测试仍发现了 VPN 特征。</string>
+    <string name="check_paths_visible">VPN 目录仍然可见</string>
+    <string name="check_paths_pending">请重启手机以启用 VPN 路径隐藏。Core 会自动重新检查。</string>
     <string name="autonomous_running">正在检查保护效果…</string>
     <string name="autonomous_incomplete">部分检查未完成</string>
     <string name="autonomous_leaks">检测到了 VPN 特征</string>

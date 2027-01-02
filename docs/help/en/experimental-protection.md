@@ -23,9 +23,10 @@ which is why they are off by default.
 
 ## What it requires and how it behaves
 
-- **kmod and KPM** require a phone reboot. The two folder checks may still
-  detect the VPN until then. The Dashboard shows a reboot reminder.
-  Other detected signals still appear in red.
+- **kmod and KPM** require a phone reboot. If the folders are the only
+  signal detected while activation is pending, diagnostics prompts you
+  to restart the phone. Core repeats the test automatically. Other detected
+  signals still appear in red.
 - **Builtin** applies the setting to selected apps when the kernel supports
   path hiding. An APK update cannot add that capability to the kernel.
 - **Zygisk** applies the setting when an app starts. Stop and reopen any app

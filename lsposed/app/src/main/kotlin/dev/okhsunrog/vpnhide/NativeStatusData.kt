@@ -163,6 +163,12 @@ internal fun AutonomousDiagnosticSnapshot.hideCoveredBindWarning(): Boolean {
     return binding.outcome == CoreCheckOutcome.Proven && binding.androidAccessDenied
 }
 
+/** A path filter scheduled for the next boot has a known remedy. Other gaps still need their own warning. */
+internal fun NativeStatusInfo.onlyPathHookPending(): Boolean =
+    setup == CoreNativeSetupHealth.PARTIAL_HOOKS &&
+        filesystem == CoreNativeFilesystemSetup.PENDING_ENABLE &&
+        missingHooks == HookIds.Hook.FILESYSTEM_IFACE_PATHS.bit
+
 /** Show suggestions only for a current failure of this selected recipient. */
 internal fun NativeStatusSnapshot.deliveryCapacity(): NativeCapacityRefusal? {
     if (!current || model?.setup != CoreNativeSetupHealth.DELIVERY_FAILED) return null

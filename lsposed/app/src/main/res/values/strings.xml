@@ -680,6 +680,8 @@
     <string name="check_purpose_ports">Can the test process connect to a local test port that should be blocked? The test uses its own ports, so no VPN service needs to be running.</string>
     <string name="check_purpose_filesystem">If an app already knows the VPN interface name, can it find or open its folder directly without listing the parent directory?</string>
     <string name="check_partial_denial">Android blocked some requests, but the test still detected a VPN signal.</string>
+    <string name="check_paths_visible">VPN folders are still visible</string>
+    <string name="check_paths_pending">Restart your phone to turn on VPN path hiding. Core will repeat the checks automatically.</string>
     <string name="autonomous_running">Checking protection…</string>
     <string name="autonomous_incomplete">Some checks could not finish</string>
     <string name="autonomous_leaks">A test VPN signal was visible</string>

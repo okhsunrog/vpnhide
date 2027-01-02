@@ -14,6 +14,7 @@ import dev.okhsunrog.vpnhide.belongsTo
 import dev.okhsunrog.vpnhide.bit
 import dev.okhsunrog.vpnhide.generated.HookIds
 import dev.okhsunrog.vpnhide.hideCoveredBindWarning
+import dev.okhsunrog.vpnhide.onlyPathHookPending
 import dev.okhsunrog.vpnhide.sampleNativeStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -44,6 +45,7 @@ import uniffi.vpnhide_core_ffi.CoreFrameworkControlFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkEvidencePhase
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkFailureScope
+import uniffi.vpnhide_core_ffi.CoreNativeFilesystemSetup
 import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
 import uniffi.vpnhide_core_ffi.CoreReaderCoverage
 import uniffi.vpnhide_core_ffi.CoreRequiredCheck
@@ -125,6 +127,31 @@ class AutonomousDiagnosticSnapshotTest {
         val empty = current.copy(run = null, assessment = null)
         assertEquals(CheckSummary.Starting, empty.copy(availability = AutonomousAvailability.NoRun).summary())
         assertEquals(CheckSummary.Unavailable, empty.copy(availability = AutonomousAvailability.Offline).summary())
+    }
+
+    @Test
+    fun `pending path activation explains only path leaks until reboot`() {
+        val paths = HookIds.Hook.FILESYSTEM_IFACE_PATHS.bit
+        val native = requireNotNull(sampleNativeStatus(NativeBackendId.Kpm).model)
+        val pending =
+            native.copy(
+                missingHooks = paths,
+                setup = CoreNativeSetupHealth.PARTIAL_HOOKS,
+                filesystem = CoreNativeFilesystemSetup.PENDING_ENABLE,
+            )
+        val before = update()
+        val core = before.copy(state = before.state?.copy(nativeStatus = pending))
+        val current = autonomousDiagnosticSnapshot(AutonomousDiagnosticSources(core, ObservationState(), config(core)), 1, 0)
+        val folder = CoreCheckAssessment(CoreRequiredCheck.FILESYSTEM, CoreCheckOutcome.Leaked, false, emptyList())
+        val leaks = listOf(folder, folder.copy(check = CoreRequiredCheck.SYS_INTERFACES))
+        val run = assessment().copy(phase = CoreAssessmentPhase.FINISHED, checks = leaks, verdict = CoreDiagnosticVerdict.LEAKED)
+        assertTrue(pending.onlyPathHookPending())
+        assertFalse(pending.copy(filesystem = CoreNativeFilesystemSetup.SETUP_ERROR).onlyPathHookPending())
+        assertFalse(pending.copy(missingHooks = paths or HookIds.Hook.DEV_IOCTL.bit).onlyPathHookPending())
+        assertEquals(CheckSummary.PendingPaths, current.copy(assessment = run).summary())
+        assertEquals(2, run.tally().leaked)
+        val mixed = run.copy(checks = leaks + folder.copy(check = CoreRequiredCheck.PORTS))
+        assertEquals(CheckSummary.Leak, current.copy(assessment = mixed).summary())
     }
 
     @Test

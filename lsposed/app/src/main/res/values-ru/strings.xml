@@ -666,6 +666,8 @@
     <string name="check_purpose_ports">Может ли тестовое приложение подключиться к локальному порту, который должен быть закрыт для него? Тест использует свои порты. Запускать VPN не нужно.</string>
     <string name="check_purpose_filesystem">Может ли приложение, зная имя VPN-интерфейса, проверить существование его папки или открыть её напрямую, без просмотра списка?</string>
     <string name="check_partial_denial">Android ограничил часть запросов, но признак VPN всё равно виден.</string>
+    <string name="check_paths_visible">Папки VPN пока видны</string>
+    <string name="check_paths_pending">Перезагрузите телефон, чтобы включить скрытие путей VPN. Core автоматически повторит проверку.</string>
     <string name="autonomous_running">Проверяем защиту…</string>
     <string name="autonomous_incomplete">Не все проверки завершены</string>
     <string name="autonomous_leaks">Обнаружены признаки VPN</string>

@@ -100,7 +100,8 @@ Kernel version alone cannot resolve this warning.
 **31 December 2026 · Pending path hooks.** Use the existing reboot warning
 on the Dashboard while kmod or KPM waits to enable path hiding, including
 when the only measured leaks are the optional sysfs and filesystem checks.
-Keep the original outcomes in the self-test. A different leak, an installation
+Use the same reboot guidance in diagnostic details and keep the original
+outcomes and counts. A different leak, an installation
 failure or a leak after activation cannot be explained by that pending change.
 
 **Direct policy, 29 December 2026.** The maintainer approved merging

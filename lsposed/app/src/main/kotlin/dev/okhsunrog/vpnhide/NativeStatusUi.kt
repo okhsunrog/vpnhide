@@ -20,15 +20,18 @@ import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth as Setup
 
 /** Wording only. Setup readiness never replaces Core's independent diagnostic result. */
 @Composable
-internal fun NativeCoreStatusCard(diagnostics: AutonomousDiagnosticSnapshot) {
+internal fun NativeCoreStatusCard(
+    diagnostics: AutonomousDiagnosticSnapshot,
+    showRebootHint: Boolean = true,
+) {
     val snapshot = diagnostics.sources.core.nativeStatusSnapshot()
     val model = snapshot.model
     val backend = model?.displayed?.backend
     val current = snapshot.current
-    val covered = diagnostics.hideCoveredBindWarning()
-    val status = model?.setup?.takeIf { current && !covered }
+    val omitPartial = current && (diagnostics.hideCoveredBindWarning() || model?.onlyPathHookPending() == true)
+    val status = model?.setup?.takeIf { current && !omitPartial }
     val reboot =
-        current && (covered || status == Setup.SETUP_READY) &&
+        showRebootHint && current && (omitPartial || status == Setup.SETUP_READY) &&
             model?.filesystem?.showPathReboot(diagnostics.assessment?.takeIf { diagnostics.current }) == true
     val color =
         when (status) {
@@ -55,7 +58,7 @@ internal fun NativeCoreStatusCard(diagnostics: AutonomousDiagnosticSnapshot) {
             if (backend != null) Text(stringResource(nativeBackendNameResource(backend)), style = MaterialTheme.typography.bodyLarge)
             if (reboot) {
                 Text(stringResource(R.string.settings_filesystem_hiding_saved), style = MaterialTheme.typography.bodyMedium)
-            } else if (!covered) {
+            } else if (!omitPartial) {
                 val capacity = snapshot.deliveryCapacity()
                 val message =
                     if (capacity == null) {

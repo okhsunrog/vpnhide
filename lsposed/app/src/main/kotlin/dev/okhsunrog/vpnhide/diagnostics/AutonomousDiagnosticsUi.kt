@@ -55,7 +55,7 @@ internal fun AutonomousDiagnosticStatusCard(
         when (summary) {
             CheckSummary.Leak -> StatusColors.errorContainer()
             CheckSummary.Passed -> StatusColors.successContainer()
-            CheckSummary.Interrupted, CheckSummary.Incomplete -> StatusColors.warningContainer()
+            CheckSummary.Interrupted, CheckSummary.Incomplete, CheckSummary.PendingPaths -> StatusColors.warningContainer()
             else -> StatusColors.neutralContainer()
         }
     EnhancedCard(modifier = Modifier.fillMaxWidth(), color = color) {
@@ -203,7 +203,11 @@ private fun CheckDialog(
                 CheckLabel(status, snapshot.current)
                 Text(stringResource(guide.purpose))
                 for (note in rowNotes(row, status, snapshot)) Text(note)
-                Text(stringResource(status.explanation))
+                if (status == CheckStatus.Leak && snapshot.summary() == CheckSummary.PendingPaths) {
+                    Text(stringResource(R.string.dashboard_issue_filesystem_hiding_pending_enable))
+                } else {
+                    Text(stringResource(status.explanation))
+                }
             }
         },
         dismissButton = {

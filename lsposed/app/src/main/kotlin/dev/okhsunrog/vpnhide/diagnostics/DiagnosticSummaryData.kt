@@ -3,6 +3,7 @@ package dev.okhsunrog.vpnhide.diagnostics
 import androidx.annotation.StringRes
 import dev.okhsunrog.vpnhide.HelpArticle
 import dev.okhsunrog.vpnhide.R
+import dev.okhsunrog.vpnhide.showPathReboot
 import uniffi.vpnhide_core_ffi.CoreAddressCheck
 import uniffi.vpnhide_core_ffi.CoreAddressVector
 import uniffi.vpnhide_core_ffi.CoreApplicability
@@ -174,6 +175,7 @@ internal enum class CheckSummary(
     Previous(R.string.autonomous_history, R.string.check_history_explanation),
     Unavailable(R.string.autonomous_unavailable, R.string.check_unavailable_explanation),
     Interrupted(R.string.check_interrupted, R.string.check_unverified_explanation),
+    PendingPaths(R.string.check_paths_visible, R.string.check_paths_pending),
     Leak(R.string.autonomous_leaks, R.string.check_leak_explanation),
     Passed(R.string.autonomous_all_verified, R.string.check_passed_explanation),
     Incomplete(R.string.autonomous_incomplete, R.string.check_unverified_explanation),
@@ -181,12 +183,39 @@ internal enum class CheckSummary(
 
 internal fun AutonomousDiagnosticSnapshot.summary(): CheckSummary =
     when {
-        !current && run != null -> CheckSummary.Previous
-        availability == AutonomousAvailability.Initializing || availability == AutonomousAvailability.NoRun -> CheckSummary.Starting
-        !current -> CheckSummary.Unavailable
-        assessment?.verdict == CoreDiagnosticVerdict.LEAKED -> CheckSummary.Leak
-        assessment?.phase == CoreAssessmentPhase.RUNNING -> CheckSummary.Running
-        assessment?.phase != CoreAssessmentPhase.FINISHED || assessment.cleanupConfirmed == false -> CheckSummary.Interrupted
-        assessment.verdict == CoreDiagnosticVerdict.PROVEN -> CheckSummary.Passed
-        else -> CheckSummary.Incomplete
+        !current && run != null -> {
+            CheckSummary.Previous
+        }
+
+        availability == AutonomousAvailability.Initializing || availability == AutonomousAvailability.NoRun -> {
+            CheckSummary.Starting
+        }
+
+        !current -> {
+            CheckSummary.Unavailable
+        }
+
+        assessment?.verdict == CoreDiagnosticVerdict.LEAKED -> {
+            val paths =
+                sources.core.state
+                    ?.nativeStatus
+                    ?.filesystem
+            if (paths?.showPathReboot(assessment) == true) CheckSummary.PendingPaths else CheckSummary.Leak
+        }
+
+        assessment?.phase == CoreAssessmentPhase.RUNNING -> {
+            CheckSummary.Running
+        }
+
+        assessment?.phase != CoreAssessmentPhase.FINISHED || assessment.cleanupConfirmed == false -> {
+            CheckSummary.Interrupted
+        }
+
+        assessment.verdict == CoreDiagnosticVerdict.PROVEN -> {
+            CheckSummary.Passed
+        }
+
+        else -> {
+            CheckSummary.Incomplete
+        }
     }

@@ -64,6 +64,11 @@ Dashboard and Settings use the same screen. Opening a row or help does
 not request another measurement. The diagnostic export retains the original
 typed outcomes, reasons and coverage.
 
+While path hiding awaits activation, a run whose only leaks are the two
+folder checks keeps those results and points to the required reboot.
+The same condition as on the Dashboard controls the guidance. A different
+missing hook or unrelated leak remains visible.
+
 The ioctl address check compares the announced size with the returned
 list. When a covered reader exposes a larger size while its list passes,
 the APK explains the discrepancy on that row. The report already retains

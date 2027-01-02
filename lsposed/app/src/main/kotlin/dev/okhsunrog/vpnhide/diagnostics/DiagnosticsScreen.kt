@@ -86,7 +86,7 @@ fun DiagnosticsScreen(
         Spacer(Modifier.height(8.dp))
         AutonomousDiagnosticStatusCard(snapshot, onOpenHelp) { retryDiagnosticsAndDashboard(context, selfNeedsRestart) }
         Spacer(Modifier.height(12.dp))
-        NativeCoreStatusCard(snapshot)
+        NativeCoreStatusCard(snapshot, showRebootHint = snapshot.summary() != CheckSummary.PendingPaths)
         Spacer(Modifier.height(12.dp))
         AutonomousDiagnosticRows(snapshot, onOpenHelp)
         Spacer(Modifier.height(16.dp))
