@@ -242,8 +242,10 @@ uses its existing 30-second pass. If a change supersedes an in-flight sample,
 the observer discards it and waits on the existing publication channel for the
 writer to settle. A change of selected family also wakes observation. This
 repeats only the read and cannot repeat an activation. The observer checks
-package-list metadata, kernel
-availability and, for applied families with requested Ports targets, samples
+metadata for `packages.list` and each user's `package-restrictions.xml`.
+Adding a copy of an existing package to another profile can change only
+the second file. Core never reads its XML or takes UIDs from this signal.
+The observer also checks kernel availability and, for applied families with requested Ports targets, samples
 the OUTPUT attachment and the owned rules. A missing attachment or a change
 from an earlier sample can invalidate delivery. A failed observation cannot
 authorize an empty replacement. A single reconciliation shares a bounded

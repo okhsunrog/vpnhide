@@ -1,6 +1,6 @@
 //! Live native-backend observation. Autonomous diagnostics owns its fixtures;
 //! no foreign VPN presence or app split-tunnel membership is observed here.
-use crate::runtime::{PACKAGES_LIST, watch_automatic_apps};
+use crate::runtime::{PACKAGES_LIST, package_files, watch_automatic_apps};
 use crate::{CoreState, backend::BackendObservation};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use std::os::fd::OwnedFd;
@@ -92,13 +92,22 @@ fn merge_backend_observation(
 }
 
 // Wake the existing observer on a write or atomic replacement. Arm before
-// sampling so a change during the read isn't lost. The fd watches just this
-// file, never all activity under /data/system. Readiness is only a hint:
+// sampling so a change during the read isn't lost. The fd watches only the
+// package files, never all activity under /data/system. Readiness is only a hint:
 // RuntimeWatch still checks the file and Core still resolves every profile.
 fn package_signal(path: &Path) -> Option<AsyncFd<OwnedFd>> {
     let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok()?;
-    let mask = WatchFlags::CLOSE_WRITE | WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF;
-    inotify::add_watch(&fd, path, mask | WatchFlags::ONESHOT).ok()?;
+    let mask = WatchFlags::CLOSE_WRITE
+        | WatchFlags::DELETE_SELF
+        | WatchFlags::MOVE_SELF
+        | WatchFlags::ONESHOT;
+    let mut watching = false;
+    for file in package_files(path) {
+        watching |= inotify::add_watch(&fd, file, mask).is_ok();
+    }
+    if !watching {
+        return None;
+    }
     // SAFETY: AsyncFd takes the unique OwnedFd. Its descriptor is stable
     // until the registration is dropped and is never closed elsewhere.
     unsafe { AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE) }.ok()
@@ -173,6 +182,15 @@ mod tests {
             .unwrap();
         let signal = package_signal(&path);
         std::fs::write(&path, "updated").unwrap();
+        tokio::time::timeout(Duration::from_secs(2), wait_for_package_change(signal))
+            .await
+            .unwrap();
+        let profile = root.path().join("users/10/package-restrictions.xml");
+        std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
+        std::fs::write(&profile, "before").unwrap();
+        let signal = package_signal(&path);
+        std::fs::write(&other, "profile copy").unwrap();
+        std::fs::rename(&other, &profile).unwrap();
         tokio::time::timeout(Duration::from_secs(2), wait_for_package_change(signal))
             .await
             .unwrap();

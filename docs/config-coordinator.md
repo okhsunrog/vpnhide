@@ -85,7 +85,7 @@ remain independent. Manual edits also update the exception for that role.
 Only the resulting ordinary app settings are needed by the Java hooks.
 
 While the rule is enabled, the existing observer watches
-`/data/system/packages.list` for direct writes and replacement. It arms
+the [global and per-profile package files](core-architecture.md) for direct writes and replacement. It arms
 before sampling and re-arms on the next pass. If that file cannot be
 watched, the ordinary 30-second pass still compares metadata. A new
 configuration revision also triggers evaluation, covering worker restarts,

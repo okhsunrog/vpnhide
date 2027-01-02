@@ -1,7 +1,13 @@
 //! Identity comes from the actual projection and recipient. Never attach a
 //! previous success to a new recipient just because settings have not changed.
 use sha2::{Digest, Sha256};
-use std::{borrow::Cow, fs, os::unix::fs::MetadataExt, path::Path};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 use vpnhide_activator::{PackageUidMap, PortsRuleset};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, CanonicalConfig, FamilyApplyOutcome, NativeBackend, NativePolicyId,
@@ -258,11 +264,33 @@ impl crate::CoreState {
     }
 }
 
+/// Installing an existing package in another profile can leave the global
+/// list untouched. Android replaces that user's package-restrictions.xml
+/// instead. Its metadata only wakes a fresh, complete PackageManager read.
+pub(crate) fn package_files(list: &Path) -> Vec<PathBuf> {
+    let mut files = vec![list.to_owned()];
+    if let Some(system) = list.parent()
+        && let Ok(users) = fs::read_dir(system.join("users"))
+    {
+        for user in users.flatten() {
+            if user
+                .file_name()
+                .to_str()
+                .is_some_and(|s| s.parse::<u32>().is_ok())
+                && user.file_type().is_ok_and(|t| t.is_dir())
+            {
+                files.push(user.path().join("package-restrictions.xml"));
+            }
+        }
+    }
+    files
+}
+
 /// The existing backend observer samples these signals outside the writer.
 /// A sample can invalidate a success, never create one.
 #[derive(Default, Clone)]
 pub(crate) struct RuntimeWatch {
-    packages: Option<(u64, u64, i64, i64)>,
+    packages: BTreeMap<PathBuf, (u64, u64, i64, i64)>,
     automatic_revision: Option<u64>,
     v4: Option<(PortsPolicyId, [u8; 32])>,
     v6: Option<(PortsPolicyId, [u8; 32])>,
@@ -282,16 +310,21 @@ impl RuntimeWatch {
 
     pub(crate) fn sample_at(&mut self, snapshot: &WatchInput, path: &Path) -> Changes {
         use vpnhide_activator::PortsFamily;
-        let current = fs::metadata(path)
-            .ok()
-            .map(|m| (m.dev(), m.ino(), m.mtime(), m.mtime_nsec()));
-        // Check a rule on first observation (including packages installed
-        // while Core was stopped), and after an import or a freed UID slot.
+        let current: BTreeMap<_, _> = package_files(path)
+            .into_iter()
+            .filter_map(|file| {
+                let m = fs::metadata(&file).ok()?;
+                Some((file, (m.dev(), m.ino(), m.mtime(), m.mtime_nsec())))
+            })
+            .collect();
+        // A new rule, import or freed UID slot can also change the selection
+        // while the list stays still. Re-evaluate once after process restart.
         let revision = snapshot.automatic_apps.then_some(snapshot.config_revision);
-        let packages = (current.is_some() && self.packages.is_some() && current != self.packages)
-            || (revision.is_some() && self.automatic_revision != revision);
+        let packages =
+            (!current.is_empty() && !self.packages.is_empty() && current != self.packages)
+                || (revision.is_some() && self.automatic_revision != revision);
         self.automatic_revision = revision;
-        if current.is_some() {
+        if !current.is_empty() {
             self.packages = current;
         }
         let mut changes = Changes {
