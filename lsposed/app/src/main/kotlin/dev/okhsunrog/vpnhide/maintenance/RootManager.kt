@@ -16,9 +16,13 @@ internal enum class RootManager(
     val title: String,
     private val packageName: String,
 ) {
+    KernelSu("KernelSU", "me.weishu.kernelsu"),
     KernelSuNext("KernelSU Next", "com.rifsxd.ksunext"),
+    SukiSuNova("SukiSU-Nova", "com.sukisu.nova"),
+    BakaSu("BakaSU", "com.resukisu.resukisu"),
     Magisk("Magisk", "com.topjohnwu.magisk"),
     APatch("APatch", "me.bmax.apatch"),
+    FolkPatch("FolkPatch", "me.yuki.folk"),
     ;
 
     private fun intent(uri: Uri): Intent {
@@ -30,7 +34,9 @@ internal enum class RootManager(
                         .setDataAndType(uri, "application/zip")
                 }
 
-                APatch -> {
+                // Some managers rename the handler at build time or use an
+                // activity alias. Resolve their ZIP filter inside this app only.
+                KernelSu, SukiSuNova, BakaSu, APatch, FolkPatch -> {
                     Intent(Intent.ACTION_VIEW)
                         .setPackage(packageName)
                         .setDataAndType(uri, "application/zip")

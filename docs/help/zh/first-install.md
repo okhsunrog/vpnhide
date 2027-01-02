@@ -24,6 +24,11 @@
 5. **Ports 可选：**之后给应用分配该角色；它已包含在 Core 中。
 6. **重启并解锁**设备。
 
+VPN Hide 可以将 Core 发送到 KernelSU、KernelSU Next、SukiSU-Nova、BakaSU、
+Magisk（31.1 及以上版本）、APatch 和 FolkPatch。如果管理器打开后没有显示安装
+确认提示，请检查它是否正在管理本机的 Root 权限。你也可以在管理器的**模块**
+页面手动打开 ZIP。请在管理器提示安装成功后再重启设备。
+
 升级时，在替代安装准备并验证完成前保留配置和可用安装。旧的独立模块按 Core 的迁移
 提示处理。
 

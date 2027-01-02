@@ -3,6 +3,8 @@ package dev.okhsunrog.vpnhide.maintenance
 import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -106,7 +108,7 @@ internal fun CoreInstallButton(source: CoreSource) {
                 onDismissRequest = { choose = false },
                 title = { Text(stringResource(R.string.core_install_select)) },
                 text = {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         choices.forEach { manager ->
                             TextButton(onClick = { install(manager) }) { Text(manager.title) }
                         }

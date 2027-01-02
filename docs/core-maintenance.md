@@ -27,16 +27,21 @@ There is no ZIP picker. The root manager owns module staging and promotion.
   that package and checks cached bytes again before reuse.
 - By default, [manager entry points](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/maintenance/RootManager.kt)
   scope the read grant to one file and one recipient. KernelSU Next uses
-  its module activity, APatch uses a package-scoped ZIP intent and Magisk
-  31.1 or later receives an external ZIP request without a trusted token.
+  its module activity. KernelSU, SukiSU-Nova, BakaSU, APatch and FolkPatch
+  receive a package-scoped ZIP intent. Android resolves the handler in the
+  selected package, including renamed activities and aliases. Magisk 31.1
+  or later receives an external ZIP request without a trusted token.
   A manager can be absent, hidden or incompatible. The **Download ZIP** link
   uses the resolved release when no recipient is available. The user can
   install the browser download manually through the manager itself. A rejected
   signed download stops both methods and offers no such fallback.
 - [Direct installation](../lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/maintenance/RootCoreInstaller.kt)
   requires a separate root grant for VPN Hide. Only a foreground install action
-  can run the selected manager's fixed module installer through `su`. Its input
-  is the verified private file. The APK accepts no arbitrary path or command
+  can run the selected manager's fixed module installer through `su`.
+  The KernelSU family shares `ksud`, APatch and FolkPatch share `apd`, and
+  Magisk uses its own installer. A manager choice routes the request and
+  does not establish a running driver, a KPM runtime or an active backend.
+  The input is the verified private file. The APK accepts no arbitrary path or command
   and captures no installer log. A refused grant, missing executable or pending
   module change stops the attempt. A timeout or failure after dispatch leaves
   the result unknown. Check Modules before retrying.

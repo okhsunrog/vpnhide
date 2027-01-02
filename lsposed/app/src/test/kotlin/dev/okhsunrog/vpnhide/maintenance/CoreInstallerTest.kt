@@ -67,8 +67,12 @@ class CoreInstallerTest {
         val commands =
             mapOf(
                 RootManager.Magisk to "\"/data/adb/magisk/magisk\" --install-module",
+                RootManager.KernelSu to "\"/data/adb/ksud\" module install",
                 RootManager.KernelSuNext to "\"/data/adb/ksud\" module install",
+                RootManager.SukiSuNova to "\"/data/adb/ksud\" module install",
+                RootManager.BakaSu to "\"/data/adb/ksud\" module install",
                 RootManager.APatch to "\"/data/adb/apd\" module install",
+                RootManager.FolkPatch to "\"/data/adb/apd\" module install",
             )
         assertEquals(RootManager.entries.toSet(), commands.keys)
         for ((manager, expected) in commands) {

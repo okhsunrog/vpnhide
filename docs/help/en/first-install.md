@@ -27,6 +27,12 @@ hide an installed Zygisk provider or root. Direct syscalls can bypass libc hooks
 5. **Ports is optional:** assign its role to apps later; it is included in Core.
 6. **Reboot and unlock** to complete installation.
 
+VPN Hide can send Core to KernelSU, KernelSU Next, SukiSU-Nova, BakaSU,
+Magisk (31.1 or later), APatch and FolkPatch. If the manager opens without
+asking you to confirm, check that it manages root on this device. You can
+also open the ZIP from its **Modules** screen. Wait for a successful
+installation before rebooting.
+
 For an upgrade, retain configuration and the working installation until the
 replacement is prepared and verified. Follow Core's migration guidance for old
 separate modules.
