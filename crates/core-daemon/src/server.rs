@@ -1502,11 +1502,20 @@ impl CoreState {
 
     /// Serialize initial activation on the command writer and journal intent before
     /// effects. Restore completed decisions; never replay interrupted startup.
-    pub fn start_native_boot(&self, mut env: crate::native_boot::NativeEnv, epoch: u64) {
+    pub fn start_native_boot(&self, env: crate::native_boot::NativeEnv, epoch: u64) {
+        self.start_native_boot_with_packages(env, epoch, None)
+    }
+
+    pub(crate) fn start_native_boot_with_packages(
+        &self,
+        mut env: crate::native_boot::NativeEnv,
+        epoch: u64,
+        packages: Option<vpnhide_activator::PackageUidMap>,
+    ) {
         env.zygisk_installation = Some(self.zygisk_installation.clone());
         let fallback_env = env.clone();
         if let Err(error) =
-            self.call_writer(move |state| state.start_native_boot_direct(env, epoch))
+            self.call_writer(move |state| state.start_native_boot_direct(env, epoch, packages))
         {
             self.install_native_boot(crate::native_boot::NativeBoot::blocked(
                 fallback_env,
@@ -1535,7 +1544,12 @@ impl CoreState {
         }
     }
 
-    fn start_native_boot_direct(&self, mut env: crate::native_boot::NativeEnv, epoch: u64) {
+    fn start_native_boot_direct(
+        &self,
+        mut env: crate::native_boot::NativeEnv,
+        epoch: u64,
+        packages: Option<vpnhide_activator::PackageUidMap>,
+    ) {
         use crate::native_boot::NativeBoot;
         self.epoch.store(epoch, Ordering::SeqCst);
         let mut store = self.engine.store.lock().expect("config mutex").clone();
@@ -1660,6 +1674,7 @@ impl CoreState {
             env.clone(),
             filesystem_hiding,
             store.config.as_ref(),
+            packages,
         ) {
             Ok(prepared) => prepared,
             Err(error) => {

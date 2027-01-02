@@ -219,6 +219,7 @@ impl RealPhaseRunner {
             boot.env.clone(),
             filesystem_hiding,
             Some(candidate),
+            None,
         )?;
         let evidence = prepared.intent.selection_evidence.clone().map(Box::new);
         if let Some(previous) = &journal.native_startup

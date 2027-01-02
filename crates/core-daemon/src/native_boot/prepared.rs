@@ -144,6 +144,7 @@ impl Prepared {
         env: NativeEnv,
         filesystem_hiding: bool,
         config: Option<&vpnhide_core_rpc::CanonicalConfig>,
+        packages: Option<vpnhide_activator::PackageUidMap>,
     ) -> Result<Self, PreparationFailure> {
         let probe = probe_kpm(env.kpm_lock.as_deref());
         let mut facts = gather(&env, probe.fact);
@@ -156,6 +157,7 @@ impl Prepared {
                 probe.client,
                 root,
                 config.ok_or("canonical configuration required before bundled activation")?,
+                packages,
             );
         }
         if env.backend_choice != vpnhide_core_rpc::BackendChoice::Auto {

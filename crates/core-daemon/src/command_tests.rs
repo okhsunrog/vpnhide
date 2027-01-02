@@ -1951,7 +1951,7 @@ fn native_startup_intent_storage_failures_never_dispatch() {
         state
             .call_writer(move |state| {
                 journal::fail_write(1, after_rename);
-                state.start_native_boot_direct(worker_env, 1);
+                state.start_native_boot_direct(worker_env, 1, None);
             })
             .unwrap();
         assert!(state.snapshot().storage_fault.is_some());
@@ -1973,7 +1973,7 @@ fn native_startup_completion_storage_failure_preserves_uncertainty() {
         state
             .call_writer(move |state| {
                 journal::fail_write(2, after_rename);
-                state.start_native_boot_direct(env, 1);
+                state.start_native_boot_direct(env, 1, None);
             })
             .unwrap();
         assert!(state.snapshot().storage_fault.is_some());

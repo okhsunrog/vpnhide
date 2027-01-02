@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
+use vpnhide_activator::PackageUidMap;
 use vpnhide_core_rpc::{ApplyState, NativePolicyId, OperationId, PortsSource, SubmitError};
 
 use crate::server::CoreState;
@@ -64,6 +65,26 @@ pub const NETD_WAIT: Duration = Duration::from_secs(60);
 /// netd may rebuild its chains once more after the first pass; re-apply after this.
 pub const PORTS_RETRY_DELAY: Duration = Duration::from_secs(30);
 
+// A successful owner query doesn't mean list users or a work profile can
+// answer yet. Retry only the read, before taking the writer or admitting a
+// load. Discard partial snapshots, including any UIDs from earlier attempts.
+fn boot_packages() -> PackageUidMap {
+    let mut previous = None;
+    loop {
+        match PackageUidMap::from_pm() {
+            Ok(packages) => return packages,
+            Err(error) => {
+                let reason = error.to_string();
+                if previous.as_ref() != Some(&reason) {
+                    crate::alog::info(&format!("boot: waiting for PackageManager: {reason}"));
+                    previous = Some(reason);
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    }
+}
+
 /// Production startup waits off the command writer before selecting/loading.
 /// Reads and recovery remain available while PM retries; after readiness startup
 /// enters the existing single-writer/journal path and then applies current intent.
@@ -72,7 +93,7 @@ pub fn run_boot_with_native(
     native: Option<(crate::native_boot::NativeEnv, u64)>,
 ) -> BootApplyReport {
     crate::alog::info("boot: waiting for PackageManager before native selection");
-    vpnhide_activator::wait_for_package_manager();
+    let packages = boot_packages();
     if let Some((env, epoch)) = &native
         && let Err(reason) = state.adopt_install_handoff(env, *epoch)
     {
@@ -140,28 +161,21 @@ pub fn run_boot_with_native(
             report.write_status_file(&default_boot_status_path());
             return report;
         }
-        state.start_native_boot(env, epoch);
+        state.start_native_boot_with_packages(env, epoch, Some(packages));
         if let Err(reason) = state.prepare_standalone_migration() {
             crate::alog::info(&format!("standalone migration deferred: {reason}"));
         }
     }
-    let report = run_boot_passes(state, false);
+    let report = run_boot_passes(state);
     if let Err(reason) = state.prepare_backend_offer() {
         crate::alog::info(&format!("backend migration offer deferred: {reason}"));
     }
     report
 }
 
-/// The full boot sequence the activators used to run, now core's: wait (unbounded) for
-/// PackageManager so uid projection is complete, deliver native config to this boot's
-/// selected backend, then apply Ports once netd's chains exist and again at T+30 s.
-/// Runs on its own thread; serving and observation continue meanwhile.
-pub fn run_boot_passes(state: &CoreState, wait_for_pm: bool) -> BootApplyReport {
+/// Delivery resolves current UIDs again. The selection snapshot is not a cache.
+fn run_boot_passes(state: &CoreState) -> BootApplyReport {
     let status_path = default_boot_status_path();
-    if wait_for_pm {
-        crate::alog::info("boot: waiting for PackageManager before applying policy");
-        vpnhide_activator::wait_for_package_manager();
-    }
     let native = state.native_enabled();
     let ports = state.ports_enabled();
     if !native && !ports {

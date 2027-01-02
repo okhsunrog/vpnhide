@@ -5,10 +5,7 @@ use vpnhide_protocol::format_config;
 use vpnhide_protocol::hook_ids::Hook;
 
 use crate::ports::build_ports_ruleset;
-use crate::{
-    NO_DEFAULT_MASK, PORTS_CHAIN4, PORTS_CHAIN6, Result, has_native_targets, is_app_uid,
-    pm_list_packages, pm_list_users, wait_for_pm_ready,
-};
+use crate::{NO_DEFAULT_MASK, PORTS_CHAIN4, PORTS_CHAIN6, Result, has_native_targets, is_app_uid};
 
 pub const OPTIONAL_FEATURE_FILESYSTEM_IFACE_PATHS: &str = Hook::FilesystemIfacePaths.name();
 
@@ -161,21 +158,19 @@ impl PackageUidMap {
     pub fn packages(&self) -> &BTreeMap<String, Vec<u32>> {
         &self.packages
     }
-    pub fn from_pm() -> Result<Self> {
-        wait_for_pm_ready()?;
-        let users_output = pm_list_users()?;
-        let user_ids = parse_pm_user_ids(&users_output);
-        if user_ids.is_empty() {
-            return Err("PackageManager returned no Android users".into());
-        }
 
-        let mut packages = BTreeMap::<String, Vec<u32>>::new();
-        for user_id in user_ids {
-            let user = user_id.to_string();
-            let stdout = pm_list_packages(&["list", "packages", "-U", "--user", user.as_str()])?;
-            merge_pm_packages(&mut packages, parse_pm_packages(&stdout));
-        }
-        Ok(Self { packages })
+    /// One observation. Only the boot thread may wait for Android to become ready.
+    pub fn from_pm() -> Result<Self> {
+        Self::inventory(|args| {
+            let output = crate::output_with_timeout(
+                crate::package_command().args(args),
+                crate::CHILD_COMMAND_TIMEOUT,
+            )?;
+            if !output.status.success() {
+                return Err(format!("cmd package exited with {}", output.status).into());
+            }
+            Ok(String::from_utf8(output.stdout)?)
+        })
     }
 
     /// One complete multi-user observation with an aggregate request budget.
@@ -184,7 +179,7 @@ impl PackageUidMap {
         deadline: std::time::Instant,
         cancelled: impl Fn() -> bool,
     ) -> Result<Self> {
-        let run = |args: &[&str]| -> Result<String> {
+        Self::inventory(|args| {
             if cancelled() {
                 return Err("PackageManager observation cancelled".into());
             }
@@ -207,21 +202,27 @@ impl PackageUidMap {
                 return Err("PackageManager inventory incomplete".into());
             }
             Ok(String::from_utf8(captured.output.stdout)?)
-        };
-        let users = parse_pm_user_ids(&run(&["list", "users"])?);
+        })
+    }
+
+    fn inventory(run: impl Fn(&[&str]) -> Result<String>) -> Result<Self> {
+        let users = parse_pm_user_ids(
+            &run(&["list", "users"]).map_err(|e| format!("listing Android users: {e}"))?,
+        );
         if users.is_empty() || users.len() > 128 || !users.contains(&0) {
             return Err("PackageManager user inventory incomplete".into());
         }
         let mut packages = BTreeMap::new();
         for user in users {
-            let text = run(&["list", "packages", "-U", "--user", &user.to_string()])?;
+            let text = run(&["list", "packages", "-U", "--user", &user.to_string()])
+                .map_err(|e| format!("listing packages for user {user}: {e}"))?;
             let parsed = parse_pm_packages(&text);
             if parsed.packages.is_empty()
                 || parsed
                     .packages
                     .values()
                     .flatten()
-                    .any(|uid| uid / 100_000 != user)
+                    .any(|uid| uid / crate::PER_USER_RANGE != user)
                 || (user == 0 && !parsed.owner_ready())
             {
                 return Err("PackageManager profile inventory incomplete".into());

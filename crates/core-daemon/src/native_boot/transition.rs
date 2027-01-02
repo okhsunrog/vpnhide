@@ -213,7 +213,7 @@ pub(crate) fn activate_boot(
             let mut next = env.clone();
             // Prefer the other family without turning Auto into a manual pin.
             next.previous_kernel = Some(other);
-            super::prepared::Prepared::scan(next, filesystem, config)
+            super::prepared::Prepared::scan(next, filesystem, config, None)
                 .inspect_err(|err| {
                     crate::alog::info(&format!("native: alternative unavailable: {err}"))
                 })

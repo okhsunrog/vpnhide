@@ -6,8 +6,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::str;
-use std::thread;
-use std::time::Duration;
 
 use vpnhide_protocol::parse_config;
 
@@ -78,7 +76,6 @@ const PER_USER_RANGE: u32 = 100_000;
 fn is_app_uid(uid: u32) -> bool {
     uid % PER_USER_RANGE >= FIRST_APP_UID
 }
-const PM_READY_ATTEMPTS: u32 = 60;
 const APATCH_TRUSTED_SU_KEY: &str = "su";
 // i64, not c_long: these command words are fed to `supercall_cmd`
 // (vpnhide_apatch_abi::encode_command), which encodes them as 64-bit
@@ -219,20 +216,6 @@ pub fn running_kernel_kpm_support() -> Result<(String, bool)> {
     Ok((release, supported))
 }
 
-/// Core can boot before the APK is installed. Use the same readiness
-/// evidence here and when selecting and applying the bundled backend.
-fn package_manager_ready() -> bool {
-    pm_list_packages(&["list", "packages", "-U"])
-        .is_ok_and(|output| parse_pm_packages(&output).owner_ready())
-}
-
-/// Core calls this on its boot thread, never on a request path.
-pub fn wait_for_package_manager() {
-    while !package_manager_ready() {
-        thread::sleep(Duration::from_secs(1));
-    }
-}
-
 /// Zygisk installs hooks only in processes whose UID is explicitly listed.
 /// A non-zero default means the opposite — act on every UID not listed — which
 /// would require injecting the module into every app process. Refuse that wire
@@ -347,22 +330,6 @@ fn empty_canonical_json() -> &'static str {
     "{\"version\":1,\"debug\":false,\"apps\":{},\"settings\":{\"rememberSuperkey\":false}}\n"
 }
 
-fn wait_for_pm_ready() -> Result<()> {
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        if package_manager_ready() {
-            return Ok(());
-        }
-        if attempts >= PM_READY_ATTEMPTS {
-            return Err(
-                format!("PackageManager inventory unavailable after {attempts} attempts").into(),
-            );
-        }
-        thread::sleep(Duration::from_secs(1));
-    }
-}
-
 /// PackageManager's shell command, reached through the `cmd` binder client. Never
 /// `pm`: on AOSP `/system/bin/pm` is a `#!/system/bin/sh` wrapper around exactly this
 /// call, and core spawns no shell.
@@ -373,29 +340,6 @@ fn package_command() -> Command {
     let mut command = Command::new(PACKAGE_SERVICE_CMD);
     command.arg(PACKAGE_SERVICE_ARG);
     command
-}
-
-fn pm_list_packages(args: &[&str]) -> Result<String> {
-    let out = output_with_timeout(package_command().args(args), CHILD_COMMAND_TIMEOUT)?;
-    if !out.status.success() {
-        return Err(format!(
-            "cmd package list packages failed with status {}",
-            out.status
-        )
-        .into());
-    }
-    Ok(String::from_utf8(out.stdout)?)
-}
-
-fn pm_list_users() -> Result<String> {
-    let out = output_with_timeout(
-        package_command().args(["list", "users"]),
-        CHILD_COMMAND_TIMEOUT,
-    )?;
-    if !out.status.success() {
-        return Err(format!("cmd package list users failed with status {}", out.status).into());
-    }
-    Ok(String::from_utf8(out.stdout)?)
 }
 
 pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {

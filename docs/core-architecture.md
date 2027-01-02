@@ -373,11 +373,15 @@ This excludes RPC, storage, UID lookup and delivery.
 The manager starts `service.sh`. The [supervisor](../crates/core-daemon/src/service.rs)
 launches the worker with bounded restart policy. The worker takes singleton
 locks, loads state and supervises the [app socket](../crates/core-daemon/src/app_socket.rs).
-Startup waits for PackageManager, prepares the managed target, checks pending
-maintenance and native ownership, selects a backend and applies policy.
-The owner inventory can establish readiness with the platform package
-`android` before VPN Hide is installed. Boot and subsequent delivery use
-the same check. Only installed packages contribute UIDs. The existing
+Startup waits for one complete PackageManager observation on the boot thread.
+An owner-only query can succeed while Android still times out listing users or
+packages in a profile. Discard incomplete reads and retry the observation after
+one second, outside the writer and before admitting any load. The owner can
+establish readiness with the platform package `android` before VPN Hide is installed.
+Core prepares the managed target, checks pending maintenance and native ownership,
+and consumes that observation for initial selection. Delivery, explicit recovery
+and fallback resolve current UIDs independently. No installation or load is
+retried by this wait. Only installed packages contribute UIDs. The existing
 package observer picks up a later APK installation. The direct Native
 plan supplies the [self-test coordinator](diagnostics.md#evidence-and-ownership)
 with the worker UID from the same package inventory, including absence.

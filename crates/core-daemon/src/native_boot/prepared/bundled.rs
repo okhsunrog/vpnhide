@@ -287,14 +287,20 @@ impl Prepared {
         client: Option<CoreKpm>,
         root: PathBuf,
         config: &CanonicalConfig,
+        packages: Option<PackageUidMap>,
     ) -> Result<Self, PreparationFailure> {
         let catalog = verified_catalog(&root)?;
         catalog
             .manifest
             .require_complete()
             .map_err(|e| e.to_string())?;
-        let packages =
-            PackageUidMap::from_pm().map_err(|e| format!("package inventory unavailable: {e}"))?;
+        // The first selection consumes the complete observation that ended
+        // boot readiness. Recovery and fallback require their own fresh read.
+        let packages = match packages {
+            Some(packages) => packages,
+            None => PackageUidMap::from_pm()
+                .map_err(|e| format!("package inventory unavailable: {e}"))?,
+        };
         let (capabilities, support) = observe_support(
             &env,
             &facts,

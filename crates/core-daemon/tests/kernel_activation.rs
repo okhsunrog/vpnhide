@@ -327,23 +327,42 @@ async fn production_boot_waits_for_pm_without_blocking_rpc_or_consuming_load_bud
     let journal_path = dir.path().join("operations.json");
     let ready = dir.path().join("pm-ready");
     let seen = dir.path().join("pm-seen");
-    fs::create_dir(dir.path().join("modules")).unwrap();
+    let profile = dir.path().join("profile-seen");
+    let profile_ready = dir.path().join("profile-ready");
+    let config = dir.path().join("config.json");
+    config_file::write_atomic(&config, &CanonicalConfig::default()).unwrap();
+    vpnhide_artifact_model::fixtures::write_passive_bundle_tree(
+        &dir.path().join("modules/vpnhide_core"),
+    )
+    .unwrap();
     fs::write(
         &ctl,
         "vpnhide 1 status\nbackend 0x4\nkver 0x0\nhooks 0x20003ff\nerror 0x0\n",
     )
     .unwrap();
     let cmd = dir.path().join("cmd");
-    fs::write(&cmd, "#!/bin/sh\n: > \"$VPNHIDE_TEST_PM_SEEN\"\n[ -f \"$VPNHIDE_TEST_PM_READY\" ] || exit 1\nprintf 'package:android uid:1000\\n'\n").unwrap();
+    fs::write(
+        &cmd,
+        r#"#!/bin/sh
+: > "$VPNHIDE_TEST_PM_SEEN"
+[ -f "$VPNHIDE_TEST_PM_READY" ] || exit 1
+case "$*" in
+    'package list users') printf 'UserInfo{0:Owner:13}\nUserInfo{10:Work:30}\n' ;;
+    'package list packages -U --user 10')
+        if [ ! -f "$PROFILE_SEEN" ]; then : > "$PROFILE_SEEN"; exit 1; fi
+        [ -f "$PROFILE_READY" ] || exit 1
+        printf 'package:android uid:1001000\n' ;;
+    *) printf 'package:android uid:1000\n' ;;
+esac
+"#,
+    )
+    .unwrap();
     fs::set_permissions(&cmd, fs::Permissions::from_mode(0o700)).unwrap();
     let mut child = CoreProcess(
         common::core_command()
             .arg(&socket)
             .env("PATH", dir.path())
-            .env(
-                "VPNHIDE_CONFIG_PATH",
-                dir.path().join("missing-config.json"),
-            )
+            .env("VPNHIDE_CONFIG_PATH", &config)
             .env("VPNHIDE_JOURNAL_PATH", &journal_path)
             .env("VPNHIDE_CORE_OWNER_DIR", dir.path().join("owner"))
             .env("VPNHIDE_KMOD_CTL", &ctl)
@@ -351,6 +370,8 @@ async fn production_boot_waits_for_pm_without_blocking_rpc_or_consuming_load_bud
             .env("VPNHIDE_BOOT_APPLY", "1")
             .env("VPNHIDE_TEST_PM_SEEN", &seen)
             .env("VPNHIDE_TEST_PM_READY", &ready)
+            .env("PROFILE_SEEN", &profile)
+            .env("PROFILE_READY", &profile_ready)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -376,6 +397,22 @@ async fn production_boot_waits_for_pm_without_blocking_rpc_or_consuming_load_bud
     assert!(journal.native_startup.is_none());
     assert!(journal.native_load_budget.is_none());
     fs::write(&ready, b"ready").unwrap();
+    // At cold boot the owner can already be visible while a subsequent
+    // per-user query still fails. No activation has taken place at this point.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !profile.exists() {
+            assert!(child.0.try_wait().unwrap().is_none());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let snapshot = client.current().await.unwrap().snapshot;
+    assert!(snapshot.runtime.native.selected().is_none());
+    let journal = vpnhide_core_daemon::journal::read(&journal_path).unwrap();
+    assert!(journal.native_startup.is_none());
+    assert!(journal.native_load_budget.is_none());
+    fs::write(&profile_ready, b"ready").unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let journal = vpnhide_core_daemon::journal::read(&journal_path).unwrap();
