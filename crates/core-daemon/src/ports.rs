@@ -757,6 +757,56 @@ fi
         assert_eq!(refreshed, log());
         assert_eq!(state.config_revision(), 1);
         assert_eq!(fs::read(&journal).unwrap(), original_journal);
+
+        // Android can install a second copy in a profile without changing
+        // packages.list at all. The profile file is a signal, never a UID source.
+        let profile = root.join("users/10/package-restrictions.xml");
+        fs::create_dir_all(profile.parent().unwrap()).unwrap();
+        fs::write(&profile, "before").unwrap();
+        tick();
+        fs::write(&ctl, STATUS).unwrap();
+        write_stub_bin(
+            root,
+            "cmd",
+            r#"#!/bin/sh
+case "$*" in
+    'package list users') printf 'UserInfo{0:Owner:13}\nUserInfo{10:Work:30}\n' ;;
+    'package list packages -U --user 0') cat "$TMPDIR/uids" ;;
+    'package list packages -U --user 10')
+        echo 'package:android uid:1001000'
+        if [ -e "$TMPDIR/copy" ]; then echo 'package:org.example.one uid:1010333'; fi ;;
+    *) exit 2 ;;
+esac
+"#,
+        );
+        for installed in [true, false] {
+            if installed {
+                fs::write(root.join("copy"), "").unwrap();
+            } else {
+                fs::remove_file(root.join("copy")).unwrap();
+            }
+            let before = log();
+            fs::write(root.join("next"), "opaque").unwrap();
+            fs::rename(root.join("next"), &profile).unwrap();
+            tick();
+            let wire = vpnhide_protocol::parse_config(&fs::read(&ctl).unwrap()).unwrap();
+            let uids: Vec<_> = wire.targets.iter().map(|t| t.uid).collect();
+            assert_eq!(
+                uids,
+                if installed {
+                    vec![10333, 1010333]
+                } else {
+                    vec![10333]
+                }
+            );
+            for (prev, current) in before.iter().zip(log()) {
+                let changed = current.strip_prefix(prev).unwrap();
+                assert!(changed.contains("--uid-owner 10333 "));
+                assert_eq!(changed.contains("--uid-owner 1010333 "), installed);
+            }
+            assert_eq!(state.config_revision(), 1);
+            fs::write(&ctl, STATUS).unwrap();
+        }
         state.shutdown();
     }
 

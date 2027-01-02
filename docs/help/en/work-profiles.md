@@ -12,6 +12,10 @@ and stay on the startup screen however often you tap Check again.
 
 ## One package, one selection
 
+When you install another copy of a selected app, Core updates its rules
+automatically. This can take a few dozen seconds. If you have already
+opened the new copy, restart it after the update.
+
 The main-profile picker gathers installed packages and their UIDs across profiles.
 A package present in several profiles has one selection, with profile information
 shown in the list. Its roles and hook settings apply to all discovered copies.
