@@ -353,6 +353,30 @@ pub fn project_native_with_resolver(
     project_native_with_resolver_for_family(cfg, resolver, NativeHookFamily::Kpm)
 }
 
+/// A pending installation may still fit a different family. Report the
+/// smallest overflow only if every possible recipient rejects these UIDs.
+pub fn unavoidable_native_overflow(
+    cfg: &CanonicalConfig,
+    resolver: &PackageUidMap,
+    selected: Option<NativeHookFamily>,
+) -> Option<NativeCapacityExceeded> {
+    let families = match &selected {
+        Some(backend) => std::slice::from_ref(backend),
+        None => &NativeHookFamily::ALL,
+    };
+    let mut smallest: Option<NativeCapacityExceeded> = None;
+    for &family in families {
+        let overflow = project_native_with_resolver_for_family(cfg, resolver, family).err()?;
+        if smallest
+            .as_ref()
+            .is_none_or(|old| overflow.total < old.total)
+        {
+            smallest = Some(overflow);
+        }
+    }
+    smallest
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortsRuleset {
     pub ipv4: String,

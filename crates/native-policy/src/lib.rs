@@ -62,6 +62,8 @@ pub struct Limits {
 }
 
 impl NativeHookFamily {
+    pub const ALL: [Self; 4] = [Self::Builtin, Self::Kmod, Self::Kpm, Self::Zygisk];
+
     /// KPM deliberately leaves binding to the kernel's CAP_NET_RAW check
     /// before Linux 5.3 (see socket_bind_hook_required in vpnhide_kpm.c).
     /// An absent version is not evidence that the kernel covers the check.

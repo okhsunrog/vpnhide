@@ -774,6 +774,25 @@ fn an_over_capacity_target_set_is_refused_whole_never_truncated() {
 }
 
 #[test]
+fn unbound_selection_can_fit_one_family_even_when_the_others_overflow() {
+    let (mut cfg, pm) = many_apps(MAX_NATIVE_TARGETS + 1);
+    let packages = parse_pm_packages(&pm);
+    cfg.apps.get_mut("com.example.000").unwrap().native =
+        NativeSelection::Detailed(NativeSelectionDetail {
+            enabled: true,
+            kernel: None,
+            zygisk: Some(vec![]),
+        });
+    assert!(unavoidable_native_overflow(&cfg, &packages, None).is_none());
+    assert_eq!(
+        unavoidable_native_overflow(&cfg, &packages, Some(NativeHookFamily::Kpm))
+            .unwrap()
+            .overflow(),
+        1
+    );
+}
+
+#[test]
 fn capacity_counts_uids_across_profiles_skips_platform_uids_and_reserves_one_self_slot() {
     // Two packages with a work-profile clone each, a sharedUserId package resolving to
     // a platform uid, and the app itself in two profiles.

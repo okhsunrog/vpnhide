@@ -514,7 +514,8 @@
     <string name="rule_russian_apps">自动选择应用</string>
     <string name="rule_russian_disabled">已关闭 · 设置“俄区”应用规则</string>
     <string name="rule_russian_enabled">俄区应用 · %1$s</string>
-    <string name="rule_russian_explanation">即使 VPN Hide 已关闭，Core 也会按“俄区”筛选条件匹配所有用户和工作资料中的应用包名。</string>
+    <string name="rule_russian_explanation">即使 VPN Hide 已关闭，Core 也会按“俄区”筛选条件匹配所有用户和工作资料中的应用包名。如果安装后立即打开了应用，请重启该应用。</string>
+    <string name="rule_native_limit">规则未保存。Native 需要 %1$d 个名额，上限为 %2$d 个。请选择“仅新安装的应用”或取消勾选 Native。</string>
     <string name="rule_java">Java · 在 Android API 中隐藏 VPN</string>
     <string name="rule_native">Native · 隐藏 VPN 接口</string>
     <string name="rule_app_hiding">Apps · 隐藏已安装的 VPN 应用</string>

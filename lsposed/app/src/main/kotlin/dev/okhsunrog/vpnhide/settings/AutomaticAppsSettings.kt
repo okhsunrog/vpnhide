@@ -20,6 +20,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +39,6 @@ import dev.okhsunrog.vpnhide.CanonicalMutation
 import dev.okhsunrog.vpnhide.LocalConfigWriteAccess
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.RussianAppRule
-import dev.okhsunrog.vpnhide.saveRefusedMessage
 import dev.okhsunrog.vpnhide.ui.components.PreferenceRow
 import kotlinx.coroutines.launch
 import uniffi.vpnhide_core_ffi.CoreExistingApps
@@ -90,6 +90,10 @@ private fun AutomaticAppsDialog(
     var existing by remember { mutableStateOf<CoreExistingApps?>(null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(error, scroll.maxValue) {
+        if (error != null) scroll.scrollTo(scroll.maxValue)
+    }
     val adding = (roles - saved).isNotEmpty()
     val canSave = !saving && roles != saved && (!adding || existing != null)
     val save = {
@@ -105,7 +109,9 @@ private fun AutomaticAppsDialog(
                 if (result.succeeded || result.operation?.settingsConfirmed == true) {
                     close()
                 } else {
-                    error = result.nativeCapacity?.saveRefusedMessage(resources) ?: resources.getString(R.string.rule_save_failed)
+                    error =
+                        result.nativeCapacity?.let { resources.getString(R.string.rule_native_limit, it.total, it.capacity) }
+                            ?: resources.getString(R.string.rule_save_failed)
                 }
             }
         }
@@ -114,7 +120,7 @@ private fun AutomaticAppsDialog(
         onDismissRequest = { if (!saving) close() },
         title = { Text(stringResource(R.string.rule_russian_apps)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(scroll)) {
                 Text(stringResource(R.string.rule_russian_explanation))
                 AutomaticRole.entries.forEach { role ->
                     val selected = role in roles
@@ -124,10 +130,17 @@ private fun AutomaticAppsDialog(
                     }
                 }
                 if (adding) {
-                    ExistingChoices(existing, !saving) { existing = it }
+                    ExistingChoices(existing, !saving) {
+                        existing = it
+                        error = null
+                    }
                 }
-                Text(stringResource(R.string.rule_manual_edits), style = MaterialTheme.typography.bodySmall)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val message = error
+                if (message == null) {
+                    Text(stringResource(R.string.rule_manual_edits), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = { TextButton(enabled = canSave, onClick = save) { Text(stringResource(R.string.btn_save)) } },

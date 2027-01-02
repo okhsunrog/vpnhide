@@ -130,6 +130,11 @@ Core checks all profiles even when VPN Hide is closed. Allow some time
 after installation. If you already opened the app, wait for the desired
 options to appear in **Hiding** and restart that app.
 
+If the group exceeds the Native limit, Core keeps the previous selection.
+Each distinct Android user ID (UID) takes one slot. A work profile copy
+usually takes another. Choose **New apps only** or uncheck **Native** and
+select individual apps in **Hiding**.
+
 To make an exception, uncheck an option for an app and save. It stays off
 after reinstalling the app. Check it manually to remove the exception.
 Turning off the rule keeps the roles already assigned.

@@ -13,22 +13,26 @@ use vpnhide_core_rpc::{
 const STATUS: &str = "vpnhide 1 status\nbackend 0x4\nkver 0x60100\nhooks 0x20003ff\nerror 0x0\n";
 const OWNER: &str = "package:android uid:1000\n";
 
-fn start(root: &Path, epoch: u64) -> Arc<CoreState> {
+fn unbound(root: &Path, epoch: u64) -> Arc<CoreState> {
     ports::tests::stub_package_manager(root);
     ports::tests::dual_ok_stubs(root);
     let config = root.join("config.json");
     if !config.exists() {
         config_file::write_atomic(&config, &Default::default()).unwrap();
     }
-    let ctl = root.join("ctl");
-    fs::write(&ctl, STATUS).unwrap();
-    let state = CoreState::load_with_journal(
+    CoreState::load_with_journal(
         Publisher::new(epoch, Default::default()),
         config,
         Some(root.join("journal")),
-        Some(ctl.clone()),
+        Some(root.join("ctl")),
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn start(root: &Path, epoch: u64) -> Arc<CoreState> {
+    let ctl = root.join("ctl");
+    fs::write(&ctl, STATUS).unwrap();
+    let state = unbound(root, epoch);
     let env = crate::native_boot::NativeEnv::from_env(Some(ctl.clone())).unwrap();
     state.start_native_boot(env, epoch);
     let observation = crate::backend::detect(&ctl, root);
@@ -175,6 +179,49 @@ fn java_only_replays_a_missed_install_after_restart_and_keeps_a_manual_exception
     fs::remove_file(&dump).unwrap();
     save(&state, roles(&[], ExistingApps::Keep)).unwrap();
     assert!(state.snapshot().config.unwrap().apps["ru.offline"].java);
+    state.shutdown();
+}
+
+#[test]
+fn automatic_selection_rejects_an_impossible_group_before_a_backend_is_selected() {
+    let Some(root) = ports::isolated_fixture(false) else {
+        return;
+    };
+    let state = unbound(&root, 55);
+    let dump = root.join("uids");
+    let mut packages = OWNER.to_owned();
+    let limit = NativeBackend::Builtin.limits().target_uids;
+    for i in 0..limit {
+        packages.push_str(&format!("package:ru.bulk{i} uid:{}\n", 10010 + i));
+    }
+    let too_many = format!("{packages}package:ru.one.more uid:10999\n");
+    let include = roles(&[Java, Native], ExistingApps::Include);
+    fs::write(&dump, &too_many).unwrap();
+    assert!(matches!(
+        save(&state, include.clone()),
+        Err(SaveError::Refused(SubmitError::NativeCapacityExceeded(report)))
+            if report.total == report.capacity + 1
+    ));
+    assert_eq!(state.config_revision(), 1);
+    fs::write(&dump, &packages).unwrap();
+    save(&state, include).unwrap();
+    let revision = state.config_revision();
+    assert_eq!(state.snapshot().config.unwrap().apps.len(), limit);
+    assert_eq!(state.snapshot().runtime.native.selected(), None);
+
+    fs::write(&dump, too_many).unwrap();
+    let mut watch = RuntimeWatch::default();
+    observe(&state, &mut watch, &root).unwrap();
+    assert_eq!(state.config_revision(), revision);
+    let cfg = state.snapshot().config.unwrap();
+    assert!(!cfg.apps.contains_key("ru.one.more"));
+    assert_eq!(cfg.apps.len(), limit);
+    assert!(!root.join("ctl").exists());
+    // Users can still turn Native off for new matches.
+    save(&state, roles(&[Java], ExistingApps::Keep)).unwrap();
+    observe(&state, &mut watch, &root).unwrap();
+    let app = &state.snapshot().config.unwrap().apps["ru.one.more"];
+    assert!(app.java && !app.native.enabled);
     state.shutdown();
 }
 

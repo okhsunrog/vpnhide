@@ -31,12 +31,7 @@ pub fn preview_native_picker_change(
     let (_, before_fs, before_selections) = policy_input(before.clone());
     let (_, after_fs, after_selections) = policy_input(after.clone());
     let families = if backends.is_empty() {
-        vec![
-            NativeHookFamily::Builtin,
-            NativeHookFamily::Kmod,
-            NativeHookFamily::Kpm,
-            NativeHookFamily::Zygisk,
-        ]
+        NativeHookFamily::ALL.to_vec()
     } else {
         backends.iter().cloned().map(family).collect()
     };

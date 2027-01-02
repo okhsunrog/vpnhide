@@ -526,7 +526,8 @@
     <string name="rule_russian_apps">Автовыбор приложений</string>
     <string name="rule_russian_disabled">Выкл. · Настроить правило для фильтра «Российские»</string>
     <string name="rule_russian_enabled">Российские приложения · %1$s</string>
-    <string name="rule_russian_explanation">Core выбирает приложения по имени пакета, как в фильтре «Российские». Правило действует во всех профилях, даже если VPN Hide закрыт.</string>
+    <string name="rule_russian_explanation">Core применяет фильтр «Российские» к именам пакетов во всех профилях, даже если VPN Hide закрыт. Если открыли приложение сразу после установки, перезапустите его.</string>
+    <string name="rule_native_limit">Правило не сохранено. Для Native нужно %1$d мест, лимит — %2$d. Выберите «Только к новым» или снимите галочку Native.</string>
     <string name="rule_java">Java · Скрывать VPN в Android API</string>
     <string name="rule_native">Native · Скрывать интерфейсы VPN</string>
     <string name="rule_app_hiding">Apps · Скрывать VPN-приложения</string>

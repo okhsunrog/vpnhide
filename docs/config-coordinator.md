@@ -93,6 +93,10 @@ imports and capacity changes. An unsuccessful read does not acknowledge the
 event. The writer rejects a stale sample and uses the same inventory for
 Native and Ports. A rejected expansion keeps the original selection, updates
 the UIDs of existing targets and exposes the capacity refusal in Native status.
+If there is no selected receiver, the writer reuses the known package map.
+It refuses an expansion that would exceed every family's UID limit, using
+the smallest overflow for the explanation. A missing backend alone does
+not prevent saving. The check never waits for a new PackageManager read.
 
 ## Results and uncertainty
 

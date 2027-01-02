@@ -533,8 +533,28 @@ impl CoreState {
         let (selected, delivered) = self
             .publisher
             .inspect(|s| (s.runtime.native.selected(), s.runtime.native.policy()));
+        // Automatic selection already has a complete UID map, even before a
+        // backend is selected or while delivery is paused. Don't store a group
+        // that would prevent the entire policy from applying on the next boot.
+        let skip_native = matches!(cause, Reconcile::Observed { native: false, .. });
+        if native_requested
+            && (selected.is_none() || skip_native)
+            && let Some(Ok(packages)) = inventory
+            && let Some(overflow) = vpnhide_activator::unavoidable_native_overflow(
+                inputs
+                    .policy()
+                    .map_err(|reason| SubmitError::Rejected { reason })?,
+                packages,
+                selected,
+            )
+        {
+            return Err(
+                SubmitError::NativeCapacityExceeded(crate::activation::capacity_report(&overflow))
+                    .into(),
+            );
+        }
         let native = if !persist_only
-            && !matches!(cause, Reconcile::Observed { native: false, .. })
+            && !skip_native
             && self.native_enabled()
             && (repair
                 || native_requested

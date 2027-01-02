@@ -259,8 +259,11 @@ startup and after package changes without requiring the APK to open. An
 incomplete inventory keeps the previous choices and is retried by that observer.
 Never silently admit a subset of a group that exceeds a known Native limit.
 Keep existing assignments current and report the capacity problem.
-Installation can race the first app launch. Do not promise protection before
-an installer returns. See the [writer](../config-coordinator.md#automatic-app-selection).
+Use the complete inventory to reject a group that cannot fit any backend
+even before Native selection. A family-specific exclusion can change the count.
+The first app launch can race policy delivery even after the installer returns.
+An app opened immediately may need a restart. See the
+[writer](../config-coordinator.md#automatic-app-selection).
 
 ### Forget settings · 28 December 2026
 

@@ -544,7 +544,8 @@
     <string name="rule_russian_apps">Automatic app selection</string>
     <string name="rule_russian_disabled">Off · Set up the Russian apps filter</string>
     <string name="rule_russian_enabled">Russian apps · %1$s</string>
-    <string name="rule_russian_explanation">Core uses the Russian filter to select apps by package name across all profiles, even when VPN Hide is closed.</string>
+    <string name="rule_russian_explanation">Core matches package names with the Russian filter in all profiles, even when VPN Hide is closed. Restart apps you opened immediately after installation.</string>
+    <string name="rule_native_limit">Rule not saved. Native needs %1$d slots but has only %2$d. Choose “New apps only” or uncheck Native.</string>
     <string name="rule_java">Java · Hide VPN in Android APIs</string>
     <string name="rule_native">Native · Hide VPN interfaces</string>
     <string name="rule_app_hiding">Apps · Hide installed VPN apps</string>
