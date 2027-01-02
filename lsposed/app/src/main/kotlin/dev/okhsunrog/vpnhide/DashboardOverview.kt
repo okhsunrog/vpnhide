@@ -18,7 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.okhsunrog.vpnhide.diagnostics.diagnosticVectorLabel
+import dev.okhsunrog.vpnhide.diagnostics.guide
 import dev.okhsunrog.vpnhide.diagnostics.tally
 import dev.okhsunrog.vpnhide.ui.components.EnhancedCard
 import dev.okhsunrog.vpnhide.ui.components.IconBubble
@@ -233,7 +233,7 @@ private fun OverviewHeading(
         Column(Modifier.weight(1f)) {
             Text(stringResource(headline.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                stringResource(affected?.check?.let(::diagnosticVectorLabel) ?: headline.subtitle),
+                stringResource(affected?.check?.guide()?.title ?: headline.subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

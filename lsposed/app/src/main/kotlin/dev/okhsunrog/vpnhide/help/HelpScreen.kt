@@ -75,6 +75,7 @@ internal fun HelpScreen(
     onClose: () -> Unit,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
+    closeOnArticleBack: Boolean = false,
     onLocationChanged: (String?) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -118,14 +119,14 @@ internal fun HelpScreen(
         }
     }
 
-    BackHandler {
+    val back: () -> Unit = {
         when {
             searchActive -> {
                 searchActive = false
                 query = ""
             }
 
-            articleId != null -> {
+            articleId != null && !closeOnArticleBack -> {
                 articleId = null
             }
 
@@ -134,6 +135,7 @@ internal fun HelpScreen(
             }
         }
     }
+    BackHandler(onBack = back)
 
     val loaded = content
     val article = loaded?.guide?.article(articleId ?: "")
@@ -155,7 +157,7 @@ internal fun HelpScreen(
                 TopAppBar(
                     title = { Text(article?.title ?: stringResource(R.string.help_title)) },
                     navigationIcon = {
-                        IconButton(onClick = { if (articleId != null) articleId = null else onClose() }) {
+                        IconButton(onClick = back) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),

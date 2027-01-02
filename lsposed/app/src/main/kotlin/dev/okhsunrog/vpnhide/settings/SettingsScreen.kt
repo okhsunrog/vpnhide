@@ -174,10 +174,20 @@ fun SettingsScreen(
         if (requestedSubScreen != null) onRequestedSubScreenConsumed()
     }
 
+    val navigateFromHelp: (String) -> Unit = { href ->
+        helpOpen = false
+        diagnosticsOpen = href.endsWith("diagnostics")
+        when {
+            diagnosticsOpen -> Unit
+            href.endsWith("hidden-apps") -> hiddenAppsOpen = true
+            else -> onOpenTabFromHelp(href)
+        }
+    }
     if (diagnosticsOpen) {
         DiagnosticsSettingsScreen(
             selfNeedsRestart = selfNeedsRestart,
             onBack = { diagnosticsOpen = false },
+            onNavigate = navigateFromHelp,
         )
         return
     }
@@ -193,14 +203,7 @@ fun SettingsScreen(
         HelpScreen(
             initialArticleId = null,
             onClose = { helpOpen = false },
-            onNavigate = { href ->
-                helpOpen = false
-                when {
-                    href.endsWith("hidden-apps") -> hiddenAppsOpen = true
-                    href.endsWith("diagnostics") -> diagnosticsOpen = true
-                    else -> onOpenTabFromHelp(href)
-                }
-            },
+            onNavigate = navigateFromHelp,
         )
         return
     }
@@ -413,7 +416,23 @@ private fun CommunitySettingsSection() {
 internal fun DiagnosticsSettingsScreen(
     selfNeedsRestart: Boolean?,
     onBack: () -> Unit,
+    onNavigate: (String) -> Unit,
 ) {
+    // Both entry points keep the list position while reading a check's help article.
+    val scroll = rememberScrollState()
+    var article by rememberSaveable { mutableStateOf<String?>(null) }
+    if (article != null) {
+        HelpScreen(
+            initialArticleId = article,
+            onClose = { article = null },
+            closeOnArticleBack = true,
+            onNavigate = { href ->
+                article = null
+                onNavigate(href)
+            },
+        )
+        return
+    }
     SettingsSubScreenScaffold(stringResource(R.string.settings_diagnostics_title), onBack) { padding ->
         if (selfNeedsRestart == null) {
             Box(
@@ -425,7 +444,8 @@ internal fun DiagnosticsSettingsScreen(
         } else {
             DiagnosticsScreen(
                 selfNeedsRestart = selfNeedsRestart,
-                modifier = Modifier.padding(padding),
+                onOpenHelp = { article = it },
+                modifier = Modifier.padding(padding).verticalScroll(scroll),
             )
         }
     }

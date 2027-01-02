@@ -1,127 +1,238 @@
 package dev.okhsunrog.vpnhide.diagnostics
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.okhsunrog.vpnhide.HelpArticle
 import dev.okhsunrog.vpnhide.R
 import dev.okhsunrog.vpnhide.StatusColors
 import dev.okhsunrog.vpnhide.ui.components.EnhancedButton
 import dev.okhsunrog.vpnhide.ui.components.EnhancedCard
-import uniffi.vpnhide_core_ffi.CoreApplicability
+import dev.okhsunrog.vpnhide.ui.components.GroupedCard
+import dev.okhsunrog.vpnhide.ui.components.SectionHeader
+import dev.okhsunrog.vpnhide.ui.theme.LocalDarkTheme
 import uniffi.vpnhide_core_ffi.CoreAssessmentPhase
+import uniffi.vpnhide_core_ffi.CoreCheckAssessment
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreControlFailure
 import uniffi.vpnhide_core_ffi.CoreCoverageReason
 import uniffi.vpnhide_core_ffi.CoreDiagnosticFailureKind
-import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreDiagnosticStage
 import uniffi.vpnhide_core_ffi.CoreFrameworkControlFailure
 import uniffi.vpnhide_core_ffi.CoreFrameworkEvidencePhase
 import uniffi.vpnhide_core_ffi.CoreRequiredCheck
 import uniffi.vpnhide_core_ffi.CoreUnverifiedReason
 
-/** Wording only: every vector/outcome was evaluated by Core. No success is invented. */
 @Composable
 internal fun AutonomousDiagnosticStatusCard(
     snapshot: AutonomousDiagnosticSnapshot,
+    onOpenHelp: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
-    val assessment = snapshot.assessment
     val retry by DiagnosticsCache.retryState.collectAsStateWithLifecycle()
+    val summary = snapshot.summary()
+    val assessment = snapshot.assessment
     val running = snapshot.current && assessment?.phase == CoreAssessmentPhase.RUNNING
-    val hasLeaks = assessment?.verdict == CoreDiagnosticVerdict.LEAKED
-    val allVerified = assessment?.phase == CoreAssessmentPhase.FINISHED && assessment.verdict == CoreDiagnosticVerdict.PROVEN
-    val title =
-        when {
-            snapshot.availability == AutonomousAvailability.Initializing || running -> R.string.autonomous_running
-            !snapshot.current -> R.string.autonomous_unavailable
-            hasLeaks -> R.string.autonomous_leaks
-            assessment?.phase == CoreAssessmentPhase.INFRASTRUCTURE -> R.string.autonomous_unavailable
-            allVerified -> R.string.autonomous_all_verified
-            else -> R.string.autonomous_incomplete
-        }
     val color =
-        when {
-            snapshot.current && hasLeaks -> StatusColors.errorContainer()
-            snapshot.current && allVerified -> StatusColors.successContainer()
-            snapshot.current && assessment?.phase == CoreAssessmentPhase.FINISHED -> StatusColors.warningContainer()
+        when (summary) {
+            CheckSummary.Leak -> StatusColors.errorContainer()
+            CheckSummary.Passed -> StatusColors.successContainer()
+            CheckSummary.Interrupted, CheckSummary.Incomplete -> StatusColors.warningContainer()
             else -> StatusColors.neutralContainer()
         }
     EnhancedCard(modifier = Modifier.fillMaxWidth(), color = color) {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (snapshot.run != null && !snapshot.current) {
-                Text(stringResource(R.string.autonomous_history), style = MaterialTheme.typography.bodySmall)
-            }
-            assessment?.let {
-                Spacer(Modifier.height(8.dp))
-                val counts = it.tally()
-                Text(stringResource(R.string.autonomous_tally, counts.proven, counts.leaked, counts.unverified))
-                it.failure?.let { failure -> Text(failure.detail, style = MaterialTheme.typography.bodySmall) }
-                if (it.cleanupConfirmed == false) {
-                    Text(stringResource(R.string.autonomous_cleanup_unknown), style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val counts = assessment?.tally()
+            val title =
+                if (summary == CheckSummary.Passed && counts != null) {
+                    stringResource(summary.title, counts.proven, counts.total)
+                } else {
+                    stringResource(summary.title)
                 }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (counts != null && !running && summary != CheckSummary.Passed) {
+                Text(stringResource(R.string.autonomous_tally, counts.proven, counts.leaked, counts.unverified))
             }
+            assessment?.failure?.let {
+                Text(interruptionReason(it.stage, it.kind), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (assessment?.cleanupConfirmed == false && assessment.failure?.kind != CoreDiagnosticFailureKind.CLEANUP_UNCONFIRMED) {
+                Text(stringResource(R.string.autonomous_cleanup_unknown), style = MaterialTheme.typography.bodyMedium)
+            }
+            val hint =
+                when (snapshot.availability) {
+                    AutonomousAvailability.ProtocolSkew -> R.string.core_version_mismatch_message
+                    AutonomousAvailability.Offline -> R.string.check_unavailable_explanation
+                    else -> summary.explanation
+                }
+            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
             if (retry.failure != null && retry.sourceSequence == snapshot.sources.core.sequence) {
-                Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.autonomous_retry_rejected), style = MaterialTheme.typography.bodySmall)
             }
-            Spacer(Modifier.height(12.dp))
-            EnhancedButton(onClick = onRetry, enabled = !running && !retry.pending) {
-                Text(stringResource(R.string.retry))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EnhancedButton(onClick = onRetry, enabled = !running && !retry.pending) {
+                    Text(stringResource(R.string.retry))
+                }
+                TextButton(onClick = { onOpenHelp(HelpArticle.CHECK_RESULT_MEANINGS) }) {
+                    Text(stringResource(R.string.check_results_help))
+                }
             }
         }
     }
 }
 
 @Composable
-internal fun AutonomousDiagnosticRows(snapshot: AutonomousDiagnosticSnapshot) {
+internal fun AutonomousDiagnosticRows(
+    snapshot: AutonomousDiagnosticSnapshot,
+    onOpenHelp: (String) -> Unit,
+) {
     val assessment = snapshot.assessment ?: return
-    for (row in assessment.checks) {
-        val androidDenied = row.androidAccessDenied
-        val outcome = row.outcome
-        val status = row.statusLabel()
-        val detail =
-            buildList {
-                add(stringResource(status))
-                if (row.check == CoreRequiredCheck.IOCTL_ADDRESSES && snapshot.addressSizeMismatch) {
-                    add(stringResource(R.string.autonomous_ifconf_size_mismatch))
+    // Keep only the identity so an open dialog follows the same publication as the row.
+    var selected by rememberSaveable { mutableStateOf<CoreRequiredCheck?>(null) }
+    val visible = assessment.visibleChecks()
+    val (included, skipped) = visible.partition { it.exclusion == null }
+    if (included.isNotEmpty()) {
+        CheckGroup(R.string.check_included, included, snapshot) { selected = it }
+    }
+    if (skipped.isNotEmpty()) {
+        CheckGroup(R.string.check_excluded, skipped, snapshot) { selected = it }
+    }
+    visible.firstOrNull { it.check == selected }?.let { row ->
+        CheckDialog(row, snapshot, onDismiss = { selected = null }, onOpenHelp = onOpenHelp)
+    }
+}
+
+@Composable
+private fun CheckGroup(
+    title: Int,
+    rows: List<CoreCheckAssessment>,
+    snapshot: AutonomousDiagnosticSnapshot,
+    onSelect: (CoreRequiredCheck) -> Unit,
+) {
+    SectionHeader(stringResource(title), modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        rows.forEachIndexed { index, row ->
+            val status = row.displayStatus(snapshot.current && snapshot.assessment?.phase == CoreAssessmentPhase.RUNNING)
+            val note =
+                rowNotes(row, status, snapshot).firstOrNull()
+                    ?: if (status == CheckStatus.System) stringResource(R.string.check_system_note) else null
+            GroupedCard(index, rows.size, modifier = Modifier.fillMaxWidth(), onClick = { onSelect(row.check) }) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                stringResource(row.check.guide().title),
+                                modifier = Modifier.padding(end = 8.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            CheckLabel(status, snapshot.current)
+                        }
+                        note?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 4.dp).size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                if (androidDenied && status != R.string.autonomous_blocked_by_android) {
-                    add(stringResource(R.string.autonomous_blocked_by_android))
-                }
-                if (outcome is CoreCheckOutcome.Unverified && outcome.reason != CoreUnverifiedReason.AndroidAccessDenied) {
-                    addAll(diagnosticReasons(outcome.reason))
-                }
-                val exclusions =
-                    row.coverage
-                        .mapNotNull { coverage ->
-                            when (val applicability = coverage.applicability) {
-                                CoreApplicability.Expected -> null
-                                is CoreApplicability.OutsideScope -> applicability.reason
-                                is CoreApplicability.NotApplicable -> applicability.reason
-                            }
-                        }.distinct()
-                for (reason in exclusions) add(coverageReason(reason))
             }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Text(stringResource(diagnosticVectorLabel(row.check)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(detail.joinToString("\n"), Modifier.weight(1.5f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
+
+@Composable
+private fun CheckLabel(
+    status: CheckStatus,
+    current: Boolean,
+) {
+    val tone =
+        when (status) {
+            CheckStatus.Hidden, CheckStatus.System -> if (LocalDarkTheme.current) StatusColors.successDot else StatusColors.successBadge
+            CheckStatus.Leak -> StatusColors.errorHeader()
+            CheckStatus.Unverified -> StatusColors.warningHeader()
+            CheckStatus.Pending -> MaterialTheme.colorScheme.primary
+            else -> StatusColors.neutralHeader()
+        }
+    Text(
+        stringResource(status.title),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (current) tone else StatusColors.neutralHeader(),
+    )
+}
+
+@Composable
+private fun CheckDialog(
+    row: CoreCheckAssessment,
+    snapshot: AutonomousDiagnosticSnapshot,
+    onDismiss: () -> Unit,
+    onOpenHelp: (String) -> Unit,
+) {
+    val guide = row.check.guide()
+    val status = row.displayStatus(snapshot.current && snapshot.assessment?.phase == CoreAssessmentPhase.RUNNING)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(guide.title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!snapshot.current) Text(stringResource(R.string.check_history_explanation))
+                CheckLabel(status, snapshot.current)
+                Text(stringResource(guide.purpose))
+                for (note in rowNotes(row, status, snapshot)) Text(note)
+                Text(stringResource(status.explanation))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onOpenHelp(row.helpArticle())
+            }) { Text(stringResource(R.string.check_open_help)) }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.config_close)) } },
+    )
+}
+
+@Composable
+private fun rowNotes(
+    row: CoreCheckAssessment,
+    status: CheckStatus,
+    snapshot: AutonomousDiagnosticSnapshot,
+): List<String> =
+    buildList {
+        if (row.check == CoreRequiredCheck.IOCTL_ADDRESSES && snapshot.addressSizeMismatch) {
+            add(stringResource(R.string.autonomous_ifconf_size_mismatch))
+        }
+        val outcome = row.outcome
+        if (outcome is CoreCheckOutcome.Unverified) addAll(diagnosticReasons(outcome.reason))
+        if (row.androidAccessDenied && status != CheckStatus.System) {
+            add(stringResource(if (status == CheckStatus.Leak) R.string.check_partial_denial else R.string.autonomous_blocked_by_android))
+        }
+        for (reason in row.coverageNotes()) add(coverageReason(reason))
+    }.distinct()
 
 @Composable
 private fun coverageReason(reason: CoreCoverageReason): String =
@@ -189,7 +300,7 @@ private fun diagnosticReasons(reason: CoreUnverifiedReason): List<String> =
         }
 
         is CoreUnverifiedReason.Interrupted -> {
-            listOf(stringResource(interruptionLabel(reason.failure)))
+            listOf(interruptionReason(reason.stage, reason.failure))
         }
     }
 
@@ -262,29 +373,19 @@ private fun interruptionLabel(failure: CoreDiagnosticFailureKind): Int =
         CoreDiagnosticFailureKind.CLEANUP_UNCONFIRMED -> R.string.autonomous_cleanup_unknown
     }
 
-@Suppress("CyclomaticComplexMethod") // The exhaustive table requires a label for every check added to Core.
-internal fun diagnosticVectorLabel(check: CoreRequiredCheck): Int =
-    when (check) {
-        CoreRequiredCheck.IOCTL_FLAGS -> R.string.autonomous_vector_flags
-        CoreRequiredCheck.IOCTL_MTU -> R.string.autonomous_vector_mtu
-        CoreRequiredCheck.GETIFADDRS -> R.string.autonomous_vector_ifaddrs
-        CoreRequiredCheck.NETLINK_LINKS -> R.string.autonomous_vector_links
-        CoreRequiredCheck.IOCTL_ADDRESSES -> R.string.autonomous_vector_ioctl_addresses
-        CoreRequiredCheck.BIND_TO_DEVICE -> R.string.autonomous_vector_bind
-        CoreRequiredCheck.NETLINK_ADDRESSES -> R.string.autonomous_vector_addresses
-        CoreRequiredCheck.NETLINK_ROUTES -> R.string.autonomous_vector_routes
-        CoreRequiredCheck.NETLINK_RULES -> R.string.autonomous_vector_rules
-        CoreRequiredCheck.PROC_ROUTES -> R.string.autonomous_vector_proc_routes
-        CoreRequiredCheck.PROC_INTERFACES -> R.string.autonomous_vector_proc_interfaces
-        CoreRequiredCheck.SYS_INTERFACES -> R.string.autonomous_vector_sys_interfaces
-        CoreRequiredCheck.FRAMEWORK_NETWORKS -> R.string.autonomous_vector_networks
-        CoreRequiredCheck.FRAMEWORK_DEFAULT_NETWORK -> R.string.autonomous_vector_default
-        CoreRequiredCheck.FRAMEWORK_CAPABILITIES -> R.string.autonomous_vector_capabilities
-        CoreRequiredCheck.FRAMEWORK_LINK_PROPERTIES -> R.string.autonomous_vector_properties
-        CoreRequiredCheck.FRAMEWORK_LEGACY_INFO -> R.string.autonomous_vector_legacy
-        CoreRequiredCheck.FRAMEWORK_CALLBACKS -> R.string.autonomous_vector_callbacks
-        CoreRequiredCheck.FRAMEWORK_PENDING_INTENT -> R.string.autonomous_vector_pending_intent
-        CoreRequiredCheck.PACKAGE_VISIBILITY -> R.string.autonomous_vector_packages
-        CoreRequiredCheck.PORTS -> R.string.autonomous_vector_ports
-        CoreRequiredCheck.FILESYSTEM -> R.string.autonomous_vector_filesystem
-    }
+@Composable
+private fun interruptionReason(
+    stage: CoreDiagnosticStage,
+    kind: CoreDiagnosticFailureKind,
+): String {
+    val name =
+        when (stage) {
+            CoreDiagnosticStage.COORDINATOR -> R.string.check_stage_start
+            CoreDiagnosticStage.NATIVE_FIXTURE -> R.string.check_stage_prepare
+            CoreDiagnosticStage.WORKER_START -> R.string.check_stage_process
+            CoreDiagnosticStage.NATIVE_MEASUREMENT -> R.string.check_stage_native
+            CoreDiagnosticStage.FRAMEWORK_AND_PORTS -> R.string.check_stage_android
+            CoreDiagnosticStage.CLEANUP -> R.string.check_stage_cleanup
+        }
+    return stringResource(R.string.autonomous_reason_in_phase, stringResource(name), stringResource(interruptionLabel(kind)))
+}

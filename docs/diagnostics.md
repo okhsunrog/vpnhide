@@ -49,10 +49,20 @@ it. Expected evidence, actual hook masks and reported observations are distinct.
 
 [Assessment](../crates/diagnostic-model/src/assessment.rs) produces a typed
 outcome per row. `Leaked` takes precedence for covered readers. Missing evidence
-is `Unverified` with a reason. `OutsideScope` and `NotApplicable` are visible
-and excluded from the verdict. All expected rows must be `Proven` with at least
+is `Unverified` with a reason. `OutsideScope` and `NotApplicable` remain in
+the report and are excluded from the verdict. All expected rows must be `Proven` with at least
 one expected row. Run phase, freshness and cleanup remain separate. A completed
 framework-only subset does not establish full product readiness.
+
+The APK omits only whole checks excluded as `FeatureDisabled` from the
+visible list. It lists other exclusions separately with a reason. A partly
+excluded reader stays on its scored check. Only a
+`Proven` row with `android_access_denied` says “Protected by Android”.
+An unverified denial still says “Could not verify”. Tap a row for the
+observation, result, relevant action and an offline guide link. Both
+Dashboard and Settings use the same screen. Opening a row or help does
+not request another measurement. The diagnostic export retains the original
+typed outcomes, reasons and coverage.
 
 The ioctl address check compares the announced size with the returned
 list. When a covered reader exposes a larger size while its list passes,

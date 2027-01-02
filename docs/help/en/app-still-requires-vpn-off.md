@@ -38,9 +38,8 @@ Other possible causes include:
   keep that policy even if the server refuses the connection.
   See [Direct access or through the tunnel](split-tunneling.md)
   and [A third-party tester still finds the VPN](tester-finds-vpn.md).
-- **A detection path outside the active backend's reach.** Diagnostics marks
-  these *"Outside scope."* A kernel backend, or Experimental protection, may close
-  more — see [What it can and can't do](capabilities-limits.md).
+- **A method the current setup cannot check.** Tap the row under **Not counted**
+  to see which feature or component is missing. See [What it can and can’t do](capabilities-limits.md).
 - **A cached result.** Restart the app (and, if needed, your VPN) and check again.
 
 If none of that resolves it, [collect a debug report](collect-report.md) so the

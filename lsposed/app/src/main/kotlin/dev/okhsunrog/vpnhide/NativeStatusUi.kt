@@ -27,6 +27,9 @@ internal fun NativeCoreStatusCard(diagnostics: AutonomousDiagnosticSnapshot) {
     val current = snapshot.current
     val covered = diagnostics.hideCoveredBindWarning()
     val status = model?.setup?.takeIf { current && !covered }
+    val reboot =
+        current && (covered || status == Setup.SETUP_READY) &&
+            model?.filesystem?.showPathReboot(diagnostics.assessment?.takeIf { diagnostics.current }) == true
     val color =
         when (status) {
             Setup.RUNTIME_CONFLICT, Setup.DELIVERY_FAILED, Setup.BACKEND_ERROR -> {
@@ -50,7 +53,9 @@ internal fun NativeCoreStatusCard(diagnostics: AutonomousDiagnosticSnapshot) {
                 fontWeight = FontWeight.Bold,
             )
             if (backend != null) Text(stringResource(nativeBackendNameResource(backend)), style = MaterialTheme.typography.bodyLarge)
-            if (!covered) {
+            if (reboot) {
+                Text(stringResource(R.string.settings_filesystem_hiding_saved), style = MaterialTheme.typography.bodyMedium)
+            } else if (!covered) {
                 val capacity = snapshot.deliveryCapacity()
                 val message =
                     if (capacity == null) {

@@ -221,9 +221,9 @@
           "id": "check-result-meanings",
           "title": { "en": "What each result means", "ru": "Что означает каждый результат", "zh": "每个结果是什么意思" },
           "keywords": {
-            "en": ["hidden", "detected", "leak", "selinux", "not measured", "gate", "outcome"],
-            "ru": ["скрыто", "обнаружено", "утечка", "selinux", "не измерено", "гейт", "исход"],
-            "zh": ["已隐藏", "被检测到", "泄露", "selinux", "未测量", "门槛", "结果"]
+            "en": ["hidden", "detected", "leak", "selinux", "protected by android", "could not verify", "feature off", "skipped", "not counted", "outside scope"],
+            "ru": ["скрыто", "обнаружено", "утечка", "selinux", "защищено системой", "не удалось проверить", "функция выключена", "пропущено", "не входят в результат", "вне зоны", "заблокировано android"],
+            "zh": ["已隐藏", "已发现", "泄露", "selinux", "系统已保护", "无法确认", "功能已关闭", "已跳过", "不计入结果", "不在覆盖范围"]
           }
         },
         {

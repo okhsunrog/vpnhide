@@ -1,26 +1,49 @@
 # What each diagnostic result means
 
-- **Verified** — the test confirmed the expected result with the necessary control observations.
-- **Leak** — the protected test process saw the test signal. Another unfinished check does not cancel that result.
-- **Unverified** — the test did not obtain enough information. A timeout alone does not mean a leak.
-- **Blocked by Android** — the system restricted access. A check can pass if the test confirms that the app cannot obtain the information. This can happen for socket binding or, with Zygisk, for interface queries, routes and network directories. If there is too little evidence, the check stays unverified.
-- **Infrastructure failure** — Core could not finish the run. Check the stated reason before retrying.
-- **Cleanup incomplete** — Core cannot confirm that temporary resources have been removed. This can delay a new run.
-- **Outside scope** — the selected backend or enabled features do not cover this
-  reader. For example, direct syscalls bypass Zygisk's libc hooks. The limitation
-  stays visible even when the covered libc check succeeds.
-- **Not applicable** — this platform has no supported scenario, such as
-  PendingIntent on Android 9–11. Excluded readers do not affect the verdict.
+Tap a check to see what the test process observed. **Open guide** goes to
+the article for that check. You can run the test with your VPN off and
+without changing split tunneling.
+
+## How to read the result
+
+- **Hidden** — the test process could not see this VPN signal. The check passed.
+- **Protected by Android** — the system restricted access. For example, Android
+  may prevent apps from binding a socket to a network interface. The test
+  confirmed that the restriction works. This counts as a pass. No action is needed.
+- **Detected** — the test process saw a VPN signal. Check Java and Core on the
+  Dashboard. If the signal remains visible after you address any setup issues,
+  [collect a report](collect-report.md).
+- **Checking…** — Core is still gathering data. You can leave this screen.
+- **Could not verify** — the available information was inconclusive. Android
+  may have timed out or denied a request without enough evidence to confirm
+  protection. Retry the test. Save a report if the problem persists.
+
+## Why some checks do not count
+
+Checks for optional features that are off are omitted from the list.
+For example, [VPN path hiding](experimental-protection.md) is off by default.
+Enabling it adds two folder checks. **Passed 20 of 20** means all checks in
+the current test plan passed.
+
+**Skipped** means a component required for this check is missing or inactive.
+Read the reason under the check and review Java and Core on the Dashboard.
+The remaining checks cannot confirm that the missing component works.
+
+**Not available here** means the test needs a different Android version.
+For example, the PendingIntent check requires Android 12 or later. No settings
+need to change.
+
+A check may use several ways of reading the same information. With Zygisk,
+the result covers calls through the library. It excludes direct system calls.
+[Compare native backends](choosing-native.md).
 
 ## Retained evidence
 
-Earlier evidence can remain visible while offline, after config changes or after
-an interrupted attempt. Its currentness and source context qualify what it proves.
-Reconnect to Core or resolve an unknown operation before interpreting it as current.
+You may see **Previous results** when Core disconnects or conditions change.
+Check the Core connection on the Dashboard and wait for an updated result.
+A detected signal remains in the report even if another check was interrupted.
+If Core is still removing temporary test data, wait before retrying.
 
-There is no requirement to turn on a VPN or add VPN Hide to a split-tunnel list.
-Dashboard availability is independent of those settings. A current worker result
-also does not certify old game processes; restart the target app after Save.
-
-See [What diagnostics checks](what-the-check-proves.md) and
-[Saving and applying](saving-applying.md).
+The test covers the test process. Check your selection in Hiding and restart
+the selected app after saving changes. See [What diagnostics checks](what-the-check-proves.md)
+and [Saving and applying](saving-applying.md).

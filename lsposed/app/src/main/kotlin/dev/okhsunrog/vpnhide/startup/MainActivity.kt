@@ -516,16 +516,6 @@ private fun MainScreen() {
         return
     }
 
-    // Full-screen diagnostics overlay, reachable from a Dashboard message's
-    // "Details" button (the same screen Settings → Diagnostics opens).
-    if (showDiagnostics) {
-        DiagnosticsSettingsScreen(
-            selfNeedsRestart = selfNeedsRestart,
-            onBack = { showDiagnostics = false },
-        )
-        return
-    }
-
     val openHelp: (String?) -> Unit = { articleId ->
         helpInitialArticle = articleId
         showHelp = true
@@ -555,6 +545,18 @@ private fun MainScreen() {
     val requestHelpNav: (String) -> Unit = { href ->
         val tearsDown = href.endsWith("diagnostics") || href.endsWith("hidden-apps")
         if (tearsDown && protectionDirty) pendingHelpNav = href else handleHelpNav(href)
+    }
+
+    if (showDiagnostics) {
+        DiagnosticsSettingsScreen(
+            selfNeedsRestart = selfNeedsRestart,
+            onBack = { showDiagnostics = false },
+            onNavigate = { href ->
+                showDiagnostics = false
+                requestHelpNav(href)
+            },
+        )
+        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

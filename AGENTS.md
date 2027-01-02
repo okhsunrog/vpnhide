@@ -50,6 +50,13 @@
   When current evidence shows the OS already provides the requested protection,
   keep the missing hook in technical details and exports. Preserve warnings
   for real leaks, failed setup and unresolved gaps.
+- Every user-facing diagnostic status must answer three questions in plain
+  language. What happened? Is this expected? What, if anything, should the
+  user do? Put the essential explanation beside the result and link to
+  relevant help from details. Omit only whole checks disabled by an optional
+  feature setting from the self-test UI. Explain other exclusions and retain
+  every outcome in exports. Distinguish a confirmed OS restriction from missing evidence.
+  Keep the wording consistent across screens, translations and offline help.
 - Use concrete Rust types and exhaustive enums for meaningful differences.
   Reuse one domain owner across clients. Keep Android UI, drafts, resource
   rendering and platform APIs in Kotlin. A language change alone is not a goal.

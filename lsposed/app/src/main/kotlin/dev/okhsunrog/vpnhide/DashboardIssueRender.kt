@@ -41,9 +41,8 @@ private fun info(
     helpArticle: String? = null,
 ) = DashboardMessage(DashboardMessageSeverity.INFO, text, action, helpArticle = helpArticle)
 
-// Help article ids (see docs/help/manifest.json) an issue banner can link to,
-// so "Learn more" lands on the section that explains and fixes that issue.
-private object HelpArticle {
+// Offline guide destinations shared by setup banners and individual self-test results.
+internal object HelpArticle {
     const val CHOOSING_NATIVE = "choosing-native"
     const val KPM_INSTALL = "kpm-install"
     const val ZYGISK_INSTALL = "zygisk-install"
@@ -56,6 +55,8 @@ private object HelpArticle {
     const val WORK_PROFILES = "work-profiles"
     const val DETECTION_VECTORS = "detection-vectors"
     const val CHECK_RESULT_MEANINGS = "check-result-meanings"
+    const val SELF_TEST = "what-the-check-proves"
+    const val CONFIGURE_HIDING = "configure-hiding"
     const val COLLECT_REPORT = "collect-report"
 }
 

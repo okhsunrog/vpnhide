@@ -15,8 +15,8 @@ VPN Hide 的检查都通过了，但某个检测应用（或网站测试）仍�
     **Java + Native**，请加上 **Apps** 或 **Ports**。
   - **缓存的结果。** 强制停止并重新打开检测器，让它重新探测。
 
-## 如果 VPN Hide 自己报告「暴露」
+## 如果 VPN Hide 自己报告「已发现」
 
-那就是确实有某个向量在泄露。开启覆盖它的角色或后端（见[每个结果是什么
-意思](check-result-meanings.md)），然后重新检查。若保存并重启后仍泄露，请收集一份
-[调试报告](collect-report.md)。
+点按检查项，查看测试进程发现了哪些特征。在概览中查看 Java 和 Core。
+如果重试后问题仍然存在，请[收集报告](collect-report.md)。
+参见[每个结果是什么意思](check-result-meanings.md)。

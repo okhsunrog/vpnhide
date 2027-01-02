@@ -76,18 +76,19 @@ import java.util.zip.ZipOutputStream
 @Composable
 fun DiagnosticsScreen(
     selfNeedsRestart: Boolean,
+    onOpenHelp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val snapshot by DiagnosticsCache.snapshot.collectAsStateWithLifecycle()
     LaunchedEffect(selfNeedsRestart) { DashboardCache.ensureLoaded(context, selfNeedsRestart) }
-    Column(modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(8.dp))
-        AutonomousDiagnosticStatusCard(snapshot) { retryDiagnosticsAndDashboard(context, selfNeedsRestart) }
+        AutonomousDiagnosticStatusCard(snapshot, onOpenHelp) { retryDiagnosticsAndDashboard(context, selfNeedsRestart) }
         Spacer(Modifier.height(12.dp))
         NativeCoreStatusCard(snapshot)
         Spacer(Modifier.height(12.dp))
-        AutonomousDiagnosticRows(snapshot)
+        AutonomousDiagnosticRows(snapshot, onOpenHelp)
         Spacer(Modifier.height(16.dp))
     }
 }

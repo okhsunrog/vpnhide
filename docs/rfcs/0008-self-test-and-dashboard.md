@@ -28,7 +28,8 @@ results. Per-application setup/routing analysis is deferred beyond 2.0.
 - Derive applicability from the supported family, platform and effective
   features before measuring. A missing expected hook cannot shrink the plan.
   Keep Ports and package visibility eligible even with empty target lists.
-  The two optional filesystem groups follow the feature. Outside-scope readers
+  The two optional filesystem groups follow the feature. Omit whole checks
+  excluded as `FeatureDisabled` from the UI. Other outside-scope readers
   and inapplicable platform cases stay visible and do not inflate successes.
 - An observed leak on a covered path survives later timeouts, teardown problems
   and missing unrelated samples. Preserve the affected check and its reason.
@@ -77,6 +78,16 @@ visible in screenshots, as on the [1.3.1 component cards](https://github.com/okh
 Show the installed APK version and the running Core version under the layer
 tiles. Omit the Core label until the connected process reports its build.
 The installed ZIP may be a different version and stays in Core details.
+
+**2 January 2027 · Check explanations.** Restore the distinction between
+counted and excluded rows and the [tap for details](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/diagnostics/DiagnosticsScreen.kt#L986-L1044)
+behavior of 1.3.1. The maintainer chose to omit checks for optional features
+that are off, including both filesystem rows in a standard 20-check plan.
+Keep missing components, platform limits, partial reader coverage and any
+pending reboot visible. An enabled feature that failed must still be shown.
+Distinguish confirmed protection by Android from an inconclusive denial.
+Explain what was tested, whether action is needed and link to the relevant
+offline article. Preserve the verdict and the original evidence in exports.
 
 **2 January 2027 · KPM binding warning.** The 1.3.1
 [warning](https://github.com/okhsunrog/vpnhide/blob/v1.3.1/lsposed/app/src/main/kotlin/dev/okhsunrog/vpnhide/DashboardIssues.kt#L592-L605)

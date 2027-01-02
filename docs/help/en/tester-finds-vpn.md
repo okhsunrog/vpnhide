@@ -17,8 +17,8 @@ a VPN. That's not necessarily a contradiction — the two measure different thin
     **Ports**.
   - **A cached result.** Force-stop and reopen the tester so it probes again.
 
-## If VPN Hide itself reports Leak
+## If VPN Hide itself reports Detected
 
-Then a vector really is leaking. Turn on the role or backend that covers it
-(see [What each result means](check-result-meanings.md)) and re-check. If it
-still leaks after Save + restart, collect a [debug report](collect-report.md).
+Tap the check to see which signal the test process could see. Review Java and
+Core on the Dashboard. If repeating the test gives the same result, [collect
+a report](collect-report.md). See [What each result means](check-result-meanings.md).

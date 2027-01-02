@@ -110,6 +110,24 @@ class AutonomousDiagnosticSnapshotTest {
         ObservationState(lastGood = ObservedValue(root, ObservationRequest(root.observationId, 0, 0, ReadReason.Background), 0))
 
     @Test
+    fun `previous results and interrupted checks cannot look like current successes`() {
+        val core = update()
+        val current = autonomousDiagnosticSnapshot(AutonomousDiagnosticSources(core, ObservationState(), config(core)), 1, 0)
+        val done = assessment().copy(phase = CoreAssessmentPhase.FINISHED, verdict = CoreDiagnosticVerdict.PROVEN)
+        val passed = current.copy(assessment = done)
+        assertEquals(CheckSummary.Running, current.summary())
+        assertEquals(CheckSummary.Passed, passed.summary())
+        assertEquals(CheckSummary.Previous, passed.copy(run = passed.run?.copy(stale = true)).summary())
+        assertEquals(CheckSummary.Previous, passed.copy(availability = AutonomousAvailability.Offline).summary())
+        assertEquals(CheckSummary.Interrupted, current.copy(assessment = done.copy(cleanupConfirmed = false)).summary())
+        val interrupted = done.copy(phase = CoreAssessmentPhase.INFRASTRUCTURE, verdict = CoreDiagnosticVerdict.LEAKED)
+        assertEquals(CheckSummary.Leak, current.copy(assessment = interrupted).summary())
+        val empty = current.copy(run = null, assessment = null)
+        assertEquals(CheckSummary.Starting, empty.copy(availability = AutonomousAvailability.NoRun).summary())
+        assertEquals(CheckSummary.Unavailable, empty.copy(availability = AutonomousAvailability.Offline).summary())
+    }
+
+    @Test
     fun `only a current proven Android denial explains a lone missing KPM bind hook`() {
         val bind = HookIds.Hook.SOCKET_BIND_INTERFACE.bit
         val row = CoreCheckAssessment(CoreRequiredCheck.BIND_TO_DEVICE, CoreCheckOutcome.Proven, true, emptyList())
