@@ -318,9 +318,11 @@ static const struct vpnhide_offsets vpnhide_off_5_x = {
 	/* in_ifaddr: hash(16)+ifa_next(8) -> ifa_dev@24; in_device.dev@0. */
 	.in_ifaddr_ifa_dev = 24,
 	.in_device_dev = 0,
-	/* inet6_ifaddr.idev@168 (derived; past lock/dad_work — verify via gai),
-	 * inet6_dev.dev@0. */
-	.inet6_ifaddr_idev = 168,
+	/* In GKI 5.10 and 5.15, dad_work starts at 80 and occupies 136
+	 * bytes including Android KABI reserves. Verified by abi-probe.c
+	 * on all four branches. Test RTM_GETADDR directly: getifaddrs can
+	 * drop the IPv6 row when the link is missing even with a bad offset. */
+	.inet6_ifaddr_idev = 216,
 	.inet6_dev_dev = 0,
 	.addr_fill_argno = 3,
 	/* android12-5.10 fib_info (LP64, no ifdefs before fib_nh[]): fib_nhs@96,
@@ -350,7 +352,7 @@ static const struct vpnhide_offsets vpnhide_off_5_x = {
  * 5.10 EXCEPT struct fib6_info gained offload/offload_failed fields (same
  * shape as 6.1), pushing nh@160 and fib6_nh[]@176 (5.10 is 152/168). This is
  * why 5.15 can't share the 5.10 table — its IPv6 route-dump dev would be
- * misread. Everything else (idev@168, fib_info 96/104/128, fib_dump via
+ * misread. Everything else (idev@216, fib_info 96/104/128, fib_dump via
  * fib_rt_info*@arg4, fib_rule) matches 5.10. */
 static const struct vpnhide_offsets vpnhide_off_5_15 = {
 	.skb_len = 112, /* GKI 5.15 has CONFIG_NF_CONNTRACK=y: _nfct@104,
@@ -363,7 +365,7 @@ static const struct vpnhide_offsets vpnhide_off_5_15 = {
 	.seqfile_count = 24,
 	.in_ifaddr_ifa_dev = 24,
 	.in_device_dev = 0,
-	.inet6_ifaddr_idev = 168,
+	.inet6_ifaddr_idev = 216,
 	.inet6_dev_dev = 0,
 	.addr_fill_argno = 3,
 	.fib_info_fib_nhs = 96,

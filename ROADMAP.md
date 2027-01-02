@@ -141,6 +141,7 @@ step. For each slice retire the old producers and their consumers together.
 
 Follow [0008](docs/rfcs/0008-self-test-and-dashboard.md) and the [current collector map](docs/diagnostics.md).
 
+- [x] [GKI 5.10 and 5.15 KPM regression coverage](kmod/kpm/README.md#validation-and-support-boundary) for IPv6 addresses, ordinary interface names and socket options on first access. Use the existing paired TUN run on every GKI branch.
 - [x] [Vendor KPM regressions](kmod/test/README.md#vendor-kernel-regressions) on ARM64 Linux QEMU. Full and paired TUN tests cover Xiaomi 4.14, LineageOS 4.19 and OnePlus 5.4 alongside the existing AOSP checks. Run locally when the relevant layouts change.
 - [x] Coverage matrix and per-check outcomes for 22 groups. [Android KVM](docs/archive/2026-11-26-diagnostic-coverage-matrix.md) verified the framework-only scenario and missing expected hooks.
 - [x] Kernel reads owned by Core. Root plus TUN twin in normal kmod/Builtin code. [Linux comparison](docs/archive/2026-11-29-native-twin-qualification.md), [Android kmod comparison](docs/archive/2026-11-29-kmod-vfs-qualification.md) and [non-target regression](docs/archive/2026-11-28-qemu-non-target-and-route-twin.md) cover specific images.

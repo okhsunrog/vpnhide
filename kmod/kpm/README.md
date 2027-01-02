@@ -82,10 +82,14 @@ The implementation relies on four design rules:
 3. **Reuse the generated matcher** — gets the `if<N>` pattern (#86) the
    generated interface list defines; `rt_fill_info` remains unhooked because
    its argument/register mapping is not stable across tested kernels.
-4. **Prefer the kernel's user-copy wrappers.** If a build inlines those
-   wrappers and exposes only the raw architecture routines, the KPM uses the
-   raw routines only on 4.4/4.9/4.14/4.19 (where they bracket user access themselves)
-   or when the kernel reports hardware PAN support.
+4. **Use kernel helpers that accept the requested length.** On GKI 5.10 and
+   5.15, full LTO can leave local copies of the inline wrappers specialized
+   for fixed lengths. Use the kernel's no-fault helpers for existing buffers.
+   The socket option can require a page fault on first access, so use
+   `memdup_user` and `kfree` when available to snapshot the bounded name or
+   index in the calling task. Other families keep the generic wrappers.
+   A missing helper can use the architecture routines only on 4.4/4.9/4.14/4.19
+   (where they bracket user access themselves) or with hardware PAN support.
 
 ## KernelPatch API used
 
@@ -232,6 +236,13 @@ sources and are accepted only after this harness passes. The optional
 [vendor kernel regressions](../test/README.md#vendor-kernel-regressions)
 rebuild the three additional layouts below and run the full and paired TUN
 checks on each.
+
+On the four 5.10 and 5.15 GKI references, the [ABI probe](../test/abi/abi-probe.c)
+places `inet6_ifaddr.idev` at 216. Android KABI reserves contribute to the
+136-byte `dad_work` at offset 80. The paired TUN check reads IPv6 addresses
+directly through netlink. A successful `getifaddrs` test alone missed the
+wrong layout. The same run checks binding to a long ordinary interface name.
+Short names alone missed the fixed-length copy on three of the four builds.
 
 Linux 4.14.186 has a second tested layout for the
 [camellian Android 13 sources](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/f4e416aea06c81f1e661d0524c0554f0538d11cb).

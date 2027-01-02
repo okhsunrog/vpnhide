@@ -698,11 +698,10 @@ jobs:
         run: |
           CLANG_BIN="$(printf '%s\n' /opt/ddk/clang/*/bin | head -1)"
           make -C kmod kpm CLANG_DIR="$CLANG_BIN"
-          # Exercise IPv6 addresses and the 6.12 filesystem callbacks.
-          # Twin mode retains the full KPM suite in both boots.
-          case "$KMI" in
-            android14-6.1|android15-6.6|android16-6.12) export VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin ;;
-          esac
+          # Keep all 40 checks and verify direct IPv6 enumeration plus a
+          # long ordinary interface name. The short controls passed on
+          # 5.10/5.15 even when both operations were broken.
+          export VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin
           kmod/test/run-kpm.sh "$KMI"
 
   # Legacy kernels (4.4/4.9/4.14/4.19/5.4) — the KPM's whole reason to exist

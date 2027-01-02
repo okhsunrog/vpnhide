@@ -161,6 +161,10 @@ static unsigned long long stats_counts[MAX_TARGET_UIDS]
 /* Kernel functions resolved at init via kallsyms. */
 static unsigned long (*_copy_from_user)(void *, const void *, unsigned long);
 static unsigned long (*_copy_to_user)(void *, const void *, unsigned long);
+static long (*_copy_from_user_nofault)(void *, const void *, unsigned long);
+static long (*_copy_to_user_nofault)(void *, const void *, unsigned long);
+static void *(*_memdup_user)(const void *, unsigned long);
+static void (*_kfree)(const void *);
 static uint64_t (*_read_sanitised_ftr_reg)(uint32_t);
 static void (*_skb_trim)(void *, unsigned int);
 static int (*_netdev_get_name)(void *, char *, int);
@@ -797,6 +801,11 @@ static int socket_bind_hook_required(void)
 	return (unsigned int)kver >= VPNHIDE_KVER(5, 3, 0);
 }
 
+static int error_pointer(const void *pointer)
+{
+	return (unsigned long)pointer >= (unsigned long)-4095;
+}
+
 static int copy_sockopt_bytes(hook_fargs8_t *fargs, void *dst, unsigned int len)
 {
 	const unsigned char *src = (const unsigned char *)fargs->arg3;
@@ -813,6 +822,19 @@ static int copy_sockopt_bytes(hook_fargs8_t *fargs, void *dst, unsigned int len)
 	if (sockopt_uses_sockptr() && fargs->arg4) {
 		for (i = 0; i < len; i++)
 			out[i] = src[i];
+		return 0;
+	}
+	/* A valid socket option can require a page fault. Read the bounded
+	 * name or index once in the calling task before the socket is locked.
+	 * Keep only the bytes in the per-call snapshot. */
+	if (_memdup_user && _kfree) {
+		unsigned char *copy = _memdup_user(src, len);
+
+		if (!copy || error_pointer(copy))
+			return -1;
+		for (i = 0; i < len; i++)
+			out[i] = copy[i];
+		_kfree(copy);
 		return 0;
 	}
 	if (!_copy_from_user || _copy_from_user(dst, src, len) != 0)
@@ -1002,9 +1024,9 @@ static int filter_ifconf(void *uifc, void *file)
 
 	if (!uifc || !_copy_from_user || !_copy_to_user)
 		return 0;
-	/* Read the UAPI pointer as two fixed-width words. The 5.10/5.15 KPM QEMU
-	 * targets preserved only its low word when it was copied directly into a
-	 * pointer-typed local; reconstructing both halves keeps the arm64 address. */
+	/* Read the UAPI pointer as two fixed-width words. Full LTO on 5.10
+	 * and 5.15 reduced a local user-copy helper to a four-byte operation.
+	 * Keep the two-word read for other kernels using generic wrappers. */
 	rc_len = _copy_from_user(&len, uifc, sizeof(len));
 	rc_lo = _copy_from_user(&req_lo, (char *)uifc + 8, sizeof(req_lo));
 	rc_hi = _copy_from_user(&req_hi, (char *)uifc + 12, sizeof(req_hi));
@@ -1464,11 +1486,6 @@ static int sysfs_iface_listing(const char *path)
 	return string_equals(last, "net");
 }
 
-static int error_pointer(const void *pointer)
-{
-	return (unsigned long)pointer >= (unsigned long)-4095;
-}
-
 static const char *resolved_dentry_path(const void *path, char *buf, int buflen)
 {
 	void *dentry;
@@ -1810,14 +1827,42 @@ static int raw_usercopy_is_safe(void)
 	return ((mmfr1 >> VPNHIDE_ID_AA64MMFR1_PAN_SHIFT) & 0xfu) != 0;
 }
 
+/* The nofault API returns a signed errno. Callers here consume only
+ * zero (complete copy) or nonzero (discard the incomplete result). */
+static unsigned long read_nofault(void *dst, const void *src, unsigned long len)
+{
+	return _copy_from_user_nofault(dst, src, len) ? len : 0;
+}
+
+static unsigned long write_nofault(void *dst, const void *src,
+				   unsigned long len)
+{
+	return _copy_to_user_nofault(dst, src, len) ? len : 0;
+}
+
 static int resolve_symbols(void)
 {
-	/* Prefer the generic wrappers: they perform the software-PAN TTBR0 switch
-	 * where required. Some builds inline every wrapper and expose only the raw
-	 * architecture routines, so accept those only where raw_usercopy_is_safe()
-	 * can prove they do not bypass software PAN. */
-	_copy_from_user = (void *)kallsyms_lookup_name("_copy_from_user");
-	_copy_to_user = (void *)kallsyms_lookup_name("_copy_to_user");
+	/* GKI 5.10/5.15 inlines both wrappers. Local _copy_*_user symbols
+	 * left by full LTO can be specialized to fixed lengths (4 and 8 on
+	 * android13). A short bind to lo still works, while the ordinary TUN
+	 * name is truncated. Use the kernel's variable-length uaccess API. */
+	if (VPNHIDE_KVER_FAMILY(kver, 5, 10) ||
+	    VPNHIDE_KVER_FAMILY(kver, 5, 15)) {
+		_memdup_user = (void *)kallsyms_lookup_name("memdup_user");
+		_kfree = (void *)kallsyms_lookup_name("kfree");
+		_copy_from_user_nofault =
+			(void *)kallsyms_lookup_name("copy_from_user_nofault");
+		_copy_to_user_nofault =
+			(void *)kallsyms_lookup_name("copy_to_user_nofault");
+		_copy_from_user = _copy_from_user_nofault ? read_nofault : 0;
+		_copy_to_user = _copy_to_user_nofault ? write_nofault : 0;
+	} else {
+		_copy_from_user =
+			(void *)kallsyms_lookup_name("_copy_from_user");
+		_copy_to_user = (void *)kallsyms_lookup_name("_copy_to_user");
+	}
+	/* Resolve a missing helper only where the architecture routines
+	 * can safely perform the copy. Never retry a failed user access. */
 	if (!_copy_from_user || !_copy_to_user) {
 		_read_sanitised_ftr_reg =
 			(void *)kallsyms_lookup_name("read_sanitised_ftr_reg");

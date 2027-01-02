@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
@@ -343,6 +344,8 @@ static void run_bad_pointer_case(const char *label, const char *expected)
 int main(int argc, char **argv)
 {
 	const char *vpn_name;
+	char *shared_name;
+	size_t name_size;
 	int vpn_ifindex;
 
 	if (argc != 3) {
@@ -357,11 +360,20 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
-	/* Linux accepts both lengths.  Exercise both so a hook cannot accidentally
-	 * depend on callers including a trailing NUL. */
-	run_name_case("BIND_NAME_RAW", vpn_name, (socklen_t)strlen(vpn_name));
-	run_name_case("BIND_NAME_NUL", vpn_name,
-		      (socklen_t)strlen(vpn_name) + 1);
+	/* Linux accepts both lengths. The parent fills a shared mapping, so
+	 * the forked actor can pass a valid name without first touching its
+	 * page. This reproduced a sporadic short-option failure on GKI 5.x. */
+	name_size = strlen(vpn_name) + 1;
+	shared_name = mmap(NULL, name_size, PROT_READ | PROT_WRITE,
+			   MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (shared_name == MAP_FAILED) {
+		perror("map bind name");
+		return 2;
+	}
+	memcpy(shared_name, vpn_name, name_size);
+	run_name_case("BIND_NAME_RAW", shared_name, (socklen_t)name_size - 1);
+	munmap(shared_name, name_size);
+	run_name_case("BIND_NAME_NUL", vpn_name, (socklen_t)name_size);
 	/* A userspace pointer whose numeric value is in the kernel range must be
 	 * rejected through the uaccess path, never dereferenced by a hook. */
 	run_bad_pointer_case("BIND_BADPTR", vpn_name);

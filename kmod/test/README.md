@@ -159,6 +159,13 @@ backported `SO_BINDTOIFINDEX`); 4.x kernels without that option report
 `NOT-APPLICABLE`. `SKIP` is reserved for a probe that did not run, so neither
 result pretends that the KPM bind hook fired.
 
+The GKI KPM jobs use `VPNHIDE_QEMU_NATIVE_FIXTURE_MODE=twin` on all seven
+branches. Both boots still run the 40 checks. The TUN pair exercises direct
+IPv6 enumeration and binding to a long ordinary name. The raw-length bind
+case also passes a name in shared memory that the child has yet to touch.
+This tests first access to a valid mapping alongside the NUL-terminated
+name and invalid-pointer controls.
+
 Provide the executable `kptools-linux` and the matching `kpimg-linux` in
 `kmod/test/.cache/kp/` or set `VPNHIDE_KP_BIN` to their directory. The harness
 uses the local files. The [legacy CI image](../../.github/docker/kpm-qemu-legacy/Dockerfile)
