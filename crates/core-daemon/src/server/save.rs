@@ -4,7 +4,7 @@ use super::*;
 use crate::runtime::{PortsProjection, ProjectionInputs};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, ConfigAppField, ConfigSetField, ConfigToggle, NativeBackend,
-    NativePolicyId, PortsRuntime, SaveError, SaveRequest, SaveResult,
+    NativeBinding, NativePolicyId, PortsRuntime, SaveError, SaveRequest, SaveResult,
 };
 
 /// Limit each request to its own recipients. Boot must not touch the firewall
@@ -337,18 +337,27 @@ impl CoreState {
         } else {
             None
         };
-        let current = self.publisher.inspect(|s| {
+        let (current, unbound) = self.publisher.inspect(|s| {
             let native = &s.runtime.native;
-            native.selected().or_else(|| {
+            let current = native.selected().or_else(|| {
                 native
                     .boot
                     .as_ref()
                     .is_some_and(|boot| boot.pending_authentication())
                     .then_some(NativeBackend::Kpm)
-            })
+            });
+            // A Save during boot changes intent, not the reason why Core
+            // has not yet selected a receiver.
+            let reason = match native.binding {
+                NativeBinding::Unavailable(ApplyError::PackageInventory) => {
+                    ApplyError::PackageInventory
+                }
+                _ => ApplyError::NativeUnavailable,
+            };
+            (current, NativePlan::Unavailable(reason))
         });
         if current.is_none() && fixed.is_none() {
-            return Ok(NativePlan::Unavailable(ApplyError::NativeUnavailable));
+            return Ok(unbound);
         }
         let unavailable = || SubmitError::Rejected {
             reason: "staged_backend_projection_unavailable".into(),
@@ -391,7 +400,7 @@ impl CoreState {
         }
         match current {
             Some(backend) => project(backend),
-            None => Ok(NativePlan::Unavailable(ApplyError::NativeUnavailable)),
+            None => Ok(unbound),
         }
     }
 
@@ -640,12 +649,6 @@ impl CoreState {
         if self.dispatch_fence.load(Ordering::SeqCst) != ticket {
             return ApplyState::Unavailable(ApplyError::DispatchCancelled);
         }
-        let Some(mut boot) = self.native_context() else {
-            return ApplyState::Unavailable(ApplyError::NativeUnavailable);
-        };
-        let Some(backend) = boot.selected() else {
-            return ApplyState::Unavailable(ApplyError::NativeUnavailable);
-        };
         let (owner, wire) = match plan {
             NativePlan::Deliver { backend, wire, .. } => (backend, wire),
             NativePlan::Unavailable(reason) => return ApplyState::Unavailable(reason),
@@ -658,6 +661,12 @@ impl CoreState {
                     revision,
                 );
             }
+        };
+        let Some(mut boot) = self.native_context() else {
+            return ApplyState::Unavailable(ApplyError::NativeUnavailable);
+        };
+        let Some(backend) = boot.selected() else {
+            return ApplyState::Unavailable(ApplyError::NativeUnavailable);
         };
         if owner != backend {
             return ApplyState::Unavailable(ApplyError::ReceiverChanged);

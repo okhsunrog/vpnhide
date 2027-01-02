@@ -709,6 +709,8 @@
 
     <string name="native_status_unavailable">Core 状态不可用</string>
     <string name="native_status_no_selection">原生保护未启用</string>
+    <string name="native_status_waiting_for_packages">正在等待应用列表</string>
+    <string name="native_status_waiting_for_packages_detail">Android 尚未返回所有用户和工作资料的应用列表。Core 会自动重试。</string>
     <string name="native_status_zygisk_unconfirmed">未能确认通过 Zygisk 加载</string>
     <string name="dashboard_issue_zygisk_app">Java 检查已通过。测试应用检测到了 VPN，且未能确认原生钩子已加载。请检查 Zygisk 是否允许在 VPN Hide 中加载模块。</string>
     <string name="dashboard_issue_rezygisk_515">Java 检查已通过，但测试应用检测到了 VPN。当前安装的是 ReZygisk 构建版本 515。在 Android 17 上，该版本可能无法将模块加载到应用中。请将 ReZygisk 更新到支持 Android 17 的版本并重启设备。</string>

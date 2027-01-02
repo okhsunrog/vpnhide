@@ -4,6 +4,8 @@ use crate::{CoreState, backend::BackendObservation};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(crate) const OBSERVATION_INTERVAL: Duration = Duration::from_secs(30);
+
 /// A superseded observation has not established anything about the new
 /// owner. Wait for the writer to finish instead of sleeping a full interval.
 enum Refresh {
@@ -107,7 +109,7 @@ pub async fn supervise(state: Arc<CoreState>) {
         // The channel also checks its current value. Settlement cannot be
         // lost between rejecting the sample and registering this wait.
         let _ = tokio::time::timeout(
-            Duration::from_secs(30),
+            OBSERVATION_INTERVAL,
             publications.wait_for(|p| refresh.ready(&p.snapshot)),
         )
         .await;

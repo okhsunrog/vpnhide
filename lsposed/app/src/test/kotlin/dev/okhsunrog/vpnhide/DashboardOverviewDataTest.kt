@@ -99,6 +99,16 @@ class DashboardOverviewDataTest {
         assertEquals(DashboardHeadline.Unavailable, status(run = null, availability = AutonomousAvailability.IncompletePublication))
     }
 
+    @Test fun `a pending package list explains the delay but never masks an actual leak or a setup issue`() {
+        val waiting = Setup.WAITING_FOR_PACKAGES
+        assertEquals(DashboardHeadline.WaitingForApps, status(run = null, native = waiting, java = null))
+        assertEquals(DashboardHeadline.WaitingForApps, status(native = waiting))
+        assertEquals(DashboardHeadline.Leaked, status(leaking(CoreRequiredCheck.IOCTL_FLAGS), native = waiting))
+        assertEquals(DashboardHeadline.NeedsSetup, status(native = waiting, issue = true))
+        assertEquals(DashboardHeadline.Reboot, status(native = waiting, java = LsposedState.NeedsReboot(null)))
+        assertEquals(R.string.native_status_waiting_for_packages, nativeSetupResource(waiting))
+    }
+
     @Test fun `only joined active layers with a current complete run can present success`() {
         assertEquals(DashboardHeadline.Hidden, status())
         assertEquals(DashboardHeadline.Ready, status(java = LsposedState.Active(null, 0), empty = true))

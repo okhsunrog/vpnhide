@@ -30,6 +30,7 @@ import uniffi.vpnhide_core_ffi.CoreBackendPreference
 import uniffi.vpnhide_core_ffi.CoreCheckOutcome
 import uniffi.vpnhide_core_ffi.CoreDiagnosticAssessment
 import uniffi.vpnhide_core_ffi.CoreDiagnosticVerdict
+import uniffi.vpnhide_core_ffi.CoreNativeSetupHealth
 
 private enum class OverviewLayer { Java, Core }
 
@@ -97,6 +98,10 @@ internal fun DashboardOverview(
 
             pathReboot || choice?.stage == CoreBackendChoiceStage.PENDING_RESTART -> {
                 LayerDisplay(R.string.backend_choice_pending)
+            }
+
+            current?.setup == CoreNativeSetupHealth.WAITING_FOR_PACKAGES -> {
+                LayerDisplay(nativeSetupResource(current.setup), LayerTone.Neutral)
             }
 
             !current?.setup.readyForDashboard() -> {
@@ -212,7 +217,9 @@ private fun OverviewHeading(
     measurement: CoreDiagnosticAssessment?,
 ) {
     val ok = headline == DashboardHeadline.Hidden || headline == DashboardHeadline.Ready
-    val busy = headline == DashboardHeadline.Running || headline == DashboardHeadline.Refreshing
+    val busy =
+        headline == DashboardHeadline.Running || headline == DashboardHeadline.Refreshing ||
+            headline == DashboardHeadline.WaitingForApps
     val neutral = busy || headline == DashboardHeadline.AwaitingFirstCheck
     val (icon, tint, background) =
         when {

@@ -741,6 +741,8 @@
 
     <string name="native_status_unavailable">Core status unavailable</string>
     <string name="native_status_no_selection">No native backend is active</string>
+    <string name="native_status_waiting_for_packages">Waiting for the app list</string>
+    <string name="native_status_waiting_for_packages_detail">Android hasn’t provided the app list for all profiles yet. Core will try again automatically.</string>
     <string name="native_status_zygisk_unconfirmed">Zygisk loading unconfirmed</string>
     <string name="dashboard_issue_zygisk_app">Java checks passed. The test app detected the VPN and could not confirm that native hooks loaded. Check whether Zygisk allows modules to load in VPN Hide.</string>
     <string name="dashboard_issue_rezygisk_515">Java checks passed, but the test app detected the VPN. ReZygisk build 515 is installed. This build can fail to load modules in apps on Android 17. Update ReZygisk to a build that supports Android 17 and restart your device.</string>

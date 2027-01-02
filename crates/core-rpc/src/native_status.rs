@@ -76,6 +76,7 @@ pub enum NativeSetupHealth {
     KpmInventoryUnavailable,
     ZygiskUnconfirmed,
     KpmManagementUnavailable,
+    WaitingForPackages,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -245,6 +246,11 @@ fn setup(snapshot: &StateSnapshot, view: &NativeReadModel) -> NativeSetupHealth 
     use crate::{InactiveReason, NativeState, ObservationProblem};
     use NativeSetupHealth as H;
     let receiver = match snapshot.runtime.native.state() {
+        NativeState::Unknown(ObservationProblem::Startup) | NativeState::Running(_)
+            if view.policy == ApplyState::Unavailable(crate::ApplyError::PackageInventory) =>
+        {
+            return H::WaitingForPackages;
+        }
         NativeState::Running(receiver) => receiver,
         NativeState::Conflict(_) => return H::RuntimeConflict,
         NativeState::Starting(_) => return H::DeliveryPending,

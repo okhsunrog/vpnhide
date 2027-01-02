@@ -44,7 +44,8 @@ status_enum!(
     SetupReady,
     KpmInventoryUnavailable,
     ZygiskUnconfirmed,
-    KpmManagementUnavailable
+    KpmManagementUnavailable,
+    WaitingForPackages
 );
 status_enum!(
     CoreNativeFilesystemSetup,

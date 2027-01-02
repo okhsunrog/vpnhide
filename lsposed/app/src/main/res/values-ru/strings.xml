@@ -727,6 +727,8 @@
 
     <string name="native_status_unavailable">Статус Core недоступен</string>
     <string name="native_status_no_selection">Нативная защита не активна</string>
+    <string name="native_status_waiting_for_packages">Ждём список приложений</string>
+    <string name="native_status_waiting_for_packages_detail">Android ещё не вернул список приложений для всех профилей. Core повторит запрос автоматически.</string>
     <string name="native_status_zygisk_unconfirmed">Загрузка через Zygisk не подтверждена</string>
     <string name="dashboard_issue_zygisk_app">Проверки Java пройдены. Тестовое приложение видит VPN и не подтвердило загрузку нативных хуков. Проверьте, разрешена ли загрузка модулей Zygisk в VPN Hide.</string>
     <string name="dashboard_issue_rezygisk_515">Проверки Java пройдены, но тестовое приложение видит VPN. Установлен ReZygisk 515. На Android 17 эта сборка может не загружать модули в приложения. Обновите ReZygisk до сборки с поддержкой Android 17 и перезагрузите устройство.</string>

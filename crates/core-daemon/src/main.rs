@@ -266,8 +266,8 @@ async fn run(path: &str) {
         state.logcat().recover();
     }
 
-    // Boot policy apply runs on its own thread: it waits for PackageManager without a
-    // bound (uid projection must be complete) and for netd's chains, then re-applies
+    // Boot policy apply runs on its own thread: it backs off until PackageManager
+    // can supply every profile, waits for netd's chains, then re-applies
     // Ports at T+30 s. Serving and observation are not blocked meanwhile; mutations
     // serialize with it on the config lane.
     if boot_apply {

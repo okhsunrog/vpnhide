@@ -137,7 +137,8 @@ impl CoreState {
         Ok(Some(result))
     }
 
-    /// Run after PM readiness. Boot selects and applies the recipients later.
+    /// Only settings and local migration sources are needed here. Boot waits
+    /// for the complete package inventory before selecting any recipient.
     pub fn prepare_boot_self_targets(&self) -> Result<Option<OperationId>, SubmitError> {
         if !self.diagnostics.configured() {
             return Ok(None);

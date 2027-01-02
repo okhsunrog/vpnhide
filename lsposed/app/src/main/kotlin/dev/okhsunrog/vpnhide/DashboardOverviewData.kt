@@ -20,6 +20,7 @@ internal enum class DashboardHeadline(
     Leaked(R.string.dashboard_leak, R.string.dashboard_see_checks),
     Incomplete(R.string.dashboard_incomplete, R.string.dashboard_see_checks),
     Running(R.string.dashboard_hero_checking_title, R.string.autonomous_running),
+    WaitingForApps(R.string.native_status_waiting_for_packages, R.string.native_status_waiting_for_packages_detail),
     AwaitingFirstCheck(R.string.dashboard_protection_not_verified, R.string.dashboard_awaiting_first_check),
     Unavailable(R.string.dashboard_hero_could_not_check_title, R.string.dashboard_see_checks),
     Refreshing(R.string.dashboard_hero_checking_title, R.string.dashboard_updating),
@@ -55,16 +56,26 @@ internal fun CoreDashboardData.dashboardHeadline(
         measurement?.verdict == CoreDiagnosticVerdict.LEAKED && !pathReboot -> DashboardHeadline.Leaked
         health == CoreHealth.Connecting -> DashboardHeadline.Refreshing
         health != CoreHealth.Ready -> DashboardHeadline.NeedsSetup
-        java == null -> DashboardHeadline.Refreshing
         java is LsposedState.NeedsReboot -> DashboardHeadline.Reboot
-        java !is LsposedState.Active || !native.readyForDashboard() -> DashboardHeadline.NeedsSetup
+        java != null && java !is LsposedState.Active -> DashboardHeadline.NeedsSetup
+        native == Setup.WAITING_FOR_PACKAGES && !setupIssue -> DashboardHeadline.WaitingForApps
+        java == null -> DashboardHeadline.Refreshing
+        !native.readyForDashboard() -> DashboardHeadline.NeedsSetup
         portsNeedAttention -> DashboardHeadline.Ports
         setupIssue -> DashboardHeadline.NeedsSetup
         pathReboot -> DashboardHeadline.Reboot
+        else -> measurement.resultHeadline(availability, noTargets)
+    }
+
+private fun CoreDiagnosticAssessment?.resultHeadline(
+    availability: AutonomousAvailability,
+    noTargets: Boolean,
+): DashboardHeadline =
+    when {
         availability == AutonomousAvailability.NoRun -> DashboardHeadline.AwaitingFirstCheck
-        measurement?.phase == CoreAssessmentPhase.RUNNING -> DashboardHeadline.Running
-        measurement?.phase != CoreAssessmentPhase.FINISHED || measurement.cleanupConfirmed == false -> DashboardHeadline.Unavailable
-        measurement.verdict != CoreDiagnosticVerdict.PROVEN -> DashboardHeadline.Incomplete
+        this?.phase == CoreAssessmentPhase.RUNNING -> DashboardHeadline.Running
+        this?.phase != CoreAssessmentPhase.FINISHED || cleanupConfirmed == false -> DashboardHeadline.Unavailable
+        verdict != CoreDiagnosticVerdict.PROVEN -> DashboardHeadline.Incomplete
         noTargets -> DashboardHeadline.Ready
         else -> DashboardHeadline.Hidden
     }

@@ -10,7 +10,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use vpnhide_activator::PackageUidMap;
-use vpnhide_core_rpc::{ApplyState, NativePolicyId, OperationId, PortsSource, SubmitError};
+use vpnhide_core_rpc::{
+    ApplyError, ApplyState, NativeBinding, NativePolicyId, OperationId, PortsSource, SubmitError,
+};
 
 use crate::server::CoreState;
 
@@ -68,32 +70,44 @@ pub const PORTS_RETRY_DELAY: Duration = Duration::from_secs(30);
 // A successful owner query doesn't mean list users or a work profile can
 // answer yet. Retry only the read, before taking the writer or admitting a
 // load. Discard partial snapshots, including any UIDs from earlier attempts.
-fn boot_packages() -> PackageUidMap {
+fn boot_packages(state: &CoreState) -> Option<PackageUidMap> {
     let mut previous = None;
-    loop {
+    let mut delay = Duration::from_secs(1);
+    while !state.retired() {
+        // The first query itself can take seconds. Never overwrite a binding
+        // established by a concurrent recovery, or publish each retry.
+        state.publisher.update_if_changed(|s| {
+            let native = &mut s.runtime.native;
+            if native.boot.is_some() && native.binding == NativeBinding::Unbound {
+                native.binding = NativeBinding::Unavailable(ApplyError::PackageInventory);
+                return true;
+            }
+            false
+        });
         match PackageUidMap::from_pm() {
-            Ok(packages) => return packages,
+            Ok(packages) => return (!state.retired()).then_some(packages),
             Err(error) => {
                 let reason = error.to_string();
                 if previous.as_ref() != Some(&reason) {
                     crate::alog::info(&format!("boot: waiting for PackageManager: {reason}"));
                     previous = Some(reason);
                 }
-                std::thread::sleep(Duration::from_secs(1));
+                // A permanently unavailable profile must not cause a full
+                // inventory of all preceding users every second for hours.
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(crate::observer::OBSERVATION_INTERVAL);
             }
         }
     }
+    None
 }
 
-/// Production startup waits off the command writer before selecting/loading.
-/// Reads and recovery remain available while PM retries; after readiness startup
-/// enters the existing single-writer/journal path and then applies current intent.
+/// File-only preparation need not wait for Android. Wait off the writer
+/// before binding a receiver or applying any UID-dependent policy.
 pub fn run_boot_with_native(
     state: &CoreState,
     native: Option<(crate::native_boot::NativeEnv, u64)>,
 ) -> BootApplyReport {
-    crate::alog::info("boot: waiting for PackageManager before native selection");
-    let packages = boot_packages();
     if let Some((env, epoch)) = &native
         && let Err(reason) = state.adopt_install_handoff(env, *epoch)
     {
@@ -118,18 +132,27 @@ pub fn run_boot_with_native(
         report.write_status_file(&default_boot_status_path());
         return report;
     }
+    if let Some((_, epoch)) = &native
+        && let Err(reason) = state.reconcile_maintenance_for_boot(*epoch)
+    {
+        let report = BootApplyReport {
+            status: BootApplyStatus::Refused {
+                reason: reason.clone(),
+            },
+            op: None,
+            detail: format!("Core replacement unverified: {reason}"),
+        };
+        report.write_status_file(&default_boot_status_path());
+        return report;
+    }
+    let Some(packages) = boot_packages(state) else {
+        return BootApplyReport {
+            status: BootApplyStatus::NoIntent,
+            op: None,
+            detail: "Core removed while waiting for PackageManager".into(),
+        };
+    };
     if let Some((mut env, epoch)) = native {
-        if let Err(reason) = state.reconcile_maintenance_for_boot(epoch) {
-            let report = BootApplyReport {
-                status: BootApplyStatus::Refused {
-                    reason: reason.clone(),
-                },
-                op: None,
-                detail: format!("Core replacement unverified: {reason}"),
-            };
-            report.write_status_file(&default_boot_status_path());
-            return report;
-        }
         match state.bind_projection_for_boot(&env, epoch) {
             Ok(proof) => env.withdrawal = proof,
             Err(reason) => {

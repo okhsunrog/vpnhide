@@ -205,6 +205,23 @@ mod tests {
     }
 
     #[test]
+    fn package_wait_is_distinct_from_failed_delivery_and_cannot_mask_a_conflict() {
+        let mut s = state(NativeBackend::Builtin);
+        s.runtime
+            .native
+            .invalidate(ApplyState::Unavailable(ApplyError::PackageInventory));
+        assert_eq!(s.native_view().setup, NativeSetupHealth::WaitingForPackages);
+        assert!(s.native_view().applied.is_none());
+        status_mut(&mut s).backend = NativeBackend::Kmod;
+        assert_eq!(s.native_view().setup, NativeSetupHealth::RuntimeConflict);
+        status_mut(&mut s).backend = NativeBackend::Builtin;
+        s.runtime
+            .native
+            .invalidate(ApplyState::Failed(ApplyError::NativeRejected));
+        assert_eq!(s.native_view().setup, NativeSetupHealth::DeliveryFailed);
+    }
+
+    #[test]
     fn only_failed_current_selection_explains_provider_or_kpm_inventory_problems() {
         use NativeSetupHealth as H;
         let mut s = state(NativeBackend::Zygisk);

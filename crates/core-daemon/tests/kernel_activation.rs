@@ -13,8 +13,8 @@ use vpnhide_core_client::CoreClient;
 use vpnhide_core_daemon::config_file;
 use vpnhide_core_rpc::CoreCommand;
 use vpnhide_core_rpc::{
-    BaseRef, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome, OperationId,
-    PhaseOutcome, SelectionMode,
+    BaseRef, CanonicalConfig, ConfigPhase, NativeBackend, NativeBootOutcome, NativeSetupHealth,
+    OperationId, PhaseOutcome, SelectionMode,
 };
 
 struct CoreProcess(Child);
@@ -351,8 +351,8 @@ case "$*" in
     'package list packages -U --user 10')
         if [ ! -f "$PROFILE_SEEN" ]; then : > "$PROFILE_SEEN"; exit 1; fi
         [ -f "$PROFILE_READY" ] || exit 1
-        printf 'package:android uid:1001000\n' ;;
-    *) printf 'package:android uid:1000\n' ;;
+        printf 'package:android uid:1001000\npackage:com.example.notes uid:1010234\n' ;;
+    *) printf 'package:android uid:1000\npackage:com.example.notes uid:10234\n' ;;
 esac
 "#,
     )
@@ -409,6 +409,39 @@ esac
     .unwrap();
     let snapshot = client.current().await.unwrap().snapshot;
     assert!(snapshot.runtime.native.selected().is_none());
+    assert_eq!(
+        snapshot.native_view().setup,
+        NativeSetupHealth::WaitingForPackages
+    );
+    // Saving a choice while Android starts must not turn a temporary wait
+    // into a backend error. Startup eventually applies the latest choice.
+    let mut value = vpnhide_core_rpc::AppConfig::default();
+    value.native.enabled = true;
+    let saved = client
+        .save(vpnhide_core_rpc::SaveRequest {
+            epoch: current.epoch,
+            base: BaseRef {
+                revision: snapshot.config_revision,
+            },
+            edit: vpnhide_core_rpc::ConfigEdit::App {
+                pkg: "com.example.notes".into(),
+                field: vpnhide_core_rpc::ConfigAppField::Native,
+                value,
+            },
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(saved.settings_changed);
+    assert_eq!(
+        client.current().await.unwrap().snapshot.native_view().setup,
+        NativeSetupHealth::WaitingForPackages
+    );
+    assert!(
+        fs::read_to_string(&ctl)
+            .unwrap()
+            .starts_with("vpnhide 1 status")
+    );
     let journal = vpnhide_core_daemon::journal::read(&journal_path).unwrap();
     assert!(journal.native_startup.is_none());
     assert!(journal.native_load_budget.is_none());
@@ -418,7 +451,20 @@ esac
             let journal = vpnhide_core_daemon::journal::read(&journal_path).unwrap();
             if let Some(result) = journal.native_startup.and_then(|attempt| attempt.completed) {
                 assert_eq!(result.selection.unwrap().backend, NativeBackend::Builtin);
-                break;
+                // Durable selection can precede the worker's publication.
+                let live = client.current().await.unwrap().snapshot;
+                if live.runtime.native.applied() == Some(NativeBackend::Builtin) {
+                    let wire = vpnhide_protocol::parse_config(&fs::read(&ctl).unwrap()).unwrap();
+                    assert_eq!(
+                        wire.targets.iter().map(|t| t.uid).collect::<Vec<_>>(),
+                        [10234, 1010234]
+                    );
+                    assert_ne!(
+                        live.native_view().setup,
+                        NativeSetupHealth::WaitingForPackages
+                    );
+                    break;
+                }
             }
             assert!(child.0.try_wait().unwrap().is_none());
             tokio::time::sleep(Duration::from_millis(10)).await;

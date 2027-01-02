@@ -22,6 +22,10 @@ Native capacity counts distinct UIDs, not rows: one package in two profiles usua
 uses two slots. VPN Hide reserves its own slot for the main-profile UID only.
 See [Limits](capabilities-limits.md).
 
+**Waiting for the app list** means Android has yet to supply the apps in every
+profile. Core retries automatically so it can apply the rules to every copy
+of each app. You can leave the module installed.
+
 If a profile's apps are missing or the scan is incomplete, check that the profile
 is available, then retry the app-list load. Do not assume that a missing row means
 its saved configuration was deleted. Profiles and VPN routing are separate:

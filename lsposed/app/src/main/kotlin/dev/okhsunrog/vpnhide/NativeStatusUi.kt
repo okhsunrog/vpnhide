@@ -74,7 +74,9 @@ internal fun NativeCoreStatusCard(
                     }
                 Text(message, style = MaterialTheme.typography.bodyMedium)
             }
-            if (current && model?.kpmObservationError != null && status != Setup.KPM_INVENTORY_UNAVAILABLE) {
+            if (status == Setup.WAITING_FOR_PACKAGES) {
+                Text(stringResource(R.string.native_status_waiting_for_packages_detail), style = MaterialTheme.typography.bodySmall)
+            } else if (current && model?.kpmObservationError != null && status != Setup.KPM_INVENTORY_UNAVAILABLE) {
                 Text(stringResource(R.string.native_status_kpm_unavailable), style = MaterialTheme.typography.bodySmall)
             }
             val source = if (current) nativeSourceResource(model?.displayed?.source) else null
@@ -101,6 +103,7 @@ internal fun nativeSetupResource(
     when (status) {
         null, Setup.UNAVAILABLE -> R.string.native_status_unavailable
         Setup.NO_SELECTION -> R.string.native_status_no_selection
+        Setup.WAITING_FOR_PACKAGES -> R.string.native_status_waiting_for_packages
         Setup.ZYGISK_UNCONFIRMED -> R.string.native_status_zygisk_unconfirmed
         Setup.KPM_INVENTORY_UNAVAILABLE -> R.string.native_status_kpm_unavailable
         Setup.KPM_MANAGEMENT_UNAVAILABLE -> R.string.native_status_kpm_management_unavailable
