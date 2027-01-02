@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
+use vpnhide_core_rpc::{SaveError, SubmitError};
 
 pub(crate) const OBSERVATION_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -133,25 +134,36 @@ pub async fn supervise(state: Arc<CoreState>) {
             .then(|| package_signal(Path::new(PACKAGES_LIST)))
             .flatten();
         let refresh = refresh_backend(&state).await;
+        let revision = publications.borrow().revision;
         let worker = state.clone();
-        watch = tokio::task::spawn_blocking(move || {
-            if let Some(before) = worker.watch_input() {
-                let mut next = watch.clone();
-                let changes = next.sample(&before);
-                if worker.reconcile_observation(before, changes).is_ok() {
-                    return next;
-                }
+        let (next, busy) = tokio::task::spawn_blocking(move || {
+            let Some(before) = worker.watch_input() else {
+                return (watch, true);
+            };
+            let mut next = watch.clone();
+            let changes = next.sample(&before);
+            match worker.reconcile_observation(before, changes) {
+                Ok(()) => (next, false),
+                Err(SaveError::Refused(SubmitError::Busy)) => (watch, true),
+                Err(_) => (watch, false),
             }
-            watch
         })
         .await
         .unwrap_or_default();
-        // The channel also checks its current value. Settlement cannot be
-        // lost between rejecting the sample and registering this wait.
+        watch = next;
+        // Ports can finish while the initial app list is in flight. Its
+        // publication invalidates the sample without changing the backend.
+        // Wait for a newer settled state, never spin on a hold or PM error.
         tokio::select! {
             _ = tokio::time::sleep(OBSERVATION_INTERVAL) => {}
             _ = wait_for_package_change(signal) => {}
-            _ = publications.wait_for(|p| refresh.ready(&p.snapshot) || automatic != watch_automatic_apps(&p.snapshot)) => {}
+            _ = publications.wait_for(|p| {
+                refresh.ready(&p.snapshot)
+                    || automatic != watch_automatic_apps(&p.snapshot)
+                    || (automatic && busy && p.revision != revision
+                        && Refresh::Superseded.ready(&p.snapshot)
+                        && vpnhide_core_rpc::recovery::allows_save(&p.snapshot))
+            }) => {}
         }
     }
 }

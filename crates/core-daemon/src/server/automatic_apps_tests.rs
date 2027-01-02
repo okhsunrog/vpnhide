@@ -182,6 +182,63 @@ fn java_only_replays_a_missed_install_after_restart_and_keeps_a_manual_exception
     state.shutdown();
 }
 
+#[tokio::test]
+async fn boot_delivery_superseding_a_package_scan_does_not_cost_an_observer_interval() {
+    use std::time::Duration;
+    use tokio::time::{sleep, timeout};
+    use vpnhide_core_rpc::{PortsPolicyId, PortsRuntime};
+
+    let Some(root) = ports::isolated_fixture(false) else {
+        return;
+    };
+    let state = unbound(&root, 51);
+    fs::write(root.join("uids"), OWNER).unwrap();
+    save(&state, roles(&[Java], ExistingApps::Include)).unwrap();
+    fs::remove_file(root.join("reads")).unwrap();
+    fs::write(
+        root.join("uids"),
+        format!("{OWNER}package:ru.early uid:10700\n"),
+    )
+    .unwrap();
+    let pause = root.join("pause-inventory");
+    fs::write(&pause, "").unwrap();
+
+    let mut updates = state.publisher.subscribe();
+    let task = tokio::spawn(crate::observer::supervise(state.clone()));
+    timeout(Duration::from_secs(5), async {
+        while !root.join("reads").exists() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("observer started its first package read");
+    // The boot writer finishes Ports during the scan. There's no further
+    // package event or receiver change to wake a discarded sample.
+    state.publisher.update(|s| {
+        s.runtime.ports = PortsRuntime::both(ApplyState::Applied(PortsPolicyId {
+            rules: [1; 32],
+            netd: None,
+        }));
+    });
+    fs::remove_file(pause).unwrap();
+    let ready = timeout(
+        Duration::from_secs(5),
+        updates.wait_for(|p| {
+            p.snapshot
+                .config
+                .as_ref()
+                .is_some_and(|c| c.apps.contains_key("ru.early"))
+        }),
+    )
+    .await;
+    task.abort();
+    let _ = ready
+        .expect("a superseded sample should be retried after settlement")
+        .unwrap();
+    assert_eq!(fs::read(root.join("reads")).unwrap(), b"read\nread\n");
+    state.shutdown();
+}
+
 #[test]
 fn automatic_selection_rejects_an_impossible_group_before_a_backend_is_selected() {
     let Some(root) = ports::isolated_fixture(false) else {

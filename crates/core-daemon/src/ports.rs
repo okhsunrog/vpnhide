@@ -552,6 +552,7 @@ if [ "$3" = users ]; then
     echo 'UserInfo{{0:Owner:13}} running'
 else
     echo read >> '{}'
+    while [ -e "$VPNHIDE_PORTS_TEST_ROOT/pause-inventory" ]; do sleep 0.01; done
     cat '{}'
 fi
 "#,

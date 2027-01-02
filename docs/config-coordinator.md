@@ -90,13 +90,19 @@ before sampling and re-arms on the next pass. If that file cannot be
 watched, the ordinary 30-second pass still compares metadata. A new
 configuration revision also triggers evaluation, covering worker restarts,
 imports and capacity changes. An unsuccessful read does not acknowledge the
-event. The writer rejects a stale sample and uses the same inventory for
-Native and Ports. A rejected expansion keeps the original selection, updates
-the UIDs of existing targets and exposes the capacity refusal in Native status.
-If there is no selected receiver, the writer reuses the known package map.
-It refuses an expansion that would exceed every family's UID limit, using
-the smallest overflow for the explanation. A missing backend alone does
-not prevent saving. The check never waits for a new PackageManager read.
+event. A concurrent boot delivery can supersede a scan without changing
+the selected backend. Core resamples when the writer settles, using the
+existing publication channel. A failed PackageManager read still waits for
+the next package event or periodic observation. The writer uses the same
+inventory for Native and Ports. A rejected expansion keeps the original
+selection and updates the UIDs of existing targets. An explicit Save reports
+the refusal directly. The selected receiver also reports a background
+refusal in Native status.
+
+Without a selected receiver, the writer reuses the known package map and
+refuses an expansion that would exceed every family's UID limit. The smallest
+overflow determines the explanation. A missing backend alone does not
+prevent saving. Core checks again when a receiver becomes available.
 
 ## Results and uncertainty
 
