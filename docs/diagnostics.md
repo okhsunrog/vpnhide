@@ -55,7 +55,9 @@ one expected row. Run phase, freshness and cleanup remain separate. A completed
 framework-only subset does not establish full product readiness.
 
 The APK omits only whole checks excluded as `FeatureDisabled` from the
-visible list. It lists other exclusions separately with a reason. A partly
+visible list. It groups other exclusions by reason. When all counted checks
+pass but Java or Native is missing, the summary retains the count and names
+the missing component in a warning. A partly
 excluded reader stays on its scored check. Only a
 `Proven` row with `android_access_denied` says “Protected by Android”.
 An unverified denial still says “Could not verify”. Tap a row for the

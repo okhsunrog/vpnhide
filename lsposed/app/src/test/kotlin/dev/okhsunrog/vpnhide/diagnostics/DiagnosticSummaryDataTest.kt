@@ -55,6 +55,7 @@ class DiagnosticSummaryDataTest {
             }
         val run = assessment(rows)
         assertEquals(20, run.tally().total)
+        assertTrue(run.missingComponents().isEmpty())
         assertEquals(CoreRequiredCheck.entries.filterNot { it in optional }, run.visibleChecks().map { it.check })
         assertEquals(22, run.toDiagnosticInfo().checks.size)
         assertEquals(2, run.toDiagnosticInfo().checks.count { it.outcome == "outside_scope" })
@@ -77,6 +78,7 @@ class DiagnosticSummaryDataTest {
         assertEquals(null, row.exclusion)
         assertEquals(CheckStatus.Hidden, row.displayStatus(false))
         assertEquals(listOf(row), assessment(listOf(row)).visibleChecks())
+        assertTrue(assessment(listOf(row)).missingComponents().isEmpty())
         assertEquals(listOf(direct), row.coverageNotes())
         assertEquals(HelpArticle.ZYGISK_INSTALL, row.helpArticle())
     }
@@ -88,6 +90,11 @@ class DiagnosticSummaryDataTest {
         val excluded = listOf(native, java, old)
         assertEquals(excluded, assessment(excluded).visibleChecks())
         assertEquals(0, assessment(excluded).tally().total)
+        assertTrue(assessment(listOf(old)).missingComponents().isEmpty())
+        val partial = assessment(excluded + java.copy(check = CoreRequiredCheck.FRAMEWORK_CALLBACKS) + bind)
+        assertEquals(listOf(CoreCoverageReason.NativeBackendAbsent, CoreCoverageReason.FrameworkDisabled), partial.missingComponents())
+        val absent = java.copy(outcome = CoreCheckOutcome.OutsideScope(CoreCoverageReason.FrameworkAbsent))
+        assertEquals(listOf(CoreCoverageReason.FrameworkAbsent), assessment(listOf(absent)).missingComponents())
         assertEquals(CheckStatus.Skipped, native.displayStatus(false))
         assertEquals(HelpArticle.CHOOSING_NATIVE, native.helpArticle())
         assertEquals(HelpArticle.FIRST_INSTALL, java.helpArticle())

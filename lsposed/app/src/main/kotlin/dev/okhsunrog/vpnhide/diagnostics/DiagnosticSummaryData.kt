@@ -92,6 +92,14 @@ internal fun CoreCheckAssessment.displayStatus(running: Boolean): CheckStatus =
 internal fun CoreDiagnosticAssessment.visibleChecks(): List<CoreCheckAssessment> =
     checks.filterNot { it.exclusion == CoreCoverageReason.FeatureDisabled }
 
+/** A passing subset can still be missing a whole layer. Platform limits need no setup warning. */
+internal fun CoreDiagnosticAssessment.missingComponents(): List<CoreCoverageReason> =
+    checks.mapNotNull { it.exclusion }.distinct().filter {
+        it == CoreCoverageReason.NativeBackendAbsent ||
+            it == CoreCoverageReason.FrameworkAbsent ||
+            it == CoreCoverageReason.FrameworkDisabled
+    }
+
 internal val CoreCheckAssessment.exclusion: CoreCoverageReason?
     get() =
         when (val result = outcome) {

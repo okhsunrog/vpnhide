@@ -50,11 +50,12 @@ internal fun AutonomousDiagnosticStatusCard(
     val retry by DiagnosticsCache.retryState.collectAsStateWithLifecycle()
     val summary = snapshot.summary()
     val assessment = snapshot.assessment
+    val missing = assessment?.missingComponents().orEmpty()
     val running = snapshot.current && assessment?.phase == CoreAssessmentPhase.RUNNING
     val color =
         when (summary) {
             CheckSummary.Leak -> StatusColors.errorContainer()
-            CheckSummary.Passed -> StatusColors.successContainer()
+            CheckSummary.Passed -> if (missing.isEmpty()) StatusColors.successContainer() else StatusColors.warningContainer()
             CheckSummary.Interrupted, CheckSummary.Incomplete, CheckSummary.PendingPaths -> StatusColors.warningContainer()
             else -> StatusColors.neutralContainer()
         }
@@ -77,13 +78,17 @@ internal fun AutonomousDiagnosticStatusCard(
             if (assessment?.cleanupConfirmed == false && assessment.failure?.kind != CoreDiagnosticFailureKind.CLEANUP_UNCONFIRMED) {
                 Text(stringResource(R.string.autonomous_cleanup_unknown), style = MaterialTheme.typography.bodyMedium)
             }
-            val hint =
-                when (snapshot.availability) {
-                    AutonomousAvailability.ProtocolSkew -> R.string.core_version_mismatch_message
-                    AutonomousAvailability.Offline -> R.string.check_unavailable_explanation
-                    else -> summary.explanation
-                }
-            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
+            if (summary == CheckSummary.Passed && missing.isNotEmpty()) {
+                for (reason in missing) Text(coverageReason(reason), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                val hint =
+                    when (snapshot.availability) {
+                        AutonomousAvailability.ProtocolSkew -> R.string.core_version_mismatch_message
+                        AutonomousAvailability.Offline -> R.string.check_unavailable_explanation
+                        else -> summary.explanation
+                    }
+                Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
+            }
             if (retry.failure != null && retry.sourceSequence == snapshot.sources.core.sequence) {
                 Text(stringResource(R.string.autonomous_retry_rejected), style = MaterialTheme.typography.bodySmall)
             }
@@ -108,12 +113,19 @@ internal fun AutonomousDiagnosticRows(
     // Keep only the identity so an open dialog follows the same publication as the row.
     var selected by rememberSaveable { mutableStateOf<CoreRequiredCheck?>(null) }
     val visible = assessment.visibleChecks()
-    val (included, skipped) = visible.partition { it.exclusion == null }
-    if (included.isNotEmpty()) {
-        CheckGroup(R.string.check_included, included, snapshot) { selected = it }
+    val groups = visible.groupBy { it.exclusion }
+    val padding = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+    groups[null]?.let { included ->
+        SectionHeader(stringResource(R.string.check_included), modifier = padding)
+        CheckGroup(included, snapshot) { selected = it }
     }
-    if (skipped.isNotEmpty()) {
-        CheckGroup(R.string.check_excluded, skipped, snapshot) { selected = it }
+    if (groups.keys.any { it != null }) {
+        SectionHeader(stringResource(R.string.check_excluded), modifier = padding)
+        for ((reason, rows) in groups) {
+            if (reason == null) continue
+            Text(coverageReason(reason), modifier = padding, style = MaterialTheme.typography.bodyMedium)
+            CheckGroup(rows, snapshot) { selected = it }
+        }
     }
     visible.firstOrNull { it.check == selected }?.let { row ->
         CheckDialog(row, snapshot, onDismiss = { selected = null }, onOpenHelp = onOpenHelp)
@@ -122,18 +134,20 @@ internal fun AutonomousDiagnosticRows(
 
 @Composable
 private fun CheckGroup(
-    title: Int,
     rows: List<CoreCheckAssessment>,
     snapshot: AutonomousDiagnosticSnapshot,
     onSelect: (CoreRequiredCheck) -> Unit,
 ) {
-    SectionHeader(stringResource(title), modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp))
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         rows.forEachIndexed { index, row ->
             val status = row.displayStatus(snapshot.current && snapshot.assessment?.phase == CoreAssessmentPhase.RUNNING)
             val note =
-                rowNotes(row, status, snapshot).firstOrNull()
-                    ?: if (status == CheckStatus.System) stringResource(R.string.check_system_note) else null
+                if (row.exclusion == null) {
+                    rowNotes(row, status, snapshot).firstOrNull()
+                        ?: if (status == CheckStatus.System) stringResource(R.string.check_system_note) else null
+                } else {
+                    null
+                }
             GroupedCard(index, rows.size, modifier = Modifier.fillMaxWidth(), onClick = { onSelect(row.check) }) {
                 Row(
                     Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
