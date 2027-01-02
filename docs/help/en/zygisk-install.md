@@ -12,6 +12,11 @@ system calls can bypass these hooks. A compatible Zygisk provider must already
 be running. Keep it enabled for the Java layer, including when using kmod,
 KPM or Builtin.
 
+NyaZygisk 2.7.2 was tested on Android 17 with KernelSU Next and Vector.
+It shares the module ID `zygisksu` with NeoZygisk 2.4. Installing either
+one over the other replaces the provider. Keep your current provider if it
+already works with VPN Hide.
+
 ## Switch backends
 
 1. Open **Settings → Native backend (advanced)**.

@@ -11,7 +11,7 @@ Most users start with Java and Native. You can enable individual layers.
 | Java and Apps roles | LSPosed / LSPosed-Next / Vector, with VPN Hide enabled for System Framework |
 | Native — kmod | Compatible arm64 GKI kernel with the required probe support; use the Dashboard's recommendation |
 | Native — KPM | Supported arm64 kernel family and KernelPatch runtime, such as APatch or KPatch-Next |
-| Native — Zygisk | A working Zygisk implementation, such as Magisk Zygisk or ZygiskNext/NeoZygisk |
+| Native — Zygisk | One active provider, such as Magisk Zygisk, Zygisk Next, NeoZygisk or NyaZygisk |
 | Ports | Nothing extra: part of the core module |
 
 Kernel backends are arm64-only. On a device without a compatible kernel backend,

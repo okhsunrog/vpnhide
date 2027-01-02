@@ -11,7 +11,7 @@
 | Роли Java и Apps | LSPosed / LSPosed-Next / Vector; VPN Hide включён для System Framework |
 | Native — kmod | Совместимое arm64 GKI-ядро с нужной поддержкой проб; следуйте рекомендации Дашборда |
 | Native — KPM | Поддерживаемое семейство arm64-ядра и среда KernelPatch, например APatch или KPatch-Next |
-| Native — Zygisk | Работающая реализация Zygisk: например, Magisk Zygisk либо ZygiskNext/NeoZygisk |
+| Native — Zygisk | Один работающий провайдер Zygisk, например Magisk Zygisk, Zygisk Next, NeoZygisk или NyaZygisk |
 | Ports | Ничего дополнительно: входит в модуль core |
 
 Ядерные бэкенды работают только на arm64. Если совместимого ядерного бэкенда нет,

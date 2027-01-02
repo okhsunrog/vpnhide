@@ -11,6 +11,10 @@
 设备必须已启用兼容的 Zygisk 提供程序。Java 层也需要它，因此切换到 kmod、KPM
 或内置后端后仍需保持提供程序启用。
 
+已在搭配 KernelSU Next 和 Vector 的 Android 17 上测试 NyaZygisk 2.7.2。
+它与 NeoZygisk 2.4 使用相同的模块 ID（`zygisksu`）。安装其中一个会替换
+另一个。如果当前提供程序与 VPN Hide 配合正常，无需更换。
+
 ## 切换后端
 
 1. 打开**设置 → 原生后端（高级）**。

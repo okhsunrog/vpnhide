@@ -10,7 +10,7 @@ VPN Hide Core 需要 **Root**。默认情况下无需向应用授予 Root 权限
 | Java 和 Apps 角色 | LSPosed / LSPosed-Next / Vector，并为 VPN Hide 启用 System Framework 作用域 |
 | Native — kmod | 兼容的 arm64 GKI 内核及所需探针支持；按仪表盘推荐选择 |
 | Native — KPM | 支持的 arm64 内核家族与 KernelPatch 运行时，如 APatch 或 KPatch-Next |
-| Native — Zygisk | 可用的 Zygisk 实现，如 Magisk Zygisk 或 ZygiskNext/NeoZygisk |
+| Native — Zygisk | 启用一个 Zygisk 提供程序，例如 Magisk Zygisk、Zygisk Next、NeoZygisk 或 NyaZygisk |
 | Ports | 无需额外安装：属于核心模块 |
 
 内核后端仅支持 arm64。没有兼容内核后端时，[Zygisk](zygisk-install.md)是覆盖较少的
