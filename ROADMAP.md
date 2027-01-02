@@ -26,7 +26,8 @@ Keep reading journal schemas 1–23. Reopen state work for concrete failures.
 The [direct Zygisk policy experiment](docs/rfcs/0007-native-lifecycle.md#direct-zygisk-policy-experiment)
 keeps the one-module layout. RPC54 removes per-process loader receipts and
 their diagnostic fingerprint fields. RPC55 adds the explicit removal request.
-RPC56 adds the legacy active-network observation. Install its APK and Core
+RPC56 adds the legacy active-network observation. The automatic app selection
+experiment uses RPC57 for the new rule edit. Install its APK and Core
 together. Field edits still use [Save](crates/core-daemon/src/server/save.rs).
 Earlier experimental pairs with the same RPC number could still be incompatible. Follow the
 [development policy](docs/development.md#rpc-during-local-development)
@@ -181,7 +182,7 @@ caused a readback failure.
 - **TODO · deferred ARM32 device experiment.** On the test Pixel 7 Pro, later check whether root can enable a 32-bit Zygote and, if feasible, verify Zygisk in a genuine 32-bit process. Android slot only. Leave the NixOS slot untouched. Record this separately from QEMU TCG. The phone experiment and the [secondary launcher proposal](https://github.com/okhsunrog/vpnhide/tree/research/secondary32-abi) do not block 2.0.
 - Magisk 31.1 in Android ARM64 QEMU activated kmod in both install orders before one reboot. A later APK installation also worked after a ZIP-only boot in the original Core process. Cold Android worker timeouts under TCG remain a separate self-test issue.
 - The publication trial reused signed APK or Core files unchanged in local workflow replay with test keys. Hosted release jobs, public downloads and notifications from a published pair remain unverified.
-- Automatic matching of new apps is designed in [0006](docs/rfcs/0006-core-state.md#package-changes-and-drafts). Delivery of the UI depends on schedule.
+- **Separate experiment** · [Automatic app selection](docs/rfcs/0006-core-state.md#automatic-app-selection-experiment) adds a rule in Advanced hiding. Compare background installs, profile changes, manual exceptions, restart and capacity refusals on Android before deciding whether to merge it. No release commitment.
 
 ## Final build and acceptance gates
 

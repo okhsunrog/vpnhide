@@ -20,6 +20,15 @@ pub enum ConfigLoad {
     UnsupportedVersion { version: u32 },
 }
 
+/// Android application ID accepted in package lists and rule exceptions.
+pub fn valid_package(pkg: &str) -> bool {
+    pkg.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && pkg.contains('.')
+        && pkg.split('.').all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
 /// Decode on-disk canonical JSON text with the same Absent / Present / Unsupported
 /// distinction as `config_file::read_status`. The app and LSPosed still use this
 /// disk interchange format; normalization stays outside the command engine.
@@ -35,8 +44,10 @@ pub fn parse_status(raw: &str) -> io::Result<ConfigLoad> {
     }
     match from_disk(&root) {
         Some(cfg) => Ok(ConfigLoad::Present(cfg)),
-        // from_disk only returns None for version>1, already handled above.
-        None => Ok(ConfigLoad::UnsupportedVersion { version }),
+        None => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid canonical settings",
+        )),
     }
 }
 
@@ -166,8 +177,20 @@ fn from_disk(root: &Value) -> Option<CanonicalConfig> {
             .unwrap_or(defaults.auto_hide_vpn_name),
         auto_hide_excluded_packages: string_set_at(s, "autoHideExcludedPackages"),
         auto_hidden_packages: string_set_at(s, "autoHiddenPackages"),
+        russian_apps: match s.and_then(|s| s.get("russianApps")) {
+            None => Default::default(),
+            Some(rule) => serde_json::from_value(rule.clone()).ok()?,
+        },
     };
 
+    if settings
+        .russian_apps
+        .excluded
+        .iter()
+        .any(|(pkg, roles)| !valid_package(pkg) || roles.is_empty())
+    {
+        return None;
+    }
     Some(CanonicalConfig {
         version,
         debug,
@@ -325,6 +348,9 @@ fn to_disk(config: &CanonicalConfig) -> Value {
     // The macro serializes interpolated values again. Move the completed
     // app map directly, preserving its original position in the schema.
     disk["apps"] = Value::Object(apps);
+    if !config.settings.russian_apps.is_empty() {
+        disk["settings"]["russianApps"] = json!(config.settings.russian_apps);
+    }
     disk
 }
 

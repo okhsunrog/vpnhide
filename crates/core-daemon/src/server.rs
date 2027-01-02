@@ -46,6 +46,9 @@ mod self_target;
 mod command_tests;
 
 #[cfg(test)]
+mod automatic_apps_tests;
+
+#[cfg(test)]
 #[path = "rpc_bounds_tests.rs"]
 mod rpc_bounds_tests;
 

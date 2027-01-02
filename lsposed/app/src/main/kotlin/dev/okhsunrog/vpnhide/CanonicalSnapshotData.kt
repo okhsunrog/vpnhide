@@ -27,6 +27,13 @@ internal fun canonicalConfigSnapshot(config: CanonicalConfig): CanonicalConfig =
                 optionalFeatures = config.settings.optionalFeatures.toSet(),
                 autoHideExcludedPackages = config.settings.autoHideExcludedPackages.toSet(),
                 autoHiddenPackages = config.settings.autoHiddenPackages.toSet(),
+                russianApps =
+                    RussianAppRule(
+                        config.settings.russianApps.roles
+                            .toSet(),
+                        config.settings.russianApps.excluded
+                            .mapValues { it.value.toSet() },
+                    ),
             ),
     )
 

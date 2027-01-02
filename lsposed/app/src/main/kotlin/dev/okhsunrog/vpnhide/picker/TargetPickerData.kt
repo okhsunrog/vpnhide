@@ -1,5 +1,7 @@
 package dev.okhsunrog.vpnhide.picker
 
+import uniffi.vpnhide_core_ffi.matchRussianApps
+
 internal enum class TargetListSortMode {
     ConfiguredFirst,
     Alphabetical,
@@ -23,6 +25,7 @@ internal fun <T : TargetEntry> visibleTargetEntries(
     sortMode: TargetListSortMode,
 ): List<T> {
     val query = searchQuery.trim().lowercase()
+    val matches = if (showRussianOnly) matchRussianApps(entries.map { it.packageName }).toSet() else emptySet()
     return entries
         .filter { app ->
             // The system and Russian filters narrow the discovery set for
@@ -30,7 +33,7 @@ internal fun <T : TargetEntry> visibleTargetEntries(
             // its roles are set, so the user must always be able to see and edit
             // it. Search is explicit intent, so it still applies to everything.
             (showSystem || !app.isSystem || app.anySelected) &&
-                (!showRussianOnly || isRussianApp(app.packageName, app.label) || app.anySelected) &&
+                (!showRussianOnly || app.packageName in matches || app.anySelected) &&
                 (
                     query.isEmpty() ||
                         app.label.lowercase().contains(query) ||

@@ -87,6 +87,7 @@ fn rich() -> CanonicalConfig {
             auto_hide_vpn_name: true,
             auto_hide_excluded_packages: set(&["com.x"]),
             auto_hidden_packages: set(&["com.y", "com.z"]),
+            russian_apps: Default::default(),
         },
     }
 }

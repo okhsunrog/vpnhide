@@ -96,6 +96,7 @@ pub struct CoreSettings {
     pub auto_hide_vpn_name: bool,
     pub auto_hide_excluded_packages: Vec<String>,
     pub auto_hidden_packages: Vec<String>,
+    pub russian_apps: crate::CoreRussianAppRule,
 }
 impl From<rpc::Settings> for CoreSettings {
     fn from(value: rpc::Settings) -> Self {
@@ -106,6 +107,7 @@ impl From<rpc::Settings> for CoreSettings {
             auto_hide_vpn_name: value.auto_hide_vpn_name,
             auto_hide_excluded_packages: value.auto_hide_excluded_packages.into_iter().collect(),
             auto_hidden_packages: value.auto_hidden_packages.into_iter().collect(),
+            russian_apps: value.russian_apps.into(),
         }
     }
 }
@@ -118,6 +120,7 @@ impl From<CoreSettings> for rpc::Settings {
             auto_hide_vpn_name: value.auto_hide_vpn_name,
             auto_hide_excluded_packages: value.auto_hide_excluded_packages.into_iter().collect(),
             auto_hidden_packages: value.auto_hidden_packages.into_iter().collect(),
+            russian_apps: value.russian_apps.into(),
         }
     }
 }

@@ -78,6 +78,9 @@ private fun configIntentEdits(
 ): List<CanonicalEdit> {
     if (mutation.removesCanonical) return emptyList()
     if (missing || mutation.edits.any { it is CanonicalEdit.Replace }) return listOf(CanonicalEdit.Replace(candidate))
+    // The existing-app choice applies only to this Save. It cannot be
+    // reconstructed by comparing the before/after sets of enabled roles.
+    if (mutation.edits.singleOrNull() is CanonicalEdit.RussianApps) return mutation.edits
     val changed = canonicalEdits(base, candidate)
     // Same-value setters still declare intent and must participate in core's conflict check.
     val changedFields = changed.flatMapTo(linkedSetOf(), ::canonicalEditFields)
@@ -93,6 +96,10 @@ private fun finalIntentEdits(
     candidate: CanonicalConfig,
 ): List<CanonicalEdit> =
     when (edit) {
+        is CanonicalEdit.RussianApps -> {
+            listOf(edit)
+        }
+
         is CanonicalEdit.Toggle -> {
             listOf(edit.copy(enabled = canonicalToggle(candidate, edit.field)))
         }

@@ -23,6 +23,14 @@ internal data class CanonicalSettings(
     val autoHideVpnName: Boolean = false,
     val autoHideExcludedPackages: Set<String> = emptySet(),
     val autoHiddenPackages: Set<String> = emptySet(),
+    val russianApps: RussianAppRule = RussianAppRule(),
+)
+
+internal enum class AutomaticRole { Java, Native, AppHiding, Ports }
+
+internal data class RussianAppRule(
+    val roles: Set<AutomaticRole> = emptySet(),
+    val excluded: Map<String, Set<AutomaticRole>> = emptyMap(),
 )
 
 internal data class CanonicalApp(
@@ -112,6 +120,8 @@ internal fun hookSelectionMask(
     return hooks.fold(0L) { acc, name -> acc or (allowedByName[name]?.bit ?: 0L) }
 }
 
+// system_server only reads the resulting app roles. The rule and its
+// exceptions are kept by Core and reach the editor over typed RPC.
 internal fun parseCanonicalConfig(raw: String): CanonicalConfig? {
     if (raw.isBlank()) return null
     val root = JSONObject(raw)

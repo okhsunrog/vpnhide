@@ -38,6 +38,8 @@
 use std::time::Duration;
 
 pub mod attachment_policy;
+pub mod automatic_apps;
+pub use automatic_apps::{AutomaticRole, ExistingApps, RussianAppRule};
 mod backend_choice;
 pub use backend_choice::*;
 pub mod selection_evidence;
@@ -1042,6 +1044,13 @@ mod tests {
                     auto_hide_vpn_name: false,
                     auto_hide_excluded_packages: BTreeSet::from(["com.bank".to_owned()]),
                     auto_hidden_packages: BTreeSet::from(["com.x".to_owned()]),
+                    russian_apps: RussianAppRule {
+                        roles: BTreeSet::from([AutomaticRole::Java]),
+                        excluded: BTreeMap::from([(
+                            "ru.example".into(),
+                            BTreeSet::from([AutomaticRole::Native]),
+                        )]),
+                    },
                 },
             }
         }
@@ -1243,6 +1252,10 @@ mod tests {
         #[test]
         fn config_edit_and_durable_admission_types() {
             let edits = [
+                ConfigEdit::RussianApps {
+                    roles: BTreeSet::from([AutomaticRole::Native, AutomaticRole::Ports]),
+                    existing: ExistingApps::Include,
+                },
                 ConfigEdit::Batch {
                     edits: vec![ConfigEdit::Toggle {
                         field: ConfigToggle::DebugSwitch,

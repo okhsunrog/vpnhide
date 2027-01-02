@@ -114,6 +114,26 @@ Disabling a hook reduces coverage; it is not a stronger stealth mode. Native
 customizations for kernel backends and Zygisk are stored separately, so review them
 when changing backend. Ports ranges are a separate policy.
 
+## Automatic app selection
+
+Open **Settings → Advanced hiding → Automatic app selection** and choose
+what to hide from apps matching the **Russian** filter. It checks package
+name prefixes and can make mistakes. Tapping the filter in **Hiding** only
+changes which rows are visible.
+
+- **New apps only** preserves your current choices. Unchecked options on
+  installed matches become exceptions.
+- **New and installed apps** adds the selected roles to installed matches
+  too. Previous exceptions are kept.
+
+Core checks all profiles even when VPN Hide is closed. Allow some time
+after installation. If you already opened the app, wait for the desired
+options to appear in **Hiding** and restart that app.
+
+To make an exception, uncheck an option for an app and save. It stays off
+after reinstalling the app. Check it manually to remove the exception.
+Turning off the rule keeps the roles already assigned.
+
 ## Automatic and manual package hiding
 
 Open [VPN app hiding](vpnhide://hidden-apps). This chooses **what packages to hide**;

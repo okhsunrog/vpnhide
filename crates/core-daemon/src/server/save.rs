@@ -2,9 +2,11 @@
 //! canonical rename is its only commit point. Recovery reads the file afresh.
 use super::*;
 use crate::runtime::{PortsProjection, ProjectionInputs};
+use vpnhide_activator::PackageUidMap;
 use vpnhide_core_rpc::{
-    ApplyError, ApplyState, ConfigAppField, ConfigSetField, ConfigToggle, NativeBackend,
-    NativeBinding, NativePolicyId, PortsRuntime, SaveError, SaveRequest, SaveResult,
+    ApplyError, ApplyState, AutomaticRole, ConfigAppField, ConfigSetField, ConfigToggle,
+    ExistingApps, NativeBackend, NativeBinding, NativePolicyId, PortsRuntime, SaveError,
+    SaveRequest, SaveResult, automatic_apps::apply_matches,
 };
 
 /// Limit each request to its own recipients. Boot must not touch the firewall
@@ -18,6 +20,7 @@ pub(super) enum Reconcile<'a> {
     Observed {
         native: bool,
         ports: bool,
+        writes: &'a [config_edit::FieldPath],
     },
     BootNative,
     Repair,
@@ -107,14 +110,51 @@ impl CoreState {
             }
             Ok(())
         })?;
-        let writes = config_edit::write_set(&edit);
+        // Resolve "already installed" at the writer, never from a cached
+        // picker. Missing even one profile would turn a keep into an opt-in.
+        let single = match &edit {
+            ConfigEdit::Batch { edits } if edits.len() == 1 => &edits[0],
+            single => single,
+        };
+        let mut inventory = None;
+        if let ConfigEdit::RussianApps { roles, .. } = single
+            && self.publisher.inspect(|s| {
+                s.config
+                    .as_ref()
+                    .is_some_and(|c| !roles.is_subset(&c.settings.russian_apps.roles))
+            })
+        {
+            inventory =
+                Some(
+                    ProjectionInputs::read_packages().map_err(|_| SubmitError::Rejected {
+                        reason: "package_inventory_unavailable".into(),
+                    })?,
+                );
+        }
+        let mut writes = config_edit::write_set(&edit);
         let (next, revision, cause) = {
             let store = self.engine.store.lock().expect("config mutex");
+            let current = store.config.as_ref().ok_or(SubmitError::Unavailable)?;
+            let mut next = apply_canonical_edit(current, &edit);
+            let mut native_requested = touches_native(&edit, current);
+            if let (ConfigEdit::RussianApps { roles, existing }, Some(packages)) =
+                (single, inventory.as_ref())
+            {
+                let keep = match existing {
+                    ExistingApps::Keep => roles
+                        .difference(&current.settings.russian_apps.roles)
+                        .copied()
+                        .collect(),
+                    ExistingApps::Include => Default::default(),
+                };
+                apply_matches(&mut next, packages.packages(), &keep);
+                writes.extend(config_edit::changed_app_paths(current, &next));
+                native_requested =
+                    roles.contains(&AutomaticRole::Native) && next.apps != current.apps;
+            }
             store
                 .edits
                 .check_paths(base, store.config_revision, Some(&writes))?;
-            let current = store.config.as_ref().ok_or(SubmitError::Unavailable)?;
-            let mut next = apply_canonical_edit(current, &edit);
             if !store.journal.debug_leases.is_empty() {
                 next.debug = true;
             }
@@ -123,14 +163,14 @@ impl CoreState {
             } else {
                 Reconcile::Save {
                     writes: &writes,
-                    native_requested: touches_native(&edit, current),
+                    native_requested,
                 }
             };
             (next, store.config_revision, cause)
         };
         config_edit::validate_candidate(&next)
             .map_err(|reason| SubmitError::Rejected { reason })?;
-        self.reconcile(next, revision, cause)
+        self.reconcile_resolved(next, revision, cause, inventory.map(Ok).as_ref())
     }
 
     pub(crate) fn reconcile_observation(
@@ -188,6 +228,8 @@ impl CoreState {
         if lost.is_none() && !native && !ports {
             return Ok(());
         }
+        let inventory =
+            (changes.packages && before.automatic_apps).then(ProjectionInputs::read_packages);
         self.call_writer(move |state| {
             let current = state.snapshot();
             // Reject samples from an obsolete policy or receiver.
@@ -222,13 +264,51 @@ impl CoreState {
                 return Ok(());
             }
             let config = current.config.ok_or(SubmitError::Unavailable)?;
-            state
-                .reconcile(
-                    config,
+            let observed = |next, writes: &[config_edit::FieldPath]| {
+                state.reconcile_resolved(
+                    next,
                     current.config_revision,
-                    Reconcile::Observed { native, ports },
+                    Reconcile::Observed {
+                        native,
+                        ports,
+                        writes,
+                    },
+                    inventory.as_ref(),
                 )
-                .map(|_| ())
+            };
+            if let Some(Ok(packages)) = &inventory {
+                let mut candidate = config.clone();
+                apply_matches(&mut candidate, packages.packages(), &Default::default());
+                if candidate != config {
+                    config_edit::validate_candidate(&candidate)
+                        .map_err(|reason| SubmitError::Rejected { reason })?;
+                    let writes = config_edit::changed_app_paths(&config, &candidate);
+                    return match observed(candidate, &writes) {
+                        Err(SaveError::Refused(SubmitError::NativeCapacityExceeded(report))) => {
+                            // Keep *all* previously configured apps on their current UIDs.
+                            // Surface the refused expansion without committing a subset.
+                            observed(config, &[])?;
+                            let ticket = state.dispatch_fence.fetch_add(1, Ordering::SeqCst) + 1;
+                            state.finish_direct_delivery(
+                                crate::activation::Delivery::Projection(
+                                    crate::activation::ProjectionError::Capacity(report),
+                                ),
+                                ticket,
+                                current.config_revision,
+                            );
+                            Ok(())
+                        }
+                        result => result.map(|_| ()),
+                    };
+                }
+            }
+            observed(config, &[])?;
+            // Do not advance the observer on an incomplete scan. A rule
+            // with Java roles alone has no pending Native or Ports result.
+            if matches!(inventory, Some(Err(_))) {
+                return Err(SubmitError::Unavailable.into());
+            }
+            Ok(())
         })?
     }
 
@@ -408,10 +488,21 @@ impl CoreState {
     pub(super) fn reconcile(
         &self,
         next: CanonicalConfig,
-        mut revision: u64,
+        revision: u64,
         cause: Reconcile<'_>,
     ) -> Result<SaveResult, SaveError> {
+        self.reconcile_resolved(next, revision, cause, None)
+    }
+
+    fn reconcile_resolved(
+        &self,
+        next: CanonicalConfig,
+        mut revision: u64,
+        cause: Reconcile<'_>,
+        inventory: Option<&Result<PackageUidMap, String>>,
+    ) -> Result<SaveResult, SaveError> {
         let commit = match cause {
+            Reconcile::Observed { writes, .. } if !writes.is_empty() => Some(writes),
             Reconcile::Save { writes, .. } | Reconcile::PersistOnly(writes) => Some(writes),
             Reconcile::Unchanged
             | Reconcile::BootNative
@@ -423,7 +514,7 @@ impl CoreState {
         let repair = matches!(cause, Reconcile::Repair);
         // Intent only matters when there is no recipient. A live receiver
         // always compares the actual UID-resolved wire.
-        let inputs = ProjectionInputs::new(&next);
+        let inputs = ProjectionInputs::new(&next).with_inventory(inventory);
         // Keep the publication borrowed only for the in-memory comparison.
         // PackageManager, control-node inspection and firewall work can block.
         let native_requested = matches!(
@@ -432,7 +523,13 @@ impl CoreState {
                 native_requested: true,
                 ..
             }
-        );
+        ) || (refresh
+            && commit.is_some()
+            && next
+                .settings
+                .russian_apps
+                .roles
+                .contains(&AutomaticRole::Native));
         let (selected, delivered) = self
             .publisher
             .inspect(|s| (s.runtime.native.selected(), s.runtime.native.policy()));

@@ -18,6 +18,12 @@ pub enum ConfigEdit {
     Batch { edits: Vec<ConfigEdit> },
     /// Flip a single boolean setting.
     Toggle { field: ConfigToggle, enabled: bool },
+    /// Intent for newly enabled roles. Core resolves installed matches
+    /// itself. A caller never replaces the package exceptions from a draft.
+    RussianApps {
+        roles: BTreeSet<crate::AutomaticRole>,
+        existing: crate::ExistingApps,
+    },
     /// Replace a whole string-set setting (e.g. the auto-hide exclusions).
     SettingSet {
         field: ConfigSetField,

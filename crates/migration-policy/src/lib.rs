@@ -87,13 +87,7 @@ impl LegacyCandidate {
 }
 pub use vpnhide_core_rpc::LegacyImportMode as ImportMode;
 
-pub fn valid_package(pkg: &str) -> bool {
-    pkg.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        && pkg.contains('.')
-        && pkg.split('.').all(|part| {
-            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        })
-}
+pub use vpnhide_core_rpc::canonical::valid_package;
 fn lines(raw: &str) -> impl Iterator<Item = &str> {
     raw.lines()
         .map(str::trim)

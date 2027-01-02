@@ -13,7 +13,7 @@ mod tests;
 pub const FILESYSTEM_FEATURE: &str = Hook::FilesystemIfacePaths.name();
 const APP_PACKAGE: &str = "dev.okhsunrog.vpnhide";
 const PER_USER_RANGE: u32 = package_inventory::UIDS_PER_USER;
-fn is_app_uid(uid: u32) -> bool {
+pub fn is_app_uid(uid: u32) -> bool {
     uid % PER_USER_RANGE >= 10_000
 }
 

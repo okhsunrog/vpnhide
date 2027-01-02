@@ -196,6 +196,13 @@ private fun UnavailableAppRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(app.packageName, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
             if (roleText.isNotEmpty()) Text(roleText, style = MaterialTheme.typography.bodySmall)
+            if (app.excludedRoles.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.rule_exception, app.excludedRoles.roleNames(resources)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (app.excluded) {
                 Text(
                     stringResource(R.string.settings_role_excluded),

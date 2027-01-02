@@ -20,7 +20,8 @@ preserves detailed engineering history and prior section anchors.
   the one selected Native policy and the Ports rules. The separately versioned
   [backend wire](protocol.md) is independent of APK RPC.
 - [Build constants](../crates/build-contract/src/lib.rs) currently specify
-  RPC56 and journal schema 23. Core reads schemas 1 through 23. New releases follow
+  RPC57 for the automatic selection experiment and journal schema 23.
+  Core reads schemas 1 through 23. New releases follow
   [0009](rfcs/0009-release-and-compatibility.md).
 
 ## Connection and app replica

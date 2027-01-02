@@ -1875,6 +1875,7 @@ dependencies = [
  "hex",
  "libc",
  "ring",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

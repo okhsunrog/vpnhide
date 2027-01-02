@@ -52,6 +52,10 @@ pub fn canonical_field_diff(
     edits
         .into_iter()
         .map(|edit| match edit {
+            rpc::ConfigEdit::RussianApps { roles, existing } => Ok(CoreFieldEdit::RussianApps {
+                roles: roles.into_iter().collect(),
+                existing,
+            }),
             rpc::ConfigEdit::Toggle { field, enabled } => Ok(CoreFieldEdit::Toggle {
                 field: field.into(),
                 enabled,

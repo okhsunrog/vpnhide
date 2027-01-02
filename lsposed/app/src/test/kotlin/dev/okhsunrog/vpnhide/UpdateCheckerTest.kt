@@ -14,7 +14,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 
 // Exercise the installed client against an independently constructed release announcement.
-internal const val TEST_FEED_RPC = 56
+internal const val TEST_FEED_RPC = 57
 
 class CoreRecoveryTest {
     @Test

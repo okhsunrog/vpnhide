@@ -36,6 +36,7 @@ fn apply_in_place(next: &mut CanonicalConfig, edit: &ConfigEdit) {
             }
         }
         ConfigEdit::Toggle { field, enabled } => apply_toggle(next, *field, *enabled),
+        ConfigEdit::RussianApps { roles, .. } => next.settings.russian_apps.roles.clone_from(roles),
         ConfigEdit::SettingSet { field, values } => match field {
             ConfigSetField::OptionalFeatures => next.settings.optional_features = values.clone(),
             ConfigSetField::AutoHideExcludedPackages => {
@@ -51,6 +52,7 @@ fn apply_in_place(next: &mut CanonicalConfig, edit: &ConfigEdit) {
                 value,
                 *field,
             );
+            next.settings.russian_apps.manual_edit(pkg, *field, &merged);
             if has_any_role(&merged) {
                 next.apps.insert(pkg.clone(), merged);
             } else {
@@ -61,6 +63,7 @@ fn apply_in_place(next: &mut CanonicalConfig, edit: &ConfigEdit) {
             next.apps.remove(pkg);
             next.settings.auto_hidden_packages.remove(pkg);
             next.settings.auto_hide_excluded_packages.remove(pkg);
+            next.settings.russian_apps.excluded.remove(pkg);
         }
         ConfigEdit::Replace { config } => next.clone_from(config),
         ConfigEdit::RepairActivation => {}
@@ -136,6 +139,12 @@ pub fn set_value(
 /// snapshot replacement, nor does a delta erase explicit same-value intent.
 pub fn diff_fields(base: &CanonicalConfig, desired: &CanonicalConfig) -> Vec<ConfigEdit> {
     let mut edits = Vec::new();
+    if base.settings.russian_apps.roles != desired.settings.russian_apps.roles {
+        edits.push(ConfigEdit::RussianApps {
+            roles: desired.settings.russian_apps.roles.clone(),
+            existing: crate::ExistingApps::Keep,
+        });
+    }
     // Filesystem is represented by the optional-feature set, not twice.
     for field in [
         ConfigToggle::Debug,
@@ -505,12 +514,14 @@ pub fn write_set(edit: &ConfigEdit) -> Vec<FieldPath> {
             .into_iter()
             .collect(),
         ConfigEdit::Toggle { field, .. } => vec![toggle_path(*field)],
+        ConfigEdit::RussianApps { .. } => vec!["settings/russianApps/roles".into()],
         ConfigEdit::SettingSet { field, .. } => vec![set_field_path(*field)],
         ConfigEdit::App { pkg, field, .. } => {
             vec![format!("apps/{pkg}/{}", app_field_segment(*field))]
         }
         ConfigEdit::RemoveApp { pkg } => vec![
             format!("apps/{pkg}"),
+            format!("settings/russianApps/excluded/{pkg}"),
             format!(
                 "{}/{pkg}",
                 set_field_path(ConfigSetField::AutoHiddenPackages)
@@ -535,6 +546,13 @@ pub fn validate_edit(edit: &ConfigEdit) -> Result<(), String> {
     };
     if edits.len() > crate::MAX_BATCH_EDITS {
         return Err("too many config edits".into());
+    }
+    if edits.len() > 1
+        && edits
+            .iter()
+            .any(|e| matches!(e, ConfigEdit::RussianApps { .. }))
+    {
+        return Err("set automatic roles separately from individual edits".into());
     }
     if edits.iter().any(|edit| {
         matches!(

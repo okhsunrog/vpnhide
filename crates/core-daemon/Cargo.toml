@@ -55,6 +55,7 @@ vpnhide_core_client = { version = "0.1.0", path = "../core-client" }
 
 tempfile = "3"
 hex = "0.4.3"
+rustix = { version = "1.1.7", features = ["fs"] }
 
 [dev-dependencies]
 vpnhide_bounded_process = { path = "../bounded-process" }

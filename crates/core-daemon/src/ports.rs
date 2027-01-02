@@ -244,7 +244,7 @@ pub(crate) mod tests {
         fs::set_permissions(&path, perms).unwrap();
     }
 
-    fn dual_ok_stubs(dir: &Path) {
+    pub(crate) fn dual_ok_stubs(dir: &Path) {
         // iptables / ip6tables: -N always ok; -C fails then -I ok; -L ok
         let script = r#"#!/bin/sh
 case "$*" in

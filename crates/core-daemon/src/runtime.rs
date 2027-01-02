@@ -1,7 +1,7 @@
 //! Identity comes from the actual projection and recipient. Never attach a
 //! previous success to a new recipient just because settings have not changed.
 use sha2::{Digest, Sha256};
-use std::{fs, os::unix::fs::MetadataExt, path::Path};
+use std::{borrow::Cow, fs, os::unix::fs::MetadataExt, path::Path};
 use vpnhide_activator::{PackageUidMap, PortsRuleset};
 use vpnhide_core_rpc::{
     ApplyError, ApplyState, CanonicalConfig, FamilyApplyOutcome, NativeBackend, NativePolicyId,
@@ -106,7 +106,7 @@ pub(crate) fn projection_input(
 pub(crate) struct ProjectionInputs<'a> {
     candidate: &'a CanonicalConfig,
     policy: std::cell::OnceCell<Result<vpnhide_activator::CanonicalConfig, String>>,
-    packages: std::cell::OnceCell<Result<PackageUidMap, String>>,
+    packages: std::cell::OnceCell<Result<Cow<'a, PackageUidMap>, String>>,
 }
 
 impl<'a> ProjectionInputs<'a> {
@@ -130,14 +130,24 @@ impl<'a> ProjectionInputs<'a> {
     }
 
     pub fn packages(&self) -> Result<&PackageUidMap, String> {
-        use std::time::{Duration, Instant};
         self.packages
-            .get_or_init(|| {
-                PackageUidMap::from_pm_before(Instant::now() + Duration::from_secs(5), || false)
-                    .map_err(|error| error.to_string())
-            })
-            .as_ref()
+            .get_or_init(|| Self::read_packages().map(Cow::Owned))
+            .as_deref()
             .map_err(Clone::clone)
+    }
+
+    pub fn read_packages() -> Result<PackageUidMap, String> {
+        use std::time::{Duration, Instant};
+        PackageUidMap::from_pm_before(Instant::now() + Duration::from_secs(5), || false)
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn with_inventory(self, inventory: Option<&'a Result<PackageUidMap, String>>) -> Self {
+        if let Some(inventory) = inventory {
+            let packages = inventory.as_ref().map(Cow::Borrowed).map_err(Clone::clone);
+            self.packages.set(packages).expect("new projection");
+        }
+        self
     }
 }
 
@@ -216,6 +226,17 @@ pub(crate) struct WatchInput {
     pub config_revision: u64,
     pub runtime: vpnhide_core_rpc::Runtime,
     pub watch_ports: bool,
+    pub automatic_apps: bool,
+}
+
+pub(crate) const PACKAGES_LIST: &str = "/data/system/packages.list";
+
+pub(crate) fn watch_automatic_apps(s: &vpnhide_core_rpc::StateSnapshot) -> bool {
+    s.config
+        .as_ref()
+        .is_some_and(|c| !c.settings.russian_apps.roles.is_empty())
+        && !(s.runtime.native.selected().is_none()
+            && s.runtime.native.policy() == ApplyState::Unavailable(ApplyError::PackageInventory))
 }
 
 impl crate::CoreState {
@@ -227,6 +248,7 @@ impl crate::CoreState {
             Some(WatchInput {
                 config_revision: s.config_revision,
                 runtime: s.runtime.clone(),
+                automatic_apps: watch_automatic_apps(s),
                 watch_ports: s
                     .config
                     .as_ref()
@@ -241,6 +263,7 @@ impl crate::CoreState {
 #[derive(Default, Clone)]
 pub(crate) struct RuntimeWatch {
     packages: Option<(u64, u64, i64, i64)>,
+    automatic_revision: Option<u64>,
     v4: Option<(PortsPolicyId, [u8; 32])>,
     v6: Option<(PortsPolicyId, [u8; 32])>,
 }
@@ -254,7 +277,7 @@ pub(crate) struct Changes {
 
 impl RuntimeWatch {
     pub fn sample(&mut self, snapshot: &WatchInput) -> Changes {
-        self.sample_at(snapshot, Path::new("/data/system/packages.list"))
+        self.sample_at(snapshot, Path::new(PACKAGES_LIST))
     }
 
     pub(crate) fn sample_at(&mut self, snapshot: &WatchInput, path: &Path) -> Changes {
@@ -262,7 +285,12 @@ impl RuntimeWatch {
         let current = fs::metadata(path)
             .ok()
             .map(|m| (m.dev(), m.ino(), m.mtime(), m.mtime_nsec()));
-        let packages = current.is_some() && self.packages.is_some() && current != self.packages;
+        // Check a rule on first observation (including packages installed
+        // while Core was stopped), and after an import or a freed UID slot.
+        let revision = snapshot.automatic_apps.then_some(snapshot.config_revision);
+        let packages = (current.is_some() && self.packages.is_some() && current != self.packages)
+            || (revision.is_some() && self.automatic_revision != revision);
+        self.automatic_revision = revision;
         if current.is_some() {
             self.packages = current;
         }

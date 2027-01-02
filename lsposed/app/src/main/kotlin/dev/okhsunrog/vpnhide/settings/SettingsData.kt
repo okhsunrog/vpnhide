@@ -1,5 +1,6 @@
 package dev.okhsunrog.vpnhide.settings
 
+import dev.okhsunrog.vpnhide.AutomaticRole
 import dev.okhsunrog.vpnhide.CanonicalApp
 import dev.okhsunrog.vpnhide.CanonicalConfig
 import dev.okhsunrog.vpnhide.CanonicalEdit
@@ -19,6 +20,7 @@ internal data class UnavailableConfiguredApp(
     val packageName: String,
     val roles: List<ConfiguredAppRole>,
     val excluded: Boolean = false,
+    val excludedRoles: Set<AutomaticRole> = emptySet(),
 )
 
 internal enum class PackageListSource {
@@ -41,13 +43,21 @@ internal fun unavailableConfiguredApps(
 ): List<UnavailableConfiguredApp> {
     val automatic = config.settings.autoHiddenPackages
     val excluded = config.settings.autoHideExcludedPackages
-    return (config.apps.keys + automatic + excluded)
+    val roleExceptions = config.settings.russianApps.excluded
+    return (config.apps.keys + automatic + excluded + roleExceptions.keys)
         .asSequence()
         .filter { it != selfPkg && it !in visiblePackages }
         .sorted()
         .mapNotNull { pkg ->
             val roles = configuredAppRoles(config.apps[pkg] ?: CanonicalApp(), pkg in automatic)
-            if (roles.isEmpty() && pkg !in excluded) null else UnavailableConfiguredApp(pkg, roles, pkg in excluded)
+            val skipped = roleExceptions[pkg].orEmpty()
+            if (roles.isEmpty() && pkg !in excluded &&
+                skipped.isEmpty()
+            ) {
+                null
+            } else {
+                UnavailableConfiguredApp(pkg, roles, pkg in excluded, skipped)
+            }
         }.toList()
 }
 

@@ -54,8 +54,8 @@ independently of effective capture logging.
 The **Unavailable apps** dialog and `removeConfiguredPackages` share
 `forgetAppSettings`. The dialog keeps only a temporary set of package names
 and submits one batch on confirmation. The shared Rust reducer for
-`RemoveApp` removes the package from `apps`, `autoHiddenPackages` and
-`autoHideExcludedPackages`. Its write paths include each affected set
+`RemoveApp` removes the package from `apps`, `autoHiddenPackages`,
+`autoHideExcludedPackages` and any automatic role exceptions. Its write paths include each affected set
 member. Updating a single role never implies this action. See
 [Forget settings](rfcs/0006-core-state.md#forget-settings--28-december-2026).
 
@@ -72,6 +72,27 @@ Editor ViewModels retain drafts through recreation. Acknowledgement removes only
 submitted revisions, preserving typing during Save. A draft registered after
 dispatch remains visible and is reported as an overlapping UI edit; it cannot
 cancel accepted root work.
+
+## Automatic app selection
+
+The APK sends a standalone `RussianApps` field edit with the desired roles
+and a one-time choice for installed matches. The coordinator retains that
+choice because a field diff cannot reconstruct it. Core computes additions
+and exceptions against its current settings and one complete UID map.
+The [pure rule](../crates/core-rpc/src/automatic_apps.rs) only adds missing
+roles. Existing masks, port policies and the list of hidden VPN packages
+remain independent. Manual edits also update the exception for that role.
+Only the resulting ordinary app settings are needed by the Java hooks.
+
+While the rule is enabled, the existing observer watches
+`/data/system/packages.list` for direct writes and replacement. It arms
+before sampling and re-arms on the next pass. If that file cannot be
+watched, the ordinary 30-second pass still compares metadata. A new
+configuration revision also triggers evaluation, covering worker restarts,
+imports and capacity changes. An unsuccessful read does not acknowledge the
+event. The writer rejects a stale sample and uses the same inventory for
+Native and Ports. A rejected expansion keeps the original selection, updates
+the UIDs of existing targets and exposes the capacity refusal in Native status.
 
 ## Results and uncertainty
 

@@ -26,6 +26,10 @@ The single managed desired-state file.
   `settings.autoHideVpnServices: Boolean`, `settings.autoHideVpnName: Boolean`,
   `settings.autoHideExcludedPackages: [package]`,
   `settings.autoHiddenPackages: [package]`.
+  The [automatic app selection experiment](config-coordinator.md#automatic-app-selection)
+  also uses optional `settings.russianApps`. Its `roles` list and per-package
+  `excluded` lists accept `java`, `native`, `appHiding` and `ports`.
+  An empty rule with no exceptions is omitted. Existing files enable no rules.
 - Roles per package: `java`, `native` (`Boolean` or hook-name array),
   `appHiding`, `ports`, and the app-owned extension `hidden`.
 - Writer: VPN Hide Core only (`vpnhide-core`, `crates/core-daemon`). The app

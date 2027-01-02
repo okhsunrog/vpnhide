@@ -1093,7 +1093,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
             subtitle = stringResource(R.string.settings_auto_hide_vpn_services_sub),
             icon = Icons.Default.VpnKey,
             index = 0,
-            count = 4,
+            count = 5,
             enabled = apps != null,
             write = { enabled ->
                 val selfPkg = context.packageName
@@ -1110,7 +1110,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
             subtitle = stringResource(R.string.settings_auto_hide_vpn_name_sub),
             icon = Icons.Default.TextFields,
             index = 1,
-            count = 4,
+            count = 5,
             enabled = apps != null,
             write = { enabled ->
                 val selfPkg = context.packageName
@@ -1129,7 +1129,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
                 } ?: stringResource(R.string.settings_unavailable_configured_loading),
             icon = Icons.Default.VisibilityOff,
             index = 2,
-            count = 4,
+            count = 5,
             enabled = dataReady,
             onClick = onOpenHiddenApps,
         )
@@ -1149,7 +1149,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
                 },
             icon = Icons.Default.Delete,
             index = 3,
-            count = 4,
+            count = 5,
             enabled = dataReady && unavailableConfigured.isNotEmpty(),
             onClick = {
                 if (checkWrite()) {
@@ -1158,6 +1158,7 @@ private fun AutoHideSettingsSection(onOpenHiddenApps: () -> Unit) {
                 }
             },
         )
+        AutomaticAppsPreference(canonical?.settings?.russianApps)
         if (forgotten > 0) {
             SettingsStatusLine(pluralStringResource(R.plurals.settings_unavailable_configured_removed, forgotten, forgotten))
         }

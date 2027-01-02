@@ -1,11 +1,16 @@
 package dev.okhsunrog.vpnhide
 
-import dev.okhsunrog.vpnhide.picker.isRussianApp
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vpnhide_core_ffi.matchRussianApps
 
 class RussianAppFilterTest {
+    private fun isRussianApp(
+        packageName: String,
+        @Suppress("UNUSED_PARAMETER") label: String,
+    ): Boolean = packageName in matchRussianApps(listOf(packageName))
+
     // ── Package prefix "ru." ──
 
     @Test

@@ -1,8 +1,13 @@
 //! Live native-backend observation. Autonomous diagnostics owns its fixtures;
 //! no foreign VPN presence or app split-tunnel membership is observed here.
+use crate::runtime::{PACKAGES_LIST, watch_automatic_apps};
 use crate::{CoreState, backend::BackendObservation};
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+use std::os::fd::OwnedFd;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::unix::AsyncFd;
 
 pub(crate) const OBSERVATION_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -26,7 +31,6 @@ impl Refresh {
 
 async fn refresh_backend(state: &Arc<CoreState>) -> Refresh {
     use crate::{activation, backend};
-    use std::path::Path;
     // Only this source owns live/installed evidence. Boot decision and delivery
     // receipts remain with their owner. A busy KPM read leaves the kernel
     // observation intact and cannot clear a previously confirmed conflict.
@@ -87,11 +91,38 @@ fn merge_backend_observation(
     current.observe(observed)
 }
 
+// Wake the existing observer on a write or atomic replacement. Arm before
+// sampling so a change during the read isn't lost. The fd watches just this
+// file, never all activity under /data/system. Readiness is only a hint:
+// RuntimeWatch still checks the file and Core still resolves every profile.
+fn package_signal(path: &Path) -> Option<AsyncFd<OwnedFd>> {
+    let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok()?;
+    let mask = WatchFlags::CLOSE_WRITE | WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF;
+    inotify::add_watch(&fd, path, mask | WatchFlags::ONESHOT).ok()?;
+    // SAFETY: AsyncFd takes the unique OwnedFd. Its descriptor is stable
+    // until the registration is dropped and is never closed elsewhere.
+    unsafe { AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE) }.ok()
+}
+
+async fn wait_for_package_change(signal: Option<AsyncFd<OwnedFd>>) {
+    if let Some(fd) = signal
+        && fd.readable().await.is_ok()
+    {
+        return;
+    }
+    // Missing file or no inotify access. The ordinary timeout still runs.
+    std::future::pending().await
+}
+
 /// Refresh current backend evidence independently of foreign network state.
 pub async fn supervise(state: Arc<CoreState>) {
     let mut watch = crate::runtime::RuntimeWatch::default();
     let mut publications = state.publisher.subscribe();
     while !state.retired() {
+        let automatic = state.publisher.inspect(watch_automatic_apps);
+        let signal = automatic
+            .then(|| package_signal(Path::new(PACKAGES_LIST)))
+            .flatten();
         let refresh = refresh_backend(&state).await;
         let worker = state.clone();
         watch = tokio::task::spawn_blocking(move || {
@@ -108,17 +139,44 @@ pub async fn supervise(state: Arc<CoreState>) {
         .unwrap_or_default();
         // The channel also checks its current value. Settlement cannot be
         // lost between rejecting the sample and registering this wait.
-        let _ = tokio::time::timeout(
-            OBSERVATION_INTERVAL,
-            publications.wait_for(|p| refresh.ready(&p.snapshot)),
-        )
-        .await;
+        tokio::select! {
+            _ = tokio::time::sleep(OBSERVATION_INTERVAL) => {}
+            _ = wait_for_package_change(signal) => {}
+            _ = publications.wait_for(|p| refresh.ready(&p.snapshot) || automatic != watch_automatic_apps(&p.snapshot)) => {}
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn package_signal_handles_atomic_replacement_and_rearms_for_in_place_updates() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("packages.list");
+        assert!(package_signal(&path).is_none());
+        std::fs::write(&path, "old").unwrap();
+        let signal = package_signal(&path);
+        let other = root.path().join("other");
+        std::fs::write(&other, "new").unwrap();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(50),
+                signal.as_ref().unwrap().readable(),
+            )
+            .await
+            .is_err()
+        );
+        std::fs::rename(&other, &path).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), wait_for_package_change(signal))
+            .await
+            .unwrap();
+        let signal = package_signal(&path);
+        std::fs::write(&path, "updated").unwrap();
+        tokio::time::timeout(Duration::from_secs(2), wait_for_package_change(signal))
+            .await
+            .unwrap();
+    }
     #[test]
     fn runtime_observation_preserves_boot_and_delivery_evidence() {
         use vpnhide_core_rpc::{

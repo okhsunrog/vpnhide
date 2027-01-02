@@ -45,6 +45,8 @@ pub struct Settings {
     pub auto_hide_vpn_name: bool,
     pub auto_hide_excluded_packages: BTreeSet<String>,
     pub auto_hidden_packages: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "crate::RussianAppRule::is_empty")]
+    pub russian_apps: crate::RussianAppRule,
 }
 
 impl Default for Settings {
@@ -57,6 +59,7 @@ impl Default for Settings {
             optional_features: BTreeSet::new(),
             auto_hide_excluded_packages: BTreeSet::new(),
             auto_hidden_packages: BTreeSet::new(),
+            russian_apps: Default::default(),
         }
     }
 }

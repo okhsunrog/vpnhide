@@ -5,6 +5,8 @@ use vpnhide_core_client::CoreClient;
 use vpnhide_core_rpc as rpc;
 uniffi::setup_scaffolding!();
 mod api;
+mod automatic_apps;
+pub use automatic_apps::*;
 mod backend_choice;
 pub use backend_choice::*;
 mod package_inventory;

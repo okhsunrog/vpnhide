@@ -1,6 +1,7 @@
 package dev.okhsunrog.vpnhide
 
 import dev.okhsunrog.vpnhide.core.CoreRootEffect
+import uniffi.vpnhide_core_ffi.CoreExistingApps
 import uniffi.vpnhide_core_ffi.canonicalEditPaths
 import uniffi.vpnhide_core_ffi.canonicalFieldDiff
 import uniffi.vpnhide_core_ffi.canonicalSetValue
@@ -14,6 +15,11 @@ internal enum class CanonicalAppField { Java, Native, AppHiding, Ports, Hidden }
 internal enum class CanonicalSetField { OptionalFeatures, AutoHideExcludedPackages, AutoHiddenPackages }
 
 internal sealed interface CanonicalEdit {
+    data class RussianApps(
+        val roles: Set<AutomaticRole>,
+        val existing: CoreExistingApps,
+    ) : CanonicalEdit
+
     data class Toggle(
         val field: CanonicalToggle,
         val enabled: Boolean,
@@ -100,6 +106,10 @@ internal fun applyCanonicalMutation(
 
 internal fun canonicalEditSnapshot(edit: CanonicalEdit): CanonicalEdit =
     when (edit) {
+        is CanonicalEdit.RussianApps -> {
+            edit.copy(roles = edit.roles.toSet())
+        }
+
         is CanonicalEdit.SettingSet -> {
             edit.copy(values = edit.values.toSet())
         }

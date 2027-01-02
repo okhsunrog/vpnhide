@@ -1,6 +1,7 @@
 package dev.okhsunrog.vpnhide
 
 import uniffi.vpnhide_core_ffi.CoreAppConfig
+import uniffi.vpnhide_core_ffi.CoreAutomaticRole
 import uniffi.vpnhide_core_ffi.CoreCanonicalConfig
 import uniffi.vpnhide_core_ffi.CoreConfigAppField
 import uniffi.vpnhide_core_ffi.CoreConfigSetField
@@ -8,6 +9,7 @@ import uniffi.vpnhide_core_ffi.CoreConfigToggle
 import uniffi.vpnhide_core_ffi.CoreEdit
 import uniffi.vpnhide_core_ffi.CoreFieldEdit
 import uniffi.vpnhide_core_ffi.CoreNativeRole
+import uniffi.vpnhide_core_ffi.CoreRussianAppRule
 import uniffi.vpnhide_core_ffi.CoreSettings
 
 /** The hook's file model crosses the app boundary as generated records, with no JSON control codec. */
@@ -24,6 +26,10 @@ internal fun CanonicalConfig.toCore(): CoreCanonicalConfig =
             settings.autoHideVpnName,
             settings.autoHideExcludedPackages.sorted(),
             settings.autoHiddenPackages.sorted(),
+            CoreRussianAppRule(
+                settings.russianApps.roles.map { it.toCore() },
+                settings.russianApps.excluded.mapValues { (_, roles) -> roles.map { it.toCore() } },
+            ),
         ),
     )
 
@@ -40,6 +46,10 @@ internal fun CoreCanonicalConfig.toCanonical(): CanonicalConfig =
             settings.autoHideVpnName,
             settings.autoHideExcludedPackages.toSet(),
             settings.autoHiddenPackages.toSet(),
+            RussianAppRule(
+                settings.russianApps.roles.mapTo(linkedSetOf()) { it.toCanonical() },
+                settings.russianApps.excluded.mapValues { (_, roles) -> roles.mapTo(linkedSetOf()) { it.toCanonical() } },
+            ),
         ),
     )
 
@@ -76,6 +86,7 @@ internal fun coreEdit(edits: List<CanonicalEdit>): CoreEdit {
 
 internal fun coreFieldEdit(edit: CanonicalEdit): CoreFieldEdit =
     when (edit) {
+        is CanonicalEdit.RussianApps -> CoreFieldEdit.RussianApps(edit.roles.map { it.toCore() }, edit.existing)
         is CanonicalEdit.Toggle -> CoreFieldEdit.Toggle(edit.field.toCore(), edit.enabled)
         is CanonicalEdit.SettingSet -> CoreFieldEdit.SettingSet(edit.field.toCore(), edit.values.sorted())
         is CanonicalEdit.App -> CoreFieldEdit.App(edit.pkg, edit.field.toCore(), edit.value.toCore())
@@ -112,10 +123,27 @@ internal fun CanonicalAppField.toCore(): CoreConfigAppField =
 /** Generated field records map to UI draft vocabulary without interpreting the edit. */
 internal fun CoreFieldEdit.toCanonicalEdit(): CanonicalEdit =
     when (this) {
+        is CoreFieldEdit.RussianApps -> CanonicalEdit.RussianApps(roles.mapTo(linkedSetOf()) { it.toCanonical() }, existing)
         is CoreFieldEdit.Toggle -> CanonicalEdit.Toggle(field.toCanonical(), enabled)
         is CoreFieldEdit.SettingSet -> CanonicalEdit.SettingSet(field.toCanonical(), values.toSet())
         is CoreFieldEdit.App -> CanonicalEdit.App(pkg, field.toCanonical(), value.toCanonical())
         is CoreFieldEdit.RemoveApp -> CanonicalEdit.RemoveApp(pkg)
+    }
+
+private fun AutomaticRole.toCore(): CoreAutomaticRole =
+    when (this) {
+        AutomaticRole.Java -> CoreAutomaticRole.JAVA
+        AutomaticRole.Native -> CoreAutomaticRole.NATIVE
+        AutomaticRole.AppHiding -> CoreAutomaticRole.APP_HIDING
+        AutomaticRole.Ports -> CoreAutomaticRole.PORTS
+    }
+
+private fun CoreAutomaticRole.toCanonical(): AutomaticRole =
+    when (this) {
+        CoreAutomaticRole.JAVA -> AutomaticRole.Java
+        CoreAutomaticRole.NATIVE -> AutomaticRole.Native
+        CoreAutomaticRole.APP_HIDING -> AutomaticRole.AppHiding
+        CoreAutomaticRole.PORTS -> AutomaticRole.Ports
     }
 
 private fun CoreConfigToggle.toCanonical(): CanonicalToggle =

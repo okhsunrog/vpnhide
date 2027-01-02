@@ -236,6 +236,32 @@ Reject late results without blocking reads while a long operation runs.
   shared with Core. Auto-selecting observers is distinct from the existing
   auto-hidden VPN package list. Feature timing is open. No whitelist for 2.0.
 
+### Automatic app selection experiment
+
+The maintainer approved a separate branch for testing. The released Russian
+filter still only changes the list. An independent, opt-in setting asks Core
+to add Java, Native, Apps or Ports to matching packages across profiles.
+The [shared matcher](../../crates/core-rpc/src/automatic_apps.rs) uses the
+same case-sensitive package prefixes as 1.3.1. A translated label, an
+already selected row or the view's system-app filter cannot create a match.
+Platform service UIDs are ineligible.
+
+On enabling roles, ask whether to include installed apps. Core needs a complete
+inventory to distinguish existing packages from new ones. Keeping current
+choices records the unchecked roles of existing matches as exceptions.
+Explicitly unchecking a role also creates an exception. Checking it clears
+that exception. Exceptions are package-specific, survive reinstall and apply
+when enabling the rule again. Turning a role off in the rule stops additions
+and keeps saved choices. Forgetting the package also forgets the exceptions.
+
+The result uses ordinary app roles. The existing observer checks the list on
+startup and after package changes without requiring the APK to open. An
+incomplete inventory keeps the previous choices and is retried by that observer.
+Never silently admit a subset of a group that exceeds a known Native limit.
+Keep existing assignments current and report the capacity problem.
+Installation can race the first app launch. Do not promise protection before
+an installer returns. See the [writer](../config-coordinator.md#automatic-app-selection).
+
 ### Forget settings · 28 December 2026
 
 Keep manual rules and exclusions across Android uninstall and reinstall.

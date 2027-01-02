@@ -127,6 +127,10 @@ impl From<ClientReply<rpc::Published>> for StateReply {
 /// A batch's element type intentionally cannot contain another batch or a whole import.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreFieldEdit {
+    RussianApps {
+        roles: Vec<crate::CoreAutomaticRole>,
+        existing: crate::CoreExistingApps,
+    },
     Toggle {
         field: CoreConfigToggle,
         enabled: bool,
@@ -152,6 +156,10 @@ pub enum CoreEdit {
 impl From<CoreFieldEdit> for rpc::ConfigEdit {
     fn from(value: CoreFieldEdit) -> Self {
         match value {
+            CoreFieldEdit::RussianApps { roles, existing } => Self::RussianApps {
+                roles: roles.into_iter().collect(),
+                existing,
+            },
             CoreFieldEdit::Toggle { field, enabled } => Self::Toggle {
                 field: field.into(),
                 enabled,
